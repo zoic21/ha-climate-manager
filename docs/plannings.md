@@ -4,14 +4,16 @@ Le planning indique le profil ou la température à appliquer chaque jour. Une *
 
 ## Construire la semaine
 
-Dans **Plannings**, choisir une pièce, le planning et un jour de la semaine.
+Dans **Plannings**, choisir une pièce et un planning. À la première ouverture, le jour sélectionné correspond à la date locale de Home Assistant. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
 
-- **Ajouter un créneau** remplit le premier intervalle libre. Ajuster le début et la fin au format `HH:MM`. Pour une plage de 22 h à 6 h, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
-- **Diviser** crée deux créneaux de même cible. Changer la limite commune ou la cible souhaitée. Garder les créneaux triés et sans chevauchement.
-- **Copier la journée** remplace uniquement les jours cochés du planning sélectionné.
-- **Reprendre sa semaine standard** copie les sept jours de la pièce source vers le planning sélectionné. Les températures suivent les profils de la pièce de destination. Si la source utilise un profil personnalisé, créer aussi ce profil dans la destination avant d’enregistrer.
+Les plages hachurées **Éco par défaut** sont libres. La pièce suit alors la température Éco, mais une condition sur le profil Éco ne se déclenche que pour un créneau Éco explicite.
 
-Les copies restent indépendantes. Les modifications restent dans le brouillon jusqu’à **Enregistrer**. Pendant cette édition, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
+- Toucher une plage libre ou utiliser **+** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
+- Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation, puis valider. Les deux parties gardent la même cible jusqu’à modification. Si la journée est complète, **+** propose directement de diviser un créneau.
+- **Copier** remplace les créneaux des jours sélectionnés. Choisir les jours un par un ou utiliser **Lun. – ven.** ou **Week-end**, puis confirmer.
+- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. Les profils reprennent les températures de la pièce de destination. Les températures fixes restent inchangées. Créer les éventuels profils manquants dans la destination avant la copie.
+
+Les copies sont indépendantes. **Valider** met à jour le brouillon. **Enregistrer** applique les modifications. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
 
 ## Saisir une condition
 
@@ -25,9 +27,9 @@ Une condition peut dépendre d’un état maintenu pendant une durée fixe, du s
 
 ## Exemple de variante pour le télétravail
 
-1. Dans **Plannings**, sélectionner la semaine à utiliser comme point de départ. Cliquer sur **Ajouter une variante** et lui donner le nom « Télétravail ».
+1. Dans **Plannings**, sélectionner la semaine à utiliser comme point de départ. Dans le menu du planning, choisir **Ajouter une variante** et lui donner le nom « Télétravail ».
 2. Cliquer sur **Éditeur JSON**, puis coller la liste suivante en adaptant l’identifiant du sélecteur.
-3. Ajouter un créneau Confort aux heures de travail, puis enregistrer. Laisser la simulation activée pour vérifier le changement de planning dans **Analyse**.
+3. Cliquer sur **Valider** pour créer la variante. Ajouter ou modifier un créneau Confort aux heures de travail, puis valider et enregistrer. Laisser la simulation activée pour vérifier le changement de planning dans **Analyse**.
 
 ```json
 [

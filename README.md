@@ -32,7 +32,7 @@ Pour reprendre des réglages existants, suivre le [guide de migration](docs/migr
 
 1. Dans **Configuration → Maison**, renseigner, si nécessaire, les entités communes du mode maison et du retour de vacances. Pour le retour, choisir un assistant `input_datetime` avec date et heure.
 2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Laisser **Simulation · aucune commande** activée et cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
-3. Dans **Profils**, régler Confort à 20,5 °C et Éco à 18 °C avec les boutons − et +. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort et enregistrer.
+3. Dans **Profils**, régler Confort à 20,5 °C et Éco à 18 °C avec les boutons − et +. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
 4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat. En simulation, elles peuvent être différentes.
 
@@ -91,7 +91,7 @@ node --check custom_components/climate_manager/www/panel.js
 python -m pytest -q
 ```
 
-Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’import d’une semaine HA, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, la copie de journée, les conflits de révision et l’import. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
+Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’import d’une semaine HA, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, les chevauchements, la copie de journée, les variantes, les conflits de révision et l’import. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
 
 ### Mesurer le coût des conditions
 

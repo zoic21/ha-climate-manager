@@ -196,21 +196,68 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Planning")
-        await click("Ajouter un créneau")
-        await expect(panel.get_by_role("textbox", name="Fin")).to_have_value("24:00")
-        await panel.get_by_role("textbox", name="Début").fill("25:10")
-        await click("Diviser")
-        await click("Mardi")
-        await expect(panel.get_by_role("textbox", name="Début")).to_have_value("25:10")
-        await panel.get_by_role("textbox", name="Début").fill("07:00")
-        await panel.get_by_role("textbox", name="Fin").fill("09:00")
-        await click("Diviser")
-        await choose(panel.locator("article ha-select").last, "Éco · 19 °C")
-        await panel.locator("ha-checkbox").first.click()
-        await click("Copier la journée")
-        await dialog.get_by_role("button", name="Copier", exact=True).click()
-        await dialog.wait_for(state="detached")
+        await expect(panel.get_by_role("tab", name="Plannings")).to_be_in_viewport(
+            ratio=0.95
+        )
+        if mobile:
+            await click("Voir la semaine")
+        await click("Lundi")
         await fits(panel)
+        await click("Ajouter un créneau")
+        start = panel.get_by_role("textbox", name="Début")
+        end = panel.get_by_role("textbox", name="Fin")
+        await expect(end).to_have_value("24:00")
+        await start.fill("25:10")
+        await click("Valider")
+        await expect(start).to_have_value("25:10")
+        await start.fill("07:00")
+        await end.fill("09:00")
+        await click("Valider")
+        await section("07:00 – 09:00")
+        await click("Diviser")
+        await expect(
+            panel.get_by_role("textbox", name="Heure de séparation")
+        ).to_have_value("08:00")
+        await click("Valider")
+        await section("08:00 – 09:00")
+        await start.fill("07:30")
+        await click("Valider")
+        await panel.get_by_text("Chevauchement", exact=False).wait_for()
+        await start.fill("08:00")
+        await choose(panel.locator(".detail ha-select"), "Éco · 19 °C")
+        await click("Valider")
+        await expect(panel.locator(".free-slot")).to_have_count(2)
+        await click("09:00 – 24:00 Éco par défaut")
+        await expect(start).to_have_value("09:00")
+        await expect(end).to_have_value("24:00")
+        await click("Annuler")
+        await click("Copier la journée")
+        await activate(dialog.get_by_role("button", name="Mardi", exact=True))
+        await activate(dialog.get_by_role("button", name="Copier", exact=True))
+        await dialog.wait_for(state="detached")
+        await click("Mardi")
+        await expect(button("08:00 – 09:00 Éco")).to_be_visible()
+        await fits(panel)
+        # Variants start with a copy and keep the native condition on the internal schedule.
+        await click("Standard")
+        await activate(
+            panel.locator(".plan-menu ha-dropdown-item").filter(
+                has_text="Ajouter une variante"
+            )
+        )
+        await panel.get_by_role("textbox", name="Nom de la variante").fill(
+            "Télétravail"
+        )
+        await click("Ajouter le planning de la pièce")
+        await dialog.get_by_role("button", name="Ajouter", exact=True).click()
+        await dialog.wait_for(state="detached")
+        await click("Valider")
+        await expect(native).to_have_count(0)
+        await section("08:00 – 09:00")
+        await click("Supprimer")
+        await expect(button("Télétravail")).to_be_visible()
+        await fits(panel)
+        assert not entry.runtime_data.config["rooms"]
         await click("Enregistrer")
         await button("Réglages").wait_for()
         card = panel.locator("ha-card.compact")
@@ -264,6 +311,11 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
                 {"start": 480, "end": 540, "target": "idle"},
             ]
         )
+        variant = room["plans"][1]
+        assert variant["name"] == "Télétravail"
+        assert variant["conditions"][0]["entity_id"] == "schedule.internal"
+        assert variant["week"][0] == week[0]
+        assert variant["week"][1] == week[1][:1]
         await panel.get_by_role("tab", name="Analyse").click()
         await panel.get_by_text(
             "climate.office · Consigne relevée", exact=False

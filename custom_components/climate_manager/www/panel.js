@@ -30,6 +30,7 @@ const colors = new Map(
     night: "#849de0",
     away: "#8b96a5",
     vacances: "#bc87c7",
+    fixed: "#4994a8",
   }),
 );
 const profileIcons = new Map([
@@ -85,16 +86,49 @@ const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
 const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
+const intervalLabel = (s) => clock(s.start) + " – " + clock(s.end);
+const trackColor = (key) => colors.get(key) || "#ad81cc";
+
+// Missing targets exist only in the display. They must never become explicit Éco slots.
+function dayIntervals(slots) {
+  const result = [];
+  let start = 0;
+  for (const slot of slots) {
+    if (start < slot.start) result.push({ start, end: slot.start });
+    result.push(slot);
+    start = slot.end;
+  }
+  if (start < 1440) result.push({ start, end: 1440 });
+  return result;
+}
+
+function scale() {
+  return el("div", "scale", ...[0, 6, 12, 18, 24].map((h) => el("span", "", h + " h")));
+}
+
+// The exclusive end of day (24:00) isn't a time of day in HA's time selector.
+function timeField(label, minutes, set, end = false) {
+  const pattern = "([01][0-9]|2[0-3]):[0-5][0-9]" + (end ? "|24:00" : "");
+  const valid = new RegExp("^(" + pattern + ")$");
+  return field(
+    label,
+    minutes === null ? "" : clock(minutes),
+    (value) =>
+      set(valid.test(value) ? Number(value.slice(0, 2)) * 60 + Number(value.slice(-2)) : null),
+    { required: true, pattern, placeholder: "HH:MM", title: "HH:MM (ex. 07:30)" },
+  );
+}
+
 function dayTrack(slots) {
   const track = el("div", "track");
   for (const s of slots) {
     const segment = el("span");
     const caption = typeof s.target === "number" ? temp(s.target) : profile(s.target);
-    segment.title = clock(s.start) + " – " + clock(s.end) + " · " + caption;
+    segment.title = intervalLabel(s) + " · " + caption;
     Object.assign(segment.style, {
       left: s.start / 14.4 + "%",
       width: (s.end - s.start) / 14.4 + "%",
-      background: colors.get(s.target) || "#ad81cc",
+      background: trackColor(typeof s.target === "number" ? "fixed" : s.target),
     });
     track.append(segment);
   }
@@ -128,9 +162,10 @@ function dropdown(trigger, options) {
   return menu;
 }
 
-function listEntry(start, headline, supportingText, action) {
+function listEntry(start, headline, supportingText, action, trailing = null) {
   start.slot = "start";
-  const item = el("ha-list-item-button", "", start, icon("mdi:chevron-right", "end"));
+  if (trailing) trailing.slot = "end";
+  const item = el("ha-list-item-button", "", start, trailing, icon("mdi:chevron-right", "end"));
   Object.assign(item, {
     headline,
     supportingText,
@@ -301,13 +336,69 @@ main:has(.detail)+footer>.row{max-width:680px}
 footer{position:sticky;bottom:0;padding:12px 16px;background:var(--card-background-color);box-shadow:0 -4px 20px #0001;z-index:3}
 footer>.row{max-width:1048px;margin:auto}
 .track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:#53aa9238;flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
-.day{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center}
-.week{display:grid;gap:4px}
+/* Weekly schedule */
+.planner{container-type:inline-size}
+.schedule{margin-top:14px;align-items:stretch}
+.schedule-top{flex-wrap:wrap}
+.schedule-top .sheet-picker{flex:1 0 116px}
+.plan-actions{display:flex;align-items:center;margin-inline-start:auto;max-width:100%}
+.plan-menu,.plan-menu ha-button{display:block}
+.plan-menu ha-button::part(base){height:auto;min-height:44px;text-align:left}
+.plan-menu ha-button::part(label){line-height:1.3}
+.schedule-top .plan-menu ha-button{--mdc-icon-size:18px}
+.plan-conditions{margin-top:8px;display:block;width:fit-content}
+.schedule .sheet-title{min-height:54px;gap:4px;--mdc-icon-size:18px}
+.schedule .sheet-title h2{flex:1}
+.schedule .slot-temp{font-size:16px;white-space:nowrap;font-weight:500;align-self:center}
+.schedule ha-list-item-button{--ha-row-item-padding-block:12px}
+.planner,.slot-preview{--free:repeating-linear-gradient(130deg,color-mix(in srgb,#53aa92 15%,var(--card-background-color)) 0 4px,color-mix(in srgb,#53aa92 37%,var(--card-background-color)) 4px 6px)}
+.planner .track,.slot-preview .track{height:18px;border-radius:5px;background:var(--free)}
+.planner .track::after,.slot-preview .track::after{content:"";position:absolute;inset:0;background:linear-gradient(to right,transparent calc(100% - 1px),var(--card-background-color) 0) 0 0/25% 100%;opacity:.6;pointer-events:none}
+.schedule .free{background:var(--free)}
+.schedule .free-slot::part(supporting-text){font-style:italic}
+.scale{display:flex;justify-content:space-between;font-size:12px;color:var(--secondary-text-color);font-variant-numeric:tabular-nums}
+.scale span{width:0;display:grid;justify-content:center;white-space:nowrap}
+.scale span:first-child{justify-content:start}.scale span:last-child{justify-content:end}
+.week{--day-width:54px;padding:0 10px 12px}
+.week .scale{margin:0 8px 4px calc(8px + var(--day-width))}
+.week ha-button{display:block;width:100%;--ha-button-height:42px}
+.week ha-button::part(base){width:100%;padding:0 8px;border-radius:10px}
+.week ha-button::part(label){flex:1}
+.day{display:grid;grid-template-columns:var(--day-width) 1fr;align-items:center;text-align:left;font-size:14px}
+.weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.weekdays ha-button{--ha-button-height:44px;min-width:0}
+.weekdays ha-button::part(base){width:100%;padding:0;border-radius:9px;font-size:13px}
+.week ha-button,.weekdays ha-button{color:var(--primary-text-color)}
+.week ha-button.selected::part(base),.weekdays ha-button.selected::part(base){color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
+.legend{display:flex;gap:7px 13px;flex-wrap:wrap;margin:12px 8px 2px}
+.legend small{display:flex;align-items:center;gap:5px}
+.legend span{width:11px;height:11px;flex:none;border-radius:3px}
+.short-week,.week-toggle{display:none}
+.slot-preview .scale,.short-week .scale{margin-top:4px}
+@container(max-width:690px){
+ .schedule{grid-template-columns:1fr;margin-top:10px}
+ .schedule ha-list-item-button{--ha-row-item-padding-block:9px}
+ .calendar .sheet-title,.calendar:not(.expanded) .week,.calendar.expanded .short-week{display:none}
+ .short-week,.week-toggle{display:block}
+ .week-toggle{align-self:flex-end;margin-inline-end:4px;--mdc-icon-size:16px}
+ .short-week{padding:5px 6px 0}
+ .short-week .track,.short-week .scale{margin-inline:9px}
+ .short-week .track{margin-top:8px}
+ .week{--day-width:42px;padding-inline:7px}
+ .week ha-button{--ha-button-height:44px}
+ .schedule .sheet-title{min-height:48px}
+}
+@container(max-width:410px){
+ .schedule-top .plan-menu ha-button::part(base){padding:0 4px}
+ .schedule-top .plan-menu ha-icon[slot=start]{display:none}
+ .schedule .slot-temp{font-size:15px}
+}
+@container(max-width:340px){.schedule-top>.room-symbol{display:none}}
 .times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:550px){ha-card.compact{padding:14px 14px 4px}.values{margin-top:14px}.room-title h2{font-size:17px}}
 @media(max-width:375px){.profile:has(.custom) .room-symbol{display:none}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
 [hidden]{display:none!important}
-@media(max-width:550px){main{padding:0 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}header{font-size:18px;padding:4px}footer{padding:8px 10px}footer p{display:none}.day{grid-template-columns:100px 1fr}}
+@media(max-width:550px){main{padding:0 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}header{font-size:18px;padding:4px}footer{padding:8px 10px}footer p{display:none}}
 `;
 
 class ClimateManagerPanel extends HTMLElement {
@@ -316,7 +407,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.tab = 0;
     this.index = 0;
-    this.day = 0;
+    this.day = null;
     this.plan = 0;
     this.yaml = "";
     this.status = {};
@@ -341,6 +432,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.isConnected && !this.session) this.connect();
   }
   set narrow(value) {
+    if (value && !this._narrow && this.nav) this.revealTab();
     this._narrow = value;
     for (const control of this.shadowRoot.querySelectorAll(
       "ha-menu-button, ha-form, ha-selector",
@@ -473,15 +565,20 @@ class ClimateManagerPanel extends HTMLElement {
       );
     } else save();
   }
-  navigate(tab, index = this.index, { plan = this.plan, day = this.day } = {}) {
+  navigate(tab, index = this.index, { plan, day = this.day } = {}) {
     if (!this.valid()) return false;
     if (this.detail && !this.applyDetail()) return false;
-    this.plan = index === this.index ? plan : 0;
+    this.plan = index === this.index ? (plan ?? this.plan) : 0;
     this.day = day;
     this.scrollTop = 0;
     this.tab = tab;
     this.index = index;
     this.render();
+  }
+  revealTab() {
+    // The native tab strip can overflow after a shortcut or a switch to mobile.
+    if (!this.nav.hidden)
+      this.nav.children[this.tab].scrollIntoView({ block: "nearest", inline: "center" });
   }
   render() {
     clearTimeout(this.clockTimer);
@@ -490,8 +587,10 @@ class ClimateManagerPanel extends HTMLElement {
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
     if (!this.main?.isConnected) this.layout();
+    const revealTab = this.nav.hidden || this.nav.active !== String(this.tab);
     this.nav.hidden = !!this.detail;
     this.nav.active = String(this.tab);
+    if (revealTab) this.revealTab();
     this.notice.hidden = true;
     this.save.disabled = this.errors.size > 0;
     this.footer.hidden = !this.dirty && !this.detail;
@@ -509,7 +608,11 @@ class ClimateManagerPanel extends HTMLElement {
           el(
             "div",
             "detail-top",
-            iconButton("Retour à la pièce", "arrow-left", () => this.closeDetail()),
+            iconButton(
+              this.tab === 2 ? "Retour au planning" : "Retour à la pièce",
+              "arrow-left",
+              () => this.closeDetail(),
+            ),
             el("h2", "", this.detail.title),
           ),
           ...this.detail.fields(),
@@ -581,8 +684,6 @@ class ClimateManagerPanel extends HTMLElement {
     );
   }
   content(room) {
-    const rooms = this.config.rooms;
-
     if (this.tab === 4) {
       this.configuration();
       return;
@@ -607,28 +708,9 @@ class ClimateManagerPanel extends HTMLElement {
       return;
     }
     if (this.tab === 1) return this.roomEditor(room);
-    this.main.append(
-      row(
-        this.pick(
-          "Pièce",
-          room.id,
-          rooms.map((r) => [r.id, r.name]),
-          (key) =>
-            this.navigate(
-              this.tab,
-              rooms.findIndex((r) => r.id === key),
-            ),
-        ),
-        button("Ajouter une pièce", () => this.addRoom()),
-      ),
-    );
     this.planning(room);
   }
-  overview() {
-    if (this.dirty)
-      this.main.append(
-        note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
-      );
+  today() {
     const zone = this.ha.config.time_zone;
     if (this.zone !== zone || !this.formatter) {
       this.zone = zone;
@@ -642,7 +724,14 @@ class ClimateManagerPanel extends HTMLElement {
         hourCycle: "h23",
       });
     }
-    const today = localTime(this.formatter, new Date());
+    return localTime(this.formatter, new Date());
+  }
+  overview() {
+    if (this.dirty)
+      this.main.append(
+        note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
+      );
+    const today = this.today();
     // One browser timer moves every cursor. Only midnight changes the day tracks.
     const tick = (now) => {
       if (!this.isConnected) return;
@@ -839,6 +928,7 @@ class ClimateManagerPanel extends HTMLElement {
     dialog.addEventListener("closed", () => dialog.remove());
     this.shadowRoot.append(dialog);
     dialog.open = true;
+    return ok;
   }
   valid() {
     if (this.errors.size) return false;
@@ -1239,19 +1329,25 @@ class ClimateManagerPanel extends HTMLElement {
       },
     );
   }
-  roomHeader(r) {
-    const rooms = this.config.rooms;
+  roomPicker(r) {
     const picker = button(r.name);
     picker.title = r.name;
     picker.append(icon("mdi:chevron-down", "end"));
-    const add = ["Ajouter une pièce", () => this.addRoom(), "mdi:plus"];
-    const choose = dropdown(picker, [
-      ...rooms.map((other, i) => [other.name, () => this.navigate(1, i), roomIcon(this.ha, other)]),
-      add,
+    return dropdown(picker, [
+      ...this.config.rooms.map((other, i) => [
+        other.name,
+        () => this.navigate(this.tab, i),
+        roomIcon(this.ha, other),
+      ]),
+      ["Ajouter une pièce", () => this.addRoom(), "mdi:plus"],
     ]);
+  }
+  roomHeader(r) {
+    const rooms = this.config.rooms;
+    const choose = this.roomPicker(r);
     const options = dropdown(iconButton("Options de la pièce", "dots-vertical"), [
       ["Modifier la pièce", () => this.pilot(r), "mdi:pencil-outline"],
-      add,
+      ["Ajouter une pièce", () => this.addRoom(), "mdi:plus"],
       [
         "Supprimer la pièce",
         () =>
@@ -1397,192 +1493,388 @@ class ClimateManagerPanel extends HTMLElement {
     this.main.append(this.roomHeader(r), sheet);
   }
   planning(r) {
+    this.day ??= this.today().day;
     this.plan = Math.min(this.plan, r.plans.length - 1);
     const p = r.plans[this.plan];
     const slots = p.week[this.day];
-    const preview = p.week.map((day, i) => {
-      const track = dayTrack(day);
-      return el(
-        "div",
-        "day",
-        button(
-          days[i],
-          () => this.navigate(2, this.index, { day: i }),
-          this.day === i ? "primary" : "",
-        ),
-        track,
-      );
+    const intervals = dayIntervals(slots);
+    const copy = button("Copier", () => this.copyDay(p));
+    copy.accessibleLabel = "Copier la journée";
+    copy.prepend(icon("mdi:content-copy", "start"));
+    const add = iconButton("Ajouter un créneau", "plus", () => {
+      const gap = intervals.find((s) => s.target === undefined);
+      if (gap) this.slotEditor(r, p, gap);
+      else this.splitFullDay(r, p);
     });
-    this.main.append(
-      card(
-        "Semaine type",
-        row(
-          this.pick(
-            "Planning",
-            String(this.plan),
-            r.plans.map((t, i) => [String(i), t.name]),
-            (v) => this.navigate(2, this.index, { plan: Number(v) }),
-          ),
-          button("Ajouter une variante", () =>
-            this.edit(() => {
-              this.plan =
-                r.plans.push({
-                  name: "Variante " + r.plans.length,
-                  conditions: [],
-                  week: structuredClone(p.week),
-                }) - 1;
-            }),
-          ),
-        ),
-        this.plan
-          ? el(
-              "article",
-              "",
-              field("Nom de la variante", p.name, (v) => (p.name = v), { required: true }),
-              this.conditions(p),
-              note(
-                "La première variante dont les conditions sont réunies remplace la semaine standard.",
-              ),
-              button(
-                "Supprimer la variante",
-                () =>
-                  this.edit(() => {
-                    r.plans.splice(this.plan, 1);
-                    this.plan = 0;
-                  }),
-                "danger",
-              ),
-            )
-          : null,
-        el("div", "week", ...preview),
-        row(
-          ...[...colors]
-            .filter(([key]) => key in r.profiles)
-            .map(([k, c]) => {
-              const dot = el("span", "", "●");
-              dot.style.color = c;
-              return el("small", "", dot, " " + profile(k));
-            }),
-        ),
-        note(
-          "De 0 h à 24 h, heure locale de la maison. Les plages libres suivent Éco. Sélectionnez un jour pour le modifier.",
-        ),
+    const list = intervals.map((s) => {
+      const gap = s.target === undefined;
+      const key = gap ? "idle" : typeof s.target === "number" ? "fixed" : s.target;
+      const label = gap ? "Éco par défaut" : profile(key);
+      const degrees = temp(key === "fixed" ? s.target : r.profiles[key]);
+      const mark = symbol("mdi:" + (profileIcons.get(key) || "thermometer"), trackColor(key));
+      const entry = listEntry(
+        mark,
+        intervalLabel(s),
+        label,
+        () => this.slotEditor(r, p, s),
+        el("span", "slot-temp", degrees),
+      );
+      if (gap) {
+        mark.classList.add("free");
+        entry.classList.add("free-slot");
+      }
+      return entry;
+    });
+    const panel = grid(
+      this.calendar(p),
+      el(
+        "ha-card",
+        "",
+        el("div", "sheet-title", el("h2", "", days[this.day]), copy, add),
+        el("ha-list-nav", "", ...list),
       ),
     );
-    // HA's time selector cannot represent the exclusive end of day (24:00).
-    const time = (label, slot, k) => {
-      const pattern = "([01][0-9]|2[0-3]):[0-5][0-9]" + (k === "end" ? "|24:00" : "");
-      const valid = new RegExp("^(" + pattern + ")$");
-      return field(
-        label,
-        clock(slot[k]),
-        (v) => {
-          slot[k] = valid.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(-2)) : null;
-        },
-        {
-          required: true,
-          pattern,
-          placeholder: "HH:MM",
-          title: "HH:MM (ex. 07:30)",
-        },
-      );
-    };
-    const add = () => {
-      let start = 0;
-      for (const s of slots) {
-        if (s.start > start) break;
-        start = s.end;
-      }
-      if (start >= 1440) {
-        this.message("Journée complète. Divisez un créneau pour en créer un autre.");
-        return;
-      }
-      this.edit(() => {
-        const end = slots.find((s) => s.start > start)?.start ?? 1440;
-        slots.push({ start, end, target: "home" });
-        slots.sort((a, b) => a.start - b.start);
-      });
-    };
-    const split = (s, i) => {
-      if (s.end - s.start < 2) return this.message("Plage trop courte pour être divisée.");
-      this.edit(() => {
-        const middle = Math.floor((s.start + s.end) / 2);
-        slots.splice(i + 1, 0, { ...s, start: middle });
-        s.end = middle;
-      });
-    };
-    let copies = [];
+    panel.classList.add("sheet", "schedule");
+    const planner = el("div", "planner", this.planHeader(r, p));
+    if (this.plan) {
+      const count = p.conditions.length;
+      const summary = count === 1 ? p.conditions[0]?.alias || "1 condition" : count + " conditions";
+      const edit = button(summary + " · Modifier la variante", () => this.variant(r, p));
+      edit.classList.add("plan-conditions");
+      edit.prepend(icon("mdi:tune-variant", "start"));
+      planner.append(edit);
+    }
+    planner.append(panel);
+    this.main.append(planner);
+  }
+  planHeader(r, p) {
     const others = this.config.rooms.filter((o) => o !== r);
-    let source = others[0];
-    this.main.append(
-      card(
-        days[this.day],
-        ...slots.map((s, i) =>
-          el(
-            "article",
-            "",
-            el("div", "times", time("Début", s, "start"), time("Fin", s, "end")),
-            this.target(r, s.target, (v) => (s.target = v)),
-            row(
-              button("Diviser", () => split(s, i)),
-              button("Supprimer", () => this.edit(() => slots.splice(i, 1)), "danger"),
-            ),
-          ),
-        ),
-        button("Ajouter un créneau", add, "primary"),
-      ),
-      card(
-        "Copier " + days[this.day].toLowerCase() + " vers",
-        this.selector(
-          "",
-          {
-            select: {
-              mode: "list",
-              multiple: true,
-              options: days
-                .map((label, i) => ({ label, value: String(i) }))
-                .filter((_, i) => i !== this.day),
-            },
-          },
-          copies,
-          (v) => {
-            copies = v || [];
-          },
-        ),
-        button("Copier la journée", () => {
-          if (copies.length)
+    const add = ["Ajouter une variante", () => this.variant(r), "mdi:plus"];
+    const trigger = button(p.name);
+    trigger.title = p.name;
+    trigger.prepend(icon("mdi:calendar-month", "start"));
+    trigger.append(icon("mdi:chevron-down", "end"));
+    const picker = dropdown(trigger, [
+      ...r.plans.map((plan, i) => [
+        plan.name,
+        () => this.navigate(2, this.index, { plan: i }),
+        i === this.plan ? "mdi:check" : "mdi:calendar-month",
+      ]),
+      add,
+    ]);
+    picker.classList.add("plan-menu");
+    const options = [add];
+    if (others.length)
+      options.unshift([
+        "Reprendre une semaine",
+        () => this.copyWeek(r, p, others),
+        "mdi:content-copy",
+      ]);
+    if (this.plan)
+      options.push(
+        ["Modifier la variante", () => this.variant(r, p), "mdi:pencil-outline"],
+        [
+          "Supprimer la variante",
+          () =>
             this.dialog(
-              "Remplacer les jours sélectionnés ?",
-              "Les créneaux existants seront remplacés.",
-              "Copier",
+              "Supprimer la variante " + p.name + " ?",
+              "Ses conditions et ses créneaux seront retirés du brouillon.",
+              "Supprimer",
               () =>
                 this.edit(() => {
-                  for (const i of copies) p.week[i] = structuredClone(slots);
+                  r.plans.splice(this.plan, 1);
+                  this.plan = 0;
                 }),
-            );
-        }),
-      ),
-      ...(source
-        ? [
-            card(
-              "Copier une semaine depuis une autre pièce",
-              this.pick(
-                "Pièce source",
-                source.id,
-                others.map((o) => [o.id, o.name]),
-                (v) => (source = others.find((o) => o.id === v)),
-              ),
-              button("Reprendre sa semaine standard", () => {
-                this.dialog(
-                  "Remplacer cette semaine ?",
-                  "Les créneaux de " + source.name + " seront repris.",
-                  "Copier",
-                  () => this.edit(() => (p.week = structuredClone(source.plans[0].week))),
-                );
-              }),
             ),
-          ]
-        : []),
+          "mdi:delete-outline",
+        ],
+      );
+    return el(
+      "ha-card",
+      "sheet-top schedule-top",
+      symbol(roomIcon(this.ha, r), colors.get("home")),
+      el("div", "sheet-picker", this.roomPicker(r)),
+      el(
+        "div",
+        "plan-actions",
+        picker,
+        dropdown(iconButton("Options du planning", "dots-vertical"), options),
+      ),
+    );
+  }
+  dayButton(i, content, action, selected) {
+    const b = button(content, action);
+    b.accessibleLabel = days[i];
+    b.variant = "neutral";
+    b.ariaPressed = selected;
+    b.classList.toggle("selected", selected);
+    return b;
+  }
+  calendar(p) {
+    const select = (i) => this.navigate(2, this.index, { day: i });
+    const buttons = days.map((name, i) =>
+      this.dayButton(i, name.slice(0, 3), () => select(i), i === this.day),
+    );
+    const used = new Set();
+    const rows = p.week.map((slots, i) => {
+      const track = dayTrack(slots);
+      for (const s of dayIntervals(slots))
+        used.add(typeof s.target === "number" ? "fixed" : s.target);
+      const content = el("span", "day", el("span", "", days[i].slice(0, 3) + "."), track);
+      return this.dayButton(i, content, () => select(i), i === this.day);
+    });
+    const legend = el("div", "legend");
+    for (const id of [...Object.keys(this.config.rooms[this.index].profiles), "fixed", undefined]) {
+      if (!used.has(id)) continue;
+      const swatch = el("span");
+      swatch.style.background = id === undefined ? "var(--free)" : trackColor(id);
+      legend.append(el("small", "", swatch, id === undefined ? "Éco par défaut" : profile(id)));
+    }
+    const toggle = button("Voir la semaine", () => {
+      const open = calendar.classList.toggle("expanded");
+      toggle.textContent = open ? "Réduire" : "Voir la semaine";
+      toggle.append(icon(open ? "mdi:chevron-up" : "mdi:chevron-down", "end"));
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+    toggle.append(icon("mdi:chevron-down", "end"));
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.classList.add("week-toggle");
+    const calendar = el(
+      "ha-card",
+      "calendar",
+      el("div", "sheet-title", el("h2", "", "Semaine type")),
+      el(
+        "div",
+        "short-week",
+        el("div", "weekdays", ...buttons),
+        dayTrack(p.week[this.day]),
+        scale(),
+      ),
+      toggle,
+      el("div", "week", scale(), ...rows, legend),
+    );
+    return calendar;
+  }
+  slotEditor(r, p, original, divide = false) {
+    const slots = p.week[this.day];
+    const creating = original.target === undefined;
+    const slot = { target: "home", ...original };
+    const others = slots.filter((s) => s !== original);
+    let split = divide ? Math.floor((slot.start + slot.end) / 2) : null;
+    const problem = () => {
+      if (slot.start === null || slot.end === null) return "Saisissez les heures au format HH:MM.";
+      if (slot.start >= slot.end) return "La fin doit être après le début du créneau.";
+      const conflict = others.find((s) => s.start < slot.end && slot.start < s.end);
+      if (conflict) return "Chevauchement avec le créneau " + intervalLabel(conflict) + ".";
+      return null;
+    };
+    const fields = () => {
+      const preview = el("div", "slot-preview");
+      const update = () => {
+        const rows = problem() ? slots : [...others, slot];
+        preview.replaceChildren(dayTrack(rows), scale());
+      };
+      update();
+      const context = note(r.name + " · " + p.name + " · " + days[this.day]);
+      if (split !== null)
+        return [
+          context,
+          preview,
+          note("Diviser le créneau " + intervalLabel(slot) + " en deux créneaux de même cible."),
+          timeField("Heure de séparation", split, (v) => (split = v)),
+        ];
+      return [
+        context,
+        preview,
+        el(
+          "div",
+          "times",
+          timeField("Début", slot.start, (v) => {
+            slot.start = v;
+            update();
+          }),
+          timeField(
+            "Fin",
+            slot.end,
+            (v) => {
+              slot.end = v;
+              update();
+            },
+            true,
+          ),
+        ),
+        this.target(r, slot.target, (v) => (slot.target = v)),
+        creating
+          ? note(
+              "Hors créneau, la consigne suit Éco par défaut. Une condition sur le profil Éco demande un créneau explicite.",
+            )
+          : row(
+              button("Diviser", () => {
+                if (!this.valid()) return;
+                const error = problem();
+                if (error) return this.message(error);
+                if (slot.end - slot.start < 2)
+                  return this.message("Plage trop courte pour être divisée.");
+                split = Math.floor((slot.start + slot.end) / 2);
+                this.detail.title = "Diviser le créneau";
+                this.render();
+              }),
+              button(
+                "Supprimer",
+                () => {
+                  slots.splice(slots.indexOf(original), 1);
+                  this.closeDetail();
+                  this.changed();
+                },
+                "danger",
+              ),
+            ),
+      ];
+    };
+    const title = divide
+      ? "Diviser le créneau"
+      : creating
+        ? "Ajouter un créneau"
+        : "Modifier le créneau";
+    this.openDetail(title, fields, () => {
+      const error = problem();
+      if (error) return error;
+      if (split !== null && (split <= slot.start || split >= slot.end))
+        return "Choisissez une heure à l’intérieur du créneau.";
+      const added =
+        split === null
+          ? [slot]
+          : [
+              { ...slot, end: split },
+              { ...slot, start: split },
+            ];
+      p.week[this.day] = [...others, ...added].sort((a, b) => a.start - b.start);
+    });
+  }
+  splitFullDay(r, p) {
+    const options = p.week[this.day].filter((s) => s.end - s.start >= 2);
+    if (!options.length) return this.message("Aucun créneau ne peut être divisé.");
+    let chosen = "0";
+    this.dialog(
+      "Journée complète",
+      "Choisissez un créneau à diviser.",
+      "Diviser",
+      () => this.slotEditor(r, p, options[chosen], true),
+      this.pick(
+        "Créneau",
+        chosen,
+        options.map((s, i) => [String(i), intervalLabel(s)]),
+        (v) => (chosen = v),
+      ),
+    );
+  }
+  copyDay(p) {
+    const selected = new Set();
+    const update = () => {
+      buttons.forEach((b, i) => {
+        b.classList.toggle("selected", selected.has(i));
+        b.ariaPressed = selected.has(i);
+      });
+      ok.disabled = !selected.size;
+    };
+    const buttons = days.map((name, i) => {
+      const b = this.dayButton(
+        i,
+        name.slice(0, 3),
+        () => {
+          if (selected.has(i)) selected.delete(i);
+          else selected.add(i);
+          update();
+        },
+        false,
+      );
+      b.disabled = i === this.day;
+      return b;
+    });
+    const preset = (weekend) => {
+      selected.clear();
+      days.forEach((_, i) => {
+        if (i !== this.day && (weekend ? i >= 5 : i < 5)) selected.add(i);
+      });
+      update();
+    };
+    const ok = this.dialog(
+      "Copier " + days[this.day].toLowerCase() + " vers",
+      "Les créneaux des jours sélectionnés seront remplacés dans le brouillon.",
+      "Copier",
+      () =>
+        this.edit(() => {
+          for (const i of selected) p.week[i] = structuredClone(p.week[this.day]);
+        }),
+      el(
+        "div",
+        "",
+        row(
+          button("Lun. – ven.", () => preset(false)),
+          button("Week-end", () => preset(true)),
+        ),
+        el("div", "weekdays", ...buttons),
+      ),
+    );
+    update();
+  }
+  copyWeek(r, p, others) {
+    let source = others[0];
+    const choice = this.pick(
+      "Pièce source",
+      source.id,
+      others.map((o) => [o.id, o.name]),
+      (id) => (source = others.find((o) => o.id === id)),
+    );
+    this.dialog(
+      "Reprendre une semaine",
+      "La semaine standard de la pièce source remplacera « " +
+        p.name +
+        " ». Les températures de " +
+        r.name +
+        " seront conservées.",
+      "Copier",
+      () => {
+        const week = source.plans[0].week;
+        const missing = week
+          .flat()
+          .find((s) => typeof s.target === "string" && !Object.hasOwn(r.profiles, s.target));
+        if (missing)
+          return this.message(
+            "Créez d’abord le profil « " + profile(missing.target) + " » dans " + r.name + ".",
+          );
+        this.edit(() => (p.week = structuredClone(week)));
+      },
+      choice,
+    );
+  }
+  variant(r, p) {
+    const data = p
+      ? { name: p.name, conditions: structuredClone(p.conditions) }
+      : { name: "Variante " + r.plans.length, conditions: [] };
+    this.openDetail(
+      p ? "Modifier la variante" : "Ajouter une variante",
+      () => [
+        field("Nom de la variante", data.name, (v) => (data.name = v), {
+          required: true,
+          maxLength: 100,
+        }),
+        this.conditions(data),
+        note(
+          p
+            ? "La première variante dont les conditions sont réunies remplace la semaine standard."
+            : "La variante reprend les créneaux de « " + r.plans[this.plan].name + " ».",
+        ),
+      ],
+      () => {
+        data.name = data.name.trim();
+        if (!data.name || r.plans.some((o) => o !== p && o.name === data.name))
+          return "Choisissez un nom de variante unique.";
+        if (!data.conditions.length) return "Ajoutez au moins une condition.";
+        if (p) Object.assign(p, data);
+        else
+          this.plan = r.plans.push({ ...data, week: structuredClone(r.plans[this.plan].week) }) - 1;
+      },
     );
   }
   configuration() {
