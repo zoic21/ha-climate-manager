@@ -1,0 +1,82 @@
+# Climate Manager
+
+Climate Manager programme le chauffage pièce par pièce dans Home Assistant. Chaque pièce garde son thermostat `climate` et dispose de ses propres profils, plannings et règles. Le panneau explique la consigne choisie et permet de la comparer à celle que le thermostat annonce.
+
+**Chaque pièce démarre en simulation.** Climate Manager calcule la consigne sans la transmettre. Pour prendre la main, désactiver d’abord l’ancien pilotage de cette pièce, puis désactiver sa simulation dans Climate Manager.
+
+[Plannings et règles](docs/plannings.md) · [Migration du blueprint](docs/migration.md) · [API du panneau](docs/api.md) · [Cahier des charges et jalons](docs/cahier-des-charges.md)
+
+## Installation
+
+Prévoir Home Assistant 2026.2.0 ou ultérieur, un compte administrateur et un thermostat de chauffage en degrés Celsius. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
+
+### Depuis HACS
+
+Pour une version disponible sur la branche principale ou publiée sur GitHub, ouvrir **HACS → ⋮ → Dépôts personnalisés**. Ajouter `https://github.com/zoic21/ha-climate-manager` avec le type **Intégration**, puis rechercher et télécharger **Climate Manager**. Voir aussi la [procédure HACS](https://www.hacs.xyz/docs/faq/custom_repositories/).
+
+### Installation manuelle
+
+Pour essayer une branche de développement, télécharger le code de cette branche. Copier le dossier complet `custom_components/climate_manager` dans le répertoire `custom_components` de la configuration Home Assistant. Le manifeste doit se trouver dans `custom_components/climate_manager/manifest.json`, à partir du dossier qui contient `configuration.yaml`.
+
+### Ajouter l’intégration
+
+1. Redémarrer Home Assistant, puis actualiser le navigateur.
+2. Ouvrir **Paramètres → Appareils et services → Ajouter une intégration** et chercher **Climate Manager**.
+3. Ajouter une seule fois l’intégration pour toute la maison. Ouvrir **Climate Manager** dans la barre latérale avec un compte administrateur.
+
+## Premier essai en simulation
+
+Pour reprendre des réglages existants, suivre le [guide de migration](docs/migration.md). Pour partir de zéro, essayer une pièce simple.
+
+1. Dans **Configuration → Maison**, renseigner, si nécessaire, les entités communes du mode maison et du retour de vacances. Pour le retour, choisir un assistant `input_datetime` avec date et heure.
+2. Dans **Pièces**, choisir **Ajouter une pièce**, sélectionner le thermostat et ajouter les éventuels contacts de fenêtre. Laisser **Simulation · aucune commande** activée.
+3. Régler Confort à 20,5 °C et Éco à 18 °C. Cliquer sur **Ouvrir le planning**, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort et enregistrer.
+4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
+5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat. En simulation, elles peuvent être différentes.
+
+**Pour activer le pilotage**, arrêter l’ancien automatisme puis ouvrir **Pièces → Pilotage**. Décocher **Simulation · aucune commande** pour la pièce concernée, enregistrer et confirmer. Une consigne peut partir immédiatement. Vérifier la mention **Pilotage actif** et la consigne relevée. Une pièce créée ou réaffectée à un autre thermostat doit d’abord être enregistrée en simulation.
+
+### Comment la consigne est choisie
+
+| Situation en Auto | Comportement |
+|---|---|
+| Fenêtre ouverte après le délai | Arrêt du chauffage dans la pièce. Au retour à la normale, la consigne est recalculée. |
+| Maison en Présent | Première variante dont les conditions sont réunies, sinon planning standard. Les intervalles vides suivent Éco. |
+| Maison en Nuit | Profil Nuit. |
+| Maison en Absent | Profil Absent, ou Vacances si ce profil est réglé et que le retour est futur. Pendant l’avance de retour, le planning reprend. |
+| Une ou plusieurs règles s’appliquent | La première règle applicable peut remplacer la consigne ou la relever jusqu’à un minimum. Une ouverture confirmée reste prioritaire. |
+
+Une règle de minimum à 19 °C relève une cible à 18 °C et laisse inchangée une cible à 20,5 °C. Pour limiter son action aux périodes de présence, ajouter une condition sur le mode de la maison.
+
+Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, créer deux créneaux séparés à minuit. Choisir un profil pour propager ensuite les changements de sa température à tous les créneaux qui le référencent. Une température fixe reste indépendante. Consulter les [exemples de variantes et de règles](docs/plannings.md) pour gérer le télétravail, une absence ou un seuil d’humidité.
+
+### Après la mise en service
+
+Dans **Vue d’ensemble**, **Passer en Manuel** suspend le suivi de la pièce, y compris les commandes liées aux fenêtres. **Reprendre en Auto** rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour interrompre durablement les commandes, réactiver **Simulation** et enregistrer. Le thermostat peut garder la consigne déjà reçue.
+
+Si la consigne tarde à changer, examiner le mode, la simulation, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
+
+Chaque pièce possède aussi un capteur en lecture seule nommé **Climate Manager** suivi du nom de la pièce. Son état indique l’origine de la décision, par exemple `schedule` ou `rule`. Ses [attributs](docs/api.md#état-dune-pièce) permettent de suivre la cible, la simulation et les confirmations depuis Home Assistant.
+
+## Périmètre de la V1
+
+L’onglet **Analyse** présente les décisions actuelles. La simulation utilise les états courants de Home Assistant, sans relecture de l’historique.
+
+Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
+
+La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. L’adaptation au soleil, aux volets et à l’humidité, ainsi que l’apprentissage thermique, figurent dans les [jalons suivants](docs/cahier-des-charges.md). L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
+
+## Vérifier le code
+
+Dans un environnement virtuel Python 3.13 ou 3.14 sur Linux, depuis la racine du dépôt, exécuter les commandes suivantes.
+
+```sh
+python -m pip install -r requirements-test.txt
+python -m playwright install --with-deps chromium
+ruff check .
+ruff format --check .
+node --check custom_components/climate_manager/www/panel.js
+python -m pytest -q
+```
+
+Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’import d’une semaine HA, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur utilisent des réponses simulées et vérifient le formulaire de règle, les plages et les conflits de révision sur deux largeurs d’écran. Aucun test ne nécessite de thermostat physique.

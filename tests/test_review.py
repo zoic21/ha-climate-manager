@@ -1,0 +1,311 @@
+"""Black-box controller regressions using HA's event bus and a simulated valve."""
+
+import json
+import time
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+import pytest_asyncio
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import Unauthorized
+
+from custom_components.climate_manager import api
+from custom_components.climate_manager import manager as manager_module
+from custom_components.climate_manager.controller import Controller
+from custom_components.climate_manager.manager import Manager
+from custom_components.climate_manager.validation import validate
+
+
+@pytest.fixture
+def config():
+    room = {
+        "id": "office",
+        "name": "Bureau",
+        "climate": "climate.office",
+        "simulation": False,
+        "contacts": [],
+        "delay": 2,
+        "profiles": {"home": 20.5, "idle": 18, "night": 17, "away": 16},
+        "advance": 0,
+        "plans": [
+            {
+                "name": "Standard",
+                "conditions": [],
+                "week": [
+                    [{"start": 0, "end": 1440, "target": "home"}] for _ in range(7)
+                ],
+            }
+        ],
+        "rules": [],
+    }
+    return {"mode_entity": "", "return_entity": "", "rooms": [room]}
+
+
+def test_reject_duplicate_heater_even_in_simulation(config):
+    other = deepcopy(config["rooms"][0])
+    other.update(id="other", name="Autre", simulation=True)
+    config["rooms"].append(other)
+    with pytest.raises(ValueError):
+        validate(config)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"simulation": "false"},
+        {"simulation": 0},
+        {"climate": "sensor.office"},
+        {"advance": -1},
+        {"advance": 24.5},
+    ],
+)
+def test_reject_unsafe_configuration(config, change):
+    config["rooms"][0].update(change)
+    with pytest.raises(ValueError):
+        validate(config)
+
+
+def valve(hass, **changes):
+    attrs = {
+        "hvac_modes": ["heat", "off"],
+        "supported_features": 1,
+        "temperature": 18,
+        "min_temp": 5,
+        "max_temp": 25,
+        "target_temp_step": 0.5,
+    }
+    hass.states.async_set("climate.office", "heat", attrs | changes)
+
+
+@pytest_asyncio.fixture
+async def rig(tmp_path, config):
+    hass = HomeAssistant(str(tmp_path))
+    await hass.async_start()
+    valve(hass)
+    journal = []
+    memory = {}
+
+    async def record(call):
+        journal.append((call.service, dict(call.data)))
+
+    async def save():
+        # A JSON round-trip rules out accidental references to mutable memory.
+        journal.append(("save", json.loads(json.dumps(memory))))
+
+    for name in ("set_temperature", "set_hvac_mode", "turn_on", "turn_off"):
+        hass.services.async_register("climate", name, record)
+
+    active = []
+
+    async def start(write=save):
+        validate(config)
+        controller = Controller(hass, config, memory, write, lambda: None)
+        active.append(controller)
+        await controller.async_start()
+        await hass.async_block_till_done()
+        return controller
+
+    async def stop():
+        await active.pop().async_stop()
+        await hass.async_block_till_done()
+        memory.clear()
+        for kind, snapshot in reversed(journal):
+            if kind == "save":
+                memory.update(deepcopy(snapshot))
+                break
+
+    try:
+        yield hass, journal, start, stop
+    finally:
+        while active:
+            await stop()
+        await hass.async_stop()
+
+
+def orders(journal):
+    return [service for service, _ in journal if service != "save"]
+
+
+@pytest.mark.asyncio
+async def test_manual_survives_reload_and_profile_change(rig, config):
+    hass, journal, start, stop = rig
+    controller = await start()
+    assert orders(journal) == ["set_temperature"]
+    assert journal[0][0] == "save"
+    assert journal[0][1].get("office")
+    # The user moves the slider while the first order is awaiting confirmation.
+    await hass.services.async_call(
+        "climate",
+        "set_temperature",
+        {"entity_id": "climate.office", "temperature": 22},
+        blocking=True,
+        context=Context(user_id="user"),
+    )
+    await hass.async_block_till_done()
+    assert controller.status["office"]["manual"] is True
+    valve(hass, temperature=22)
+    await stop()
+    config["rooms"][0]["profiles"]["home"] = 21
+    controller = await start()
+    assert controller.status["office"]["manual"] is True
+    assert len(orders(journal)) == 2  # initial order and user command
+    await controller.async_mode("office", False)
+    await hass.async_block_till_done()
+    assert len(orders(journal)) == 3
+
+
+@pytest.mark.asyncio
+async def test_storage_failure_cannot_dispatch(rig):
+    _, journal, start, _ = rig
+
+    async def fail():
+        raise OSError("read-only storage")
+
+    try:
+        controller = await start(fail)
+    except OSError:
+        pass  # setup may reject the entire controller or signal per-room failure
+    else:
+        assert controller.status["office"]["error"]
+    assert orders(journal) == []
+
+
+@pytest.mark.asyncio
+async def test_missing_contact_blocks_heating_and_stopped_controller_stays_stopped(
+    rig, config
+):
+    hass, journal, start, stop = rig
+    config["rooms"][0].update(contacts=["binary_sensor.window"])
+    await start()
+    assert orders(journal) == []
+    hass.states.async_set("binary_sensor.window", "off", timestamp=time.time() - 150)
+    await hass.async_block_till_done()
+    assert orders(journal) == ["set_temperature"]
+    await stop()
+    config["rooms"][0]["simulation"] = True
+    controller = await start()
+    hass.states.async_set("binary_sensor.window", "on", timestamp=time.time() - 130)
+    await hass.async_block_till_done()
+    assert controller.status["office"]["target"] == "off"
+    assert orders(journal) == ["set_temperature"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"hvac_modes": ["cool", "off"]},
+        {"max_temp": 20},
+        {"supported_features": 0},
+    ],
+)
+async def test_unsupported_target_never_sent(rig, changes):
+    hass, journal, start, _ = rig
+    valve(hass, **changes)
+    controller = await start()
+    assert orders(journal) == []
+    assert controller.status["office"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_every_registered_command_is_admin_only(rig):
+    hass, *_ = rig
+    api.register(hass)
+    visitor = SimpleNamespace(user=SimpleNamespace(is_admin=False))
+    for action in ("get", "save", "import", "mode", "subscribe"):
+        name = f"climate_manager/{action}"
+        handler, _ = hass.data["websocket_api"][name]
+        with pytest.raises(Unauthorized):
+            handler(hass, visitor, {"type": name, "id": 1})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restart_temperature", [18, 5])
+async def test_failed_activation_cannot_silently_enable_heating(
+    rig, config, tmp_path, monkeypatch, restart_temperature
+):
+    """Simulate a full disk between the settings and first order journal writes."""
+    hass, journal, *_ = rig
+    (tmp_path / ".storage").mkdir(exist_ok=True)
+    manager = Manager(hass, "review")
+    await manager.load()
+    await manager.start()
+    try:
+        draft = deepcopy(config)
+        draft["rooms"][0]["simulation"] = True
+        await manager.replace(0, draft)
+        with pytest.raises(ValueError):
+            await manager.replace(0, config)  # another editor still has revision 0
+        assert manager.config == draft
+        real_save = manager_module.save_json
+        writes = 0
+
+        def fail_second_write(*args, **kwargs):
+            nonlocal writes
+            writes += 1
+            if writes == 2:
+                raise OSError("storage full")
+            return real_save(*args, **kwargs)
+
+        monkeypatch.setattr(manager_module, "save_json", fail_second_write)
+        try:
+            await manager.replace(manager.revision, config)
+        except OSError:
+            # A rejected edit must not switch to real control on the next boot.
+            restored = Manager(hass, "review")
+            await restored.load()
+            assert restored.config["rooms"][0]["simulation"] is True
+        else:
+            assert manager.ctrl.status["office"]["error"]
+        await hass.async_block_till_done()
+        assert not orders(journal)
+        assert manager.active
+    finally:
+        await manager.stop()
+
+    # Reopen the persisted settings after disk recovery. A 5 °C valve must
+    # not defeat the activation interlock, even though it normally resumes Auto.
+    monkeypatch.setattr(manager_module, "save_json", real_save)
+    valve(hass, temperature=restart_temperature)
+    restored = Manager(hass, "review")
+    await restored.load()
+    try:
+        await restored.start()
+        await hass.async_block_till_done()
+        assert not orders(journal)
+        assert (
+            restored.config["rooms"][0]["simulation"]
+            or restored.ctrl.status["office"]["manual"]
+        )
+    finally:
+        await restored.stop()
+
+
+@pytest.mark.asyncio
+async def test_renaming_room_preserves_house_mode_stabilization(rig, config, tmp_path):
+    """A harmless label edit must not skip the house mode's 60 s hold."""
+    hass, journal, *_ = rig
+    (tmp_path / ".storage").mkdir(exist_ok=True)
+    valve(hass, temperature=20.5)
+    config["mode_entity"] = "input_select.house"
+    hass.states.async_set("input_select.house", "Présent")
+    manager = Manager(hass, "review")
+    await manager.load()
+    await manager.start()
+    try:
+        draft = deepcopy(config)
+        draft["rooms"][0]["simulation"] = True
+        await manager.replace(0, draft)
+        await manager.replace(manager.revision, config)
+        hass.states.async_set("input_select.house", "Absent")
+        await hass.async_block_till_done()
+        assert not orders(journal)
+        renamed = deepcopy(config)
+        renamed["rooms"][0]["name"] = "Atelier"
+        await manager.replace(manager.revision, renamed)
+        await hass.async_block_till_done()
+        assert not orders(journal)
+        assert manager.ctrl.status["office"]["error"]
+    finally:
+        await manager.stop()

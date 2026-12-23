@@ -1,0 +1,180 @@
+"""Lifecycle and durable state of one Climate Manager instance."""
+
+import asyncio
+from copy import deepcopy
+from functools import partial
+from pathlib import Path
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.json import save_json
+from homeassistant.util.json import load_json
+
+from .const import DOMAIN
+from .controller import Controller
+from .validation import validate
+
+
+def storage_path(hass, entry_id):
+    return Path(hass.config.path(".storage", f"{DOMAIN}.{entry_id}"))
+
+
+def valid_memory(record):
+    """Reject incomplete journal entries rather than treat them as new orders."""
+    if not isinstance(record, dict):
+        return False
+    if not record:
+        return True
+    if record.get("manual") is True:
+        return record.keys() == {"manual"} or (
+            record.keys() == {"manual", "blocked"} and record["blocked"] is True
+        )
+
+    def target(value):
+        return value == "off" or (type(value) in (int, float) and -100 <= value <= 200)
+
+    if not target(record.get("order")):
+        return False
+    if record.keys() == {"order"}:
+        return True
+    keys = {"order", "before", "sent", "step", "previous"}
+    return (
+        keys <= record.keys() <= keys | {"intermediate"}
+        and target(record["before"])
+        and all(
+            record.get(k) is None or target(record[k])
+            for k in ("previous", "intermediate")
+        )
+        and type(record["sent"]) in (int, float)
+        and 0 <= record["sent"] < 1e11
+        and type(record["step"]) is int
+        and record["step"] in (0, 1, 2)
+    )
+
+
+class Manager:
+    """Serialize panel edits separately from the controller's command journal."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str):
+        self.hass = hass
+        self.path = storage_path(hass, entry_id)
+        self.lock = asyncio.Lock()
+        self._writes = asyncio.Lock()
+        self.active = False
+        self.config = {"mode_entity": "", "return_entity": "", "rooms": []}
+        self.memory = {}
+        self.revision = 0
+
+    async def load(self):
+        state = await self.hass.async_add_executor_job(load_json, self.path, None)
+        if state is not None:
+            if state["version"] != 1 or not isinstance(state["memory"], dict):
+                raise ValueError("Format de stockage incompatible")
+            validate(state["config"])
+            if type(state["revision"]) is not int or state["revision"] < 0:
+                raise ValueError("Révision de configuration invalide")
+            rooms = {r["id"]: r for r in state["config"]["rooms"]}
+            if not state["memory"].keys() <= rooms.keys() or not all(
+                valid_memory(state["memory"].get(key, {} if r["simulation"] else None))
+                for key, r in rooms.items()
+            ):
+                raise ValueError("Journal de pilotage incomplet ou invalide")
+            self.config = state["config"]
+            self.memory = state["memory"]
+            self.revision = state["revision"]
+        self._make_controller()
+
+    def _make_controller(self):
+        self.ctrl = Controller(
+            self.hass, self.config, self.memory, self.persist, self.notify
+        )
+
+    @callback
+    def notify(self):
+        if self.active:
+            async_dispatcher_send(self.hass, DOMAIN)
+
+    def snapshot(self):
+        return {
+            "version": 1,
+            "revision": self.revision,
+            "config": self.config,
+            "status": self.ctrl.status,
+        }
+
+    async def persist(self):
+        # A failed disk write must reach the controller BEFORE an HVAC call.
+        # HA Store.async_save logs some write failures without propagating them.
+        async with self._writes:
+            state = {
+                "version": 1,
+                "revision": self.revision,
+                "config": self.config,
+                "memory": deepcopy(self.memory),
+            }
+            await self.hass.async_add_executor_job(
+                partial(
+                    save_json, str(self.path), state, private=True, atomic_writes=True
+                )
+            )
+
+    async def start(self):
+        try:
+            await self.ctrl.async_start()
+        except BaseException:
+            await self.ctrl.async_stop()
+            raise
+        self.active = True
+        self.notify()
+
+    async def stop(self):
+        self.active = False
+        await self.ctrl.async_stop()
+
+    async def replace(self, revision, config):
+        """Apply one validated edit. No activation on creation or reassignment."""
+        if revision != self.revision:
+            raise ValueError(
+                "Configuration modifiée ailleurs. Rechargez avant de reprendre."
+            )
+        validate(config)
+        old = {r["id"]: r for r in self.config["rooms"]}
+        kept = set()
+        activating = []
+        for room in config["rooms"]:
+            key = room["id"]
+            prior = old.get(key)
+            if not prior or room["climate"] != prior["climate"]:
+                if not room["simulation"]:
+                    raise ValueError(
+                        "Enregistrez d’abord le nouveau thermostat en simulation."
+                    )
+            elif room["simulation"] == prior["simulation"]:
+                kept.add(key)
+            elif not room["simulation"]:
+                activating.append(key)
+        if config == self.config:
+            return
+        await self.stop()
+        previous = self.config, self.memory, self.revision
+        stopped = self.ctrl
+        self.config = config
+        self.memory = {k: v for k, v in self.memory.items() if k in kept}
+        # A power loss between saving settings and recording the very first
+        # order must leave newly enabled rooms suspended, even on restart.
+        for key in activating:
+            self.memory[key] = {"manual": True, "blocked": True}
+        self.revision += 1
+        try:
+            await self.persist()
+        except Exception:
+            self.config, self.memory, self.revision = previous
+            self._make_controller()
+            self.ctrl.inherit_holds(stopped, old)
+            await self.start()
+            raise
+        self._make_controller()
+        self.ctrl.inherit_holds(stopped, kept)
+        await self.start()
+        for key in activating:
+            await self.ctrl.async_mode(key, False)

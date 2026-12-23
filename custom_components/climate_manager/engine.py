@@ -1,0 +1,246 @@
+"""Deterministic local planning and command decisions. No Home Assistant imports."""
+
+from bisect import bisect_right
+from datetime import datetime, timedelta
+
+from .conditions import INTERNAL, Conditions, matches, number
+
+MISSING = (None, "unknown", "unavailable")
+CHECKS = (30, 90, 120)
+
+
+class Week:
+    """A circular list of effective changes, including entries and exits from gaps."""
+
+    def __init__(self, week):
+        entries = {0: None}
+        for day, slots in enumerate(week):
+            for slot in slots:
+                entries[day * 1440 + slot["start"]] = slot["target"]
+                entries[day * 1440 + slot["end"]] = None
+        entries.pop(7 * 1440, None)
+        self.minutes, self.values = [], []
+        previous = entries[next(reversed(entries))]
+        for minute, value in entries.items():
+            if value != previous:
+                self.minutes.append(minute)
+                self.values.append(value)
+                previous = value
+        self.constant = previous
+
+    def current_next(self, now):
+        """Return the raw target, next local transition and following target."""
+        if not self.minutes:
+            return self.constant, None, None
+        minute = now.weekday() * 1440 + now.hour * 60 + now.minute
+        idx = bisect_right(self.minutes, minute) % len(self.minutes)
+        delta = (self.minutes[idx] - minute) % (7 * 1440)
+        change = now.replace(second=0, microsecond=0) + timedelta(minutes=delta)
+        # During the second occurrence of a repeated hour, use that same occurrence.
+        if change.timestamp() <= now.timestamp():
+            change = change.replace(fold=1)
+        return self.values[idx - 1], change, self.values[idx]
+
+
+def _return(state):
+    if not state or state.state in MISSING:
+        return 0
+    attrs = state.attributes
+    if not attrs.get("has_date") or not attrs.get("has_time"):
+        return 0
+    try:
+        return number(attrs.get("timestamp"))
+    except ValueError:
+        return 0
+
+
+class Planner:
+    """Compiled dependencies and schedule for a single room."""
+
+    def __init__(self, config, room):
+        self.room = room
+        self.mode = config["mode_entity"]
+        self.return_entity = config["return_entity"]
+        self.conditions = Conditions(room)
+        self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
+        self.entities = self.conditions.entities | {
+            room["climate"],
+            *room["contacts"],
+            self.mode,
+            self.return_entity,
+        } - {""}
+
+    def evaluate(self, now, get_state):
+        """Return status, raw schedule selection and earliest necessary re-evaluation."""
+        room, profiles = self.room, self.room["profiles"]
+        stamp = now.timestamp()
+        # The half-hour fallback also re-anchors the clock after a DST transition.
+        deadlines = [(int(stamp) // 1800 + 1) * 1800]
+        for hour in self.conditions.hours:
+            at = datetime.combine(now.date(), hour, now.tzinfo)
+            if at.timestamp() <= stamp:
+                at = at.replace(fold=1)
+            if at.timestamp() <= stamp:
+                at += timedelta(days=1)
+            deadlines.append(at.timestamp())
+
+        def get(entity, attr=None):
+            if entity == INTERNAL:
+                value = slot if attr == "target" else ("off" if slot is None else "on")
+            else:
+                state = get_state(entity)
+                if state is None or state.state in MISSING:
+                    raise ValueError("État indisponible")
+                value = state.attributes.get(attr) if attr else state.state
+            if value in MISSING:
+                raise ValueError("Attribut indisponible")
+            return value
+
+        plan = room["plans"][0]
+        slot, change, following = self.weeks[plan["name"]].current_next(now)
+        if change:
+            deadlines.append(change.timestamp())
+        for variant, test in self.conditions.variants:
+            if matches(test, get, now):
+                plan = variant
+                slot, change, following = self.weeks[plan["name"]].current_next(now)
+                if change:
+                    deadlines.append(change.timestamp())
+                break
+
+        def resolve(key):
+            if key is None:
+                key = "idle"
+            if isinstance(key, str):
+                return key, profiles[key]
+            return "fixed", key
+
+        next_profile, next_target = resolve(following) if change else (None, None)
+        status = {
+            "simulation": room["simulation"],
+            "plan": plan["name"],
+            "next": change.isoformat() if change else None,
+            "next_profile": next_profile,
+            "next_target": next_target,
+            "source": "pending",
+            "profile": None,
+            "target": None,
+            "rule": None,
+            "error": None,
+        }
+        for contact in room["contacts"]:
+            sensor = get_state(contact)
+            if not sensor or sensor.state not in ("on", "off"):
+                status["error"] = f"Contact indisponible · {contact}"
+                continue
+            ready = sensor.last_changed.timestamp() + room["delay"] * 60
+            if ready > stamp:
+                deadlines.append(ready)
+                status["error"] = status["error"] or "Contact en cours de stabilisation"
+            elif sensor.state == "on":
+                status.update(source="window", profile="off", target="off", error=None)
+                return status, slot, min(deadlines)
+
+        mode = get_state(self.mode) if self.mode else None
+        if self.mode and (not mode or mode.state in MISSING):
+            status["error"] = status["error"] or "Mode maison indisponible"
+        if status["error"]:
+            return status, slot, min(deadlines)
+
+        key, source = slot, "schedule"
+        if mode and mode.state == "Nuit":
+            key, source = "night", "night"
+        elif mode and mode.state == "Absent":
+            key, source = "away", "away"
+            end = _return(get_state(self.return_entity)) if self.return_entity else 0
+            if "vacances" in profiles and end > stamp:
+                start = end - room["advance"] * 3600
+                if stamp < start:
+                    deadlines.append(start)
+                    key, source = "vacances", "vacation"
+                else:
+                    deadlines.append(end)
+                    key, source = slot, "anticipation"
+
+        profile, target = resolve(key)
+        for rule, test in self.conditions.rules:
+            if matches(test, get, now):
+                override, value = resolve(rule.get("profil") or rule["temperature"])
+                if not rule.get("minimum") or value > target:
+                    profile, target = override, value
+                    source = "rule"
+                    status["rule"] = rule["nom"]
+                break
+        status.update(profile=profile, target=target, source=source)
+        return status, slot, min(deadlines)
+
+
+def control(memory, actual, status, now, resume=False):
+    """Advance the order state machine, returning (new memory, command, wake time).
+
+    A pending order remains open for its whole confirmation window. A late echo
+    of the starting value is expected. An unrelated setpoint belongs to the user.
+    """
+    target = status["target"]
+    if memory.get("manual") and not resume:
+        return memory, None, None
+    if status["simulation"]:
+        return {}, None, None
+
+    old = memory.get("order")
+    pending = "sent" in memory
+    divergent = (
+        actual is not None
+        and old is not None
+        and actual != old
+        and (
+            not pending
+            or actual
+            not in (
+                memory["before"],
+                memory.get("previous"),
+                memory.get("intermediate"),
+            )
+        )
+    )
+    if resume and (not pending or divergent):
+        memory, old, pending = {}, None, False
+    elif divergent:
+        return {"manual": True}, None, None
+
+    if actual is None or status["error"] or target is None:
+        # Keep absolute checkpoints during contact, mode and recovery holds.
+        if pending:
+            for offset in CHECKS:
+                if memory["sent"] + offset > now:
+                    return memory, None, memory["sent"] + offset
+        return memory, None, None
+
+    if pending and old == target:
+        elapsed = now - memory["sent"]
+        if elapsed < CHECKS[-1]:
+            step = bisect_right(CHECKS, elapsed)
+            due = step > memory["step"]
+            if due:
+                memory = {**memory, "step": step}
+            return (
+                memory,
+                target if due and actual != target else None,
+                memory["sent"] + CHECKS[step],
+            )
+        if actual != target and elapsed < 1800:
+            status["error"] = "Ordre non confirmé après 120 s"
+            return memory, None, memory["sent"] + 1800
+    if actual == target:
+        return {"order": target}, None, None
+    return (
+        {
+            "order": target,
+            "before": actual,
+            "previous": old if pending else None,
+            "sent": now,
+            "step": 0,
+        },
+        target,
+        now + CHECKS[0],
+    )

@@ -1,0 +1,162 @@
+"""Validate the complete JSON document before replacing the running controller."""
+
+import re
+
+from .conditions import Conditions, entity_id, require
+
+ROOM = {
+    "id",
+    "name",
+    "climate",
+    "contacts",
+    "delay",
+    "simulation",
+    "profiles",
+    "advance",
+    "plans",
+    "rules",
+}
+PROFILES = {"home", "idle", "night", "away"}
+
+
+def _name(value):
+    return isinstance(value, str) and 0 < len(value) <= 100 and value.strip() == value
+
+
+def _half(value, low=10, high=25):
+    return type(value) in (float, int) and low <= value <= high and (value * 2) % 1 == 0
+
+
+def _list(value):
+    require(isinstance(value, list), "Liste attendue")
+    return value
+
+
+def _validate_room(room):
+    require(
+        isinstance(room, dict) and room.keys() == ROOM,
+        "Champs de pièce manquants ou inconnus",
+    )
+    require(
+        isinstance(room["id"], str) and re.fullmatch(r"[a-z0-9_]{1,64}", room["id"]),
+        "Identifiant de pièce invalide",
+    )
+    require(_name(room["name"]), "Nom de pièce invalide")
+    require(entity_id(room["climate"], "climate"), "Thermostat invalide")
+    require(isinstance(room["simulation"], bool), "Simulation doit être un booléen")
+    contacts = _list(room["contacts"])
+    require(
+        all(entity_id(c, "binary_sensor") for c in contacts)
+        and len(contacts) == len(set(contacts)),
+        "Contacts invalides ou dupliqués",
+    )
+    require(
+        type(room["delay"]) is int and 0 <= room["delay"] <= 60,
+        "Délai attendu de 0 à 60 min",
+    )
+    require(_half(room["advance"], 0, 24), "Avance attendue de 0 à 24 h par demi-heure")
+
+    profiles = room["profiles"]
+    require(
+        isinstance(profiles, dict) and PROFILES <= profiles.keys(),
+        "Profils de base manquants",
+    )
+    for key, value in profiles.items():
+        require(
+            _name(key)
+            and key not in {"fixed", "off", "__proto__", "constructor", "prototype"}
+            and _half(value),
+            f"Profil invalide : {key}",
+        )
+
+    require(_list(room["plans"]), "Planning principal manquant")
+    names = set()
+    for pos, plan in enumerate(room["plans"]):
+        require(
+            isinstance(plan, dict) and plan.keys() == {"name", "conditions", "week"},
+            "Planning invalide",
+        )
+        name = plan["name"]
+        require(
+            _name(name) and name not in names, "Nom de planning invalide ou dupliqué"
+        )
+        names.add(name)
+        require(
+            bool(_list(plan["conditions"])) == (pos > 0),
+            "Seuls les plannings secondaires ont des conditions",
+        )
+        require(len(_list(plan["week"])) == 7, "Une semaine doit compter sept jours")
+        for blocks in plan["week"]:
+            previous = 0
+            for block in _list(blocks):
+                require(
+                    isinstance(block, dict)
+                    and block.keys() == {"start", "end", "target"},
+                    "Créneau invalide",
+                )
+                start, end, target = block["start"], block["end"], block["target"]
+                require(
+                    type(start) is int
+                    and type(end) is int
+                    and previous <= start < end <= 1440,
+                    "Créneaux hors plage, non triés ou en conflit",
+                )
+                require(
+                    (isinstance(target, str) and target in profiles) or _half(target),
+                    "Cible de créneau invalide",
+                )
+                previous = end
+
+    for rule in _list(room["rules"]):
+        require(
+            isinstance(rule, dict)
+            and rule.keys() <= {"nom", "conditions", "profil", "temperature", "minimum"}
+            and _name(rule.get("nom")),
+            "Règle ou nom invalide",
+        )
+        require(
+            isinstance(rule.get("minimum", False), bool) and rule.get("conditions"),
+            "Minimum invalide ou conditions manquantes",
+        )
+        profile = rule.get("profil")
+        if profile in ("", None):
+            require(
+                _half(rule.get("temperature")), "Température fixe de règle invalide"
+            )
+        else:
+            require(
+                isinstance(profile, str) and profile in profiles,
+                "Profil de règle inconnu",
+            )
+    Conditions(room)
+
+
+def validate(config):
+    """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
+    require(
+        isinstance(config, dict)
+        and config.keys() == {"mode_entity", "return_entity", "rooms"},
+        "Configuration incomplète ou inconnue",
+    )
+    require(
+        config["mode_entity"] == "" or entity_id(config["mode_entity"]),
+        "Mode maison invalide",
+    )
+    require(
+        config["return_entity"] == ""
+        or entity_id(config["return_entity"], "input_datetime"),
+        "Date de retour invalide",
+    )
+    ids, thermostats = set(), set()
+    for index, room in enumerate(_list(config["rooms"]), 1):
+        try:
+            _validate_room(room)
+            require(room["id"] not in ids, "Identifiant déjà utilisé")
+            require(
+                room["climate"] not in thermostats,
+                "Ce thermostat appartient déjà à une pièce",
+            )
+        except ValueError as exc:
+            raise ValueError(f"Pièce {index} · {exc}") from exc
+        ids.add(room["id"])
+        thermostats.add(room["climate"])
