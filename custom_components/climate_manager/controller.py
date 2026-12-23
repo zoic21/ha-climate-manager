@@ -21,6 +21,8 @@ from .conditions import number
 from .engine import MISSING, Planner, control
 
 _LOGGER = logging.getLogger(__name__)
+# Publish partial results if another room's journal write is slow.
+MAX_BATCH_WAIT = 0.05
 DEVICE_FIELDS = (
     "hvac_modes",
     "supported_features",
@@ -100,6 +102,8 @@ class Controller:
         self._lock = asyncio.Lock()
         self._active = False
         self._queued = set()
+        self._changed = False
+        self._batch_timer = None
         self._slots = {}
         self._mode_at = {}
         self._ready_at = {}
@@ -149,6 +153,10 @@ class Controller:
     async def async_stop(self):
         """Drain in-progress journal writes, disallowing all further sends."""
         self._active = False
+        self._changed = False
+        if self._batch_timer is not None:
+            self._batch_timer.cancel()
+            self._batch_timer = None
         for planner in self.planners.values():
             planner.conditions.close()
         for cancel in self._listeners:
@@ -313,6 +321,11 @@ class Controller:
                 deadline = min(deadline, check)
             self._arm(key, deadline)
             if memory != previous:
+                # Only a journal write can stall the next room in this batch.
+                if self._changed and self._batch_timer is None:
+                    self._batch_timer = self.hass.loop.call_later(
+                        MAX_BATCH_WAIT, self._flush_batch
+                    )
                 self.memory[key] = memory
                 try:
                     await self.save()
@@ -348,7 +361,17 @@ class Controller:
                 status.update(source="manual", profile=None, target=None, rule=None)
             if self.status.get(key) != status:
                 self.status[key] = status
-                self.notify()
+                self._changed = True
+            if self._changed and not self._queued:
+                self._flush_batch()
+
+    @callback
+    def _flush_batch(self):
+        self._changed = False
+        if self._batch_timer is not None:
+            self._batch_timer.cancel()
+            self._batch_timer = None
+        self.notify()
 
     async def _dispatch(self, climate, target):
         if target == "off":

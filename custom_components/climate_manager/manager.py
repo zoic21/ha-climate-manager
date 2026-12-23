@@ -60,6 +60,7 @@ class Manager:
         self.path = storage_path(hass, entry_id)
         self.lock = asyncio.Lock()
         self._writes = asyncio.Lock()
+        self._notification = None
         self.active = False
         self.config = {"mode_entity": "", "return_entity": "", "rooms": []}
         self.memory = {}
@@ -91,8 +92,14 @@ class Manager:
 
     @callback
     def notify(self):
-        if self.active:
-            async_dispatcher_send(self.hass, DOMAIN)
+        """Let the panel and sensors read the latest snapshot once per loop turn."""
+        if self.active and self._notification is None:
+            self._notification = self.hass.loop.call_soon(self._publish)
+
+    @callback
+    def _publish(self):
+        self._notification = None
+        async_dispatcher_send(self.hass, DOMAIN)
 
     def snapshot(self):
         return {
@@ -129,6 +136,9 @@ class Manager:
 
     async def stop(self):
         self.active = False
+        if self._notification is not None:
+            self._notification.cancel()
+            self._notification = None
         await self.ctrl.async_stop()
 
     async def replace(self, revision, config):

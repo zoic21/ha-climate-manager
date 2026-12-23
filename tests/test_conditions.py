@@ -1,5 +1,6 @@
 """Integration with native checkers, event routing, and the room-local schedule."""
 
+import asyncio
 import json
 from copy import deepcopy
 from datetime import timedelta
@@ -7,11 +8,15 @@ from unittest.mock import Mock, patch
 
 import pytest
 import pytest_asyncio
+from homeassistant.core import callback
 from homeassistant.helpers import condition
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
+from custom_components.climate_manager.const import DOMAIN
 from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.manager import Manager
+from custom_components.climate_manager.sensor import DecisionSensor
 
 
 @pytest_asyncio.fixture
@@ -61,6 +66,105 @@ async def install(manager, *rooms):
     await manager.replace(manager.revision, {**manager.config, "rooms": list(rooms)})
     await manager.hass.async_block_till_done()
     return manager.ctrl
+
+
+def shared_rooms(count):
+    rule = {"condition": "state", "entity_id": "switch.shared", "state": "on"}
+    return [make_room(f"room_{i}", [rule]) for i in range(count)]
+
+
+@pytest.mark.asyncio
+async def test_one_sensor_pass_per_burst(climate_server, monkeypatch):
+    hass, entry, _ = climate_server
+    hass.states.async_set("switch.shared", "off")
+    rooms = shared_rooms(7)
+    ctrl = await install(entry.runtime_data, *rooms)
+    seen = []
+    refresh = DecisionSensor.refresh
+
+    def track(sensor, room):
+        refresh(sensor, room)
+        seen.append(
+            (sensor.key, hass.states.get(sensor.entity_id).attributes["target"])
+        )
+
+    monkeypatch.setattr(DecisionSensor, "refresh", track)
+    for state, target in (("on", 22), ("off", 18)):
+        hass.states.async_set("switch.shared", state)
+        await hass.async_block_till_done()
+        assert sorted(seen) == [(room["id"], target) for room in rooms]
+        seen.clear()
+    hass.states.async_set("switch.shared", "off", {"other": 1})
+    await hass.async_block_till_done()
+    assert not seen
+
+    # An unchanged room at the end must still release the previous update.
+    entity = rooms[0]["climate"]
+    attrs = hass.states.get(entity).attributes
+    hass.states.async_set(entity, "heat", {**attrs, "temperature": 20})
+    ctrl._queue("room_1")
+    await hass.async_block_till_done()
+    assert len(seen) == len(rooms)
+    assert hass.states.get("sensor.climate_manager_room_0").attributes["actual"] == 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slow", [False, True])
+async def test_batch_across_journal_writes(manager, slow, monkeypatch):
+    hass = manager.hass
+    hass.states.async_set("switch.shared", "off")
+    rooms = shared_rooms(2)
+    await install(manager, *rooms)
+    await manager.replace(
+        manager.revision,
+        {**manager.config, "rooms": [{**r, "simulation": False} for r in rooms]},
+    )
+    await hass.async_block_till_done()
+    snapshots, commands = [], []
+    published = asyncio.Event()
+
+    @callback
+    def record():
+        snapshots.append(sorted(s["target"] for s in manager.ctrl.status.values()))
+        published.set()
+
+    @callback
+    def send(call):
+        commands.append(call.data["entity_id"])
+
+    async def save():
+        # A slow second write must not hold the first decision indefinitely.
+        if slow and commands:
+            await asyncio.wait_for(published.wait(), 2)
+        await asyncio.sleep(0)
+
+    hass.services.async_register("climate", "set_temperature", send)
+    monkeypatch.setattr(manager.ctrl, "save", save)
+    unsubscribe = async_dispatcher_connect(hass, DOMAIN, record)
+    try:
+        hass.states.async_set("switch.shared", "on")
+        await hass.async_block_till_done()
+        assert sorted(commands) == ["climate.room_0", "climate.room_1"]
+        assert snapshots == ([[18, 22], [22, 22]] if slow else [[22, 22]])
+    finally:
+        unsubscribe()
+
+
+@pytest.mark.asyncio
+async def test_stop_cancels_pending_notification(manager):
+    await manager.hass.async_block_till_done()
+    with patch(
+        "custom_components.climate_manager.manager.async_dispatcher_send"
+    ) as send:
+        manager.notify()
+        manager.notify()
+        await manager.stop()
+        await manager.hass.async_block_till_done()
+        send.assert_not_called()
+        await manager.start()
+        manager.notify()
+        await manager.hass.async_block_till_done()
+        send.assert_called_once_with(manager.hass, DOMAIN)
 
 
 @pytest.mark.asyncio

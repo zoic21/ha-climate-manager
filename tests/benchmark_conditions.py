@@ -4,6 +4,7 @@ import asyncio
 from statistics import median
 from time import perf_counter_ns
 
+import aiohttp
 import pytest
 from homeassistant.util import dt as dt_util
 
@@ -63,9 +64,7 @@ def room(index):
     }
 
 
-@pytest.mark.asyncio
-async def test_benchmark(conditions_hass):
-    hass = conditions_hass
+def setup_rooms(hass):
     rooms = [room(i) for i in range(7)]
     for i, item in enumerate(rooms):
         hass.states.async_set(
@@ -76,6 +75,13 @@ async def test_benchmark(conditions_hass):
         hass.states.async_set(f"switch.plug_{i}", "off")
         hass.states.async_set(f"sensor.humidity_{i}", "58")
     hass.states.async_set("input_number.limit", "57")
+    return rooms
+
+
+@pytest.mark.asyncio
+async def test_benchmark(conditions_hass):
+    hass = conditions_hass
+    rooms = setup_rooms(hass)
 
     async def save():
         pass
@@ -117,3 +123,64 @@ async def test_benchmark(conditions_hass):
             f"{scenario}: {median(times):.2f} µs (median, {len(times)} runs of {count})"
         )
     await ctrl.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_notifications(climate_server):
+    """Measure loop responsiveness with Recorder, decision sensors and a panel."""
+    hass, entry, url = climate_server
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    user = await hass.auth.async_create_user("Test", group_ids=["system-admin"])
+    refresh = await hass.auth.async_create_refresh_token(user, client_id=url + "/")
+    token = hass.auth.async_create_access_token(refresh)
+    async with (
+        aiohttp.ClientSession() as session,
+        session.ws_connect(url + "/api/websocket") as ws,
+    ):
+        assert (await ws.receive_json())["type"] == "auth_required"
+        await ws.send_json({"type": "auth", "access_token": token})
+        assert (await ws.receive_json())["type"] == "auth_ok"
+        await ws.send_json({"id": 1, "type": "climate_manager/subscribe"})
+        assert (await ws.receive_json())["success"]
+        assert (await ws.receive_json())["type"] == "event"
+        ping = 1
+        for scenario in ("local", "shared"):
+            peaks, counts = [], []
+            for i in range(110):
+                await asyncio.sleep(0.003)
+                gaps = []
+                last = perf_counter_ns()
+                if scenario == "local":
+                    hass.states.async_set("sensor.humidity_0", "58" if i % 2 else "56")
+                else:
+                    hass.states.async_set("input_number.limit", "57" if i % 2 else "59")
+                # Sample the longest gap between runs of an independent task.
+                for _ in range(8):
+                    await asyncio.sleep(0)
+                    now = perf_counter_ns()
+                    gaps.append((now - last) / 1e6)
+                    last = now
+
+                # Delimit each burst without assuming a specific event count.
+                ping += 1
+                await ws.send_json({"id": ping, "type": "ping"})
+                count = 0
+                async with asyncio.timeout(5):
+                    while (msg := await ws.receive_json())["type"] == "event":
+                        count += 1
+                        status = msg["event"]["status"]
+                assert msg == {"id": ping, "type": "pong"}
+                assert count and status.keys() == manager.ctrl.status.keys()
+                for key, decision in status.items():
+                    changed = scenario == "shared" or key == "room_0"
+                    assert decision["target"] == (18 if changed and not i % 2 else 19)
+                if i >= 10:
+                    peaks.append(max(gaps))
+                    counts.append(count)
+            print(
+                f"{scenario}: {median(counts):g} events, "
+                f"loop gap {median(peaks):.4f} ms median, {sorted(peaks)[94]:.4f} ms p95"
+            )
