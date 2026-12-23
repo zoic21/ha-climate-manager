@@ -50,14 +50,25 @@ def room():
     }
 
 
-def plan(room):
+@pytest.fixture
+def planners():
+    active = []
+    yield active
+    for planner in active:
+        planner.conditions.close()
+
+
+async def plan(room, hass, planners):
     config = {
         "mode_entity": "input_select.mode",
         "return_entity": "input_datetime.back",
         "rooms": [room],
     }
     validate(config)
-    return Planner(config, room)
+    planner = Planner(config, room)
+    planners.append(planner)
+    await planner.prepare(hass)
+    return planner
 
 
 def test_midnight_and_sunday_wrap():
@@ -84,8 +95,9 @@ def test_dst_repeated_hour():
         assert upcoming.timestamp() - now.timestamp() == 29 * 60
 
 
-def test_vacation_anticipation_and_away(room):
-    planner = plan(room)
+@pytest.mark.asyncio
+async def test_vacation_anticipation_and_away(room, conditions_hass, planners):
+    planner = await plan(room, conditions_hass, planners)
     end = MONDAY + timedelta(hours=3.5)
     sensors = {
         "input_select.mode": state("Absent"),
@@ -110,13 +122,16 @@ def test_vacation_anticipation_and_away(room):
     assert planner.evaluate(MONDAY, sensors.get)[0]["target"] == 17
 
 
-def test_confirmed_open_beats_missing_and_transition(room):
+@pytest.mark.asyncio
+async def test_confirmed_open_beats_missing_and_transition(
+    room, conditions_hass, planners
+):
     room["contacts"] = [
         "binary_sensor.bad",
         "binary_sensor.other",
         "binary_sensor.open",
     ]
-    planner = plan(room)
+    planner = await plan(room, conditions_hass, planners)
     sensors = {
         "binary_sensor.other": state("off", MONDAY - timedelta(seconds=40)),
         "binary_sensor.open": state("on", MONDAY - timedelta(minutes=2)),
@@ -132,7 +147,8 @@ def test_confirmed_open_beats_missing_and_transition(room):
     assert decision["target"] == 20.5
 
 
-def test_conditional_week_and_first_minimum(room):
+@pytest.mark.asyncio
+async def test_conditional_week_and_first_minimum(room, conditions_hass, planners):
     variant = deepcopy(room["plans"][0])
     variant.update(
         name="Repos",
@@ -164,7 +180,7 @@ def test_conditional_week_and_first_minimum(room):
             "profil": "home",
         },
     ]
-    planner = plan(room)
+    planner = await plan(room, conditions_hass, planners)
     sensors = {
         "input_select.mode": state("Présent"),
         "calendar.holiday": state("on"),
@@ -172,20 +188,26 @@ def test_conditional_week_and_first_minimum(room):
         "input_number.limit": state("57"),
         "switch.plug": state("on"),
     }
+    hass = conditions_hass
+    for key, value in sensors.items():
+        hass.states.async_set(key, value.state)
     assert set(sensors) <= planner.entities
-    decision, _, _ = planner.evaluate(MONDAY, sensors.get)
+    decision, _, _ = planner.evaluate(MONDAY, hass.states.get)
     assert (decision["plan"], decision["source"], decision["target"]) == (
         "Repos",
         "schedule",
         21,
     )
     after = MONDAY + timedelta(hours=2)
-    assert planner.evaluate(after, sensors.get)[0]["rule"] == "Séchage"
-    sensors["sensor.hum"] = state("57")
-    assert planner.evaluate(after, sensors.get)[0]["rule"] == "Prise"
+    assert planner.evaluate(after, hass.states.get)[0]["rule"] == "Séchage"
+    hass.states.async_set("sensor.hum", "57")
+    assert planner.evaluate(after, hass.states.get)[0]["rule"] == "Prise"
 
 
-def test_internal_target_time_and_nested_groups(room):
+@pytest.mark.asyncio
+async def test_internal_target_time_and_nested_groups(
+    room, conditions_hass, planners, monkeypatch
+):
     room["plans"][0]["week"][0].append(slot(480, 900, "idle"))
     room["rules"] = [
         {
@@ -226,27 +248,26 @@ def test_internal_target_time_and_nested_groups(room):
             ],
         }
     ]
-    planner = plan(room)
-    sensors = {
-        "input_select.mode": state("Présent"),
-        "input_boolean.absent": state("off"),
-    }
+    planner = await plan(room, conditions_hass, planners)
+    hass = conditions_hass
+    hass.states.async_set("input_select.mode", "Présent")
+    hass.states.async_set("input_boolean.absent", "off")
     now = MONDAY.replace(hour=12)
-    assert planner.evaluate(now, sensors.get)[0]["target"] == 18
-    sensors["sensor.user"] = state("ok", busy=False)
-    decision, _, wake = planner.evaluate(now, sensors.get)
+    monkeypatch.setattr("homeassistant.util.dt.now", lambda: now)
+    assert planner.evaluate(now, hass.states.get)[0]["target"] == 18
+    hass.states.async_set("sensor.user", "ok", {"busy": False})
+    decision, _, wake = planner.evaluate(now, hass.states.get)
     assert decision["rule"] == "Vacances scolaires"
     assert wake == now.timestamp() + 130
-    assert (
-        planner.evaluate(now + timedelta(seconds=130), sensors.get)[0]["target"] == 18
-    )
+    now += timedelta(seconds=130)
+    assert planner.evaluate(now, hass.states.get)[0]["target"] == 18
     assert "schedule.internal" not in planner.entities
 
 
 @pytest.mark.parametrize(
     "invalid",
     [
-        {"condition": "template", "value_template": "{{ true }}"},
+        {"condition": "template", "value_template": "{{ broken"},
         {"condition": "numeric_state", "entity_id": "sensor.bad", "above": "nan"},
         {"condition": "time", "before": "28:00"},
         {"condition": "time", "weekday": "monday"},
@@ -255,16 +276,19 @@ def test_internal_target_time_and_nested_groups(room):
             "condition": "state",
             "entity_id": "sensor.bad",
             "state": "on",
-            "for": "00:00:12",
+            "for": "invalid",
         },
     ],
 )
-def test_bad_rule_never_degrades_into_match(room, invalid):
+@pytest.mark.asyncio
+async def test_bad_rule_never_degrades_into_match(
+    room, conditions_hass, planners, invalid
+):
     room["rules"] = [
         {"nom": "Erreur", "temperature": 20, "conditions": [{"or": [invalid]}]}
     ]
     with pytest.raises(ValueError):
-        plan(room)
+        await plan(room, conditions_hass, planners)
 
 
 @pytest.mark.parametrize(
@@ -278,7 +302,8 @@ def test_bad_rule_never_degrades_into_match(room, invalid):
         slot(500, 530, 20.25),
     ],
 )
-def test_bad_slot(room, bad):
+@pytest.mark.asyncio
+async def test_bad_slot(room, conditions_hass, planners, bad):
     room["plans"][0]["week"][0].append(bad)
     with pytest.raises(ValueError):
-        plan(room)
+        await plan(room, conditions_hass, planners)

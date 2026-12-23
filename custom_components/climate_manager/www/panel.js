@@ -37,7 +37,36 @@ const temp = (n) =>
   n === "off" ? "Arrêt" : typeof n === "number" ? n.toLocaleString("fr-FR") + " °C" : "—";
 const clock = (n) => [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, "0")).join(":");
 const newWeek = () => Array.from({ length: 7 }, () => []);
-const newCondition = () => [{ condition: "state", entity_id: "", state: "on" }];
+
+// Expose the private schedule only to the native condition editor. HA's pickers
+// consume the Lit "states" context, while condition rows receive hass directly.
+const internalSchedule = {
+  entity_id: "schedule.internal",
+  state: "unknown",
+  attributes: { friendly_name: "Planning de la pièce", icon: "mdi:calendar-clock", target: null },
+};
+const editorStates = new WeakMap();
+function withSchedule(states) {
+  if (!editorStates.has(states))
+    editorStates.set(
+      states,
+      new Proxy(states, {
+        get: (all, key) => (key === internalSchedule.entity_id ? internalSchedule : all[key]),
+        has: (all, key) => key === internalSchedule.entity_id || key in all,
+        ownKeys: (all) =>
+          internalSchedule.entity_id in all
+            ? Reflect.ownKeys(all)
+            : [...Reflect.ownKeys(all), internalSchedule.entity_id],
+        getOwnPropertyDescriptor: (all, key) =>
+          key === internalSchedule.entity_id
+            ? { configurable: true, enumerable: true, value: internalSchedule }
+            : Reflect.getOwnPropertyDescriptor(all, key),
+      }),
+    );
+  return editorStates.get(states);
+}
+const editorHass = (hass) =>
+  Object.assign(Object.create(hass), { states: withSchedule(hass.states) });
 
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -118,7 +147,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.yaml = "";
     this.status = {};
     this.errors = new Set();
-    this.editors = new WeakMap();
+    this.jsonEditors = new WeakSet();
     this.dirty = false;
   }
   set hass(value) {
@@ -126,7 +155,7 @@ class ClimateManagerPanel extends HTMLElement {
     for (const input of this.shadowRoot.querySelectorAll(
       "ha-form, ha-selector, ha-code-editor, ha-menu-button",
     )) {
-      input.hass = value;
+      input.hass = input.selector?.condition ? editorHass(value) : value;
     }
     if (this.isConnected && !this.session) this.connect();
   }
@@ -511,7 +540,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   code(value, set) {
     const editor = el("ha-code-editor");
-    Object.assign(editor, { hass: this.ha, value, mode: "yaml", autocompleteEntities: true });
+    Object.assign(editor, { hass: this.ha, value, mode: "yaml" });
     editor.addEventListener("value-changed", (event) => {
       event.stopPropagation();
       set(event.detail.value);
@@ -526,7 +555,7 @@ class ClimateManagerPanel extends HTMLElement {
     const ok = button(
       action,
       () => {
-        if (input && !input.reportValidity()) return;
+        if (input?.reportValidity?.() === false) return;
         dialog.open = false;
         apply();
       },
@@ -581,55 +610,23 @@ class ClimateManagerPanel extends HTMLElement {
     return field(title, n, set, { type: "number", min: 10, max: 25, step: 0.5, required: true });
   }
   conditions(item) {
-    // Complex groups stay intact in the advanced editor. Never flatten a rule.
-    const simple =
-      Array.isArray(item.conditions) &&
-      item.conditions.every(
-        (c) =>
-          c &&
-          ["state", "numeric_state"].includes(c.condition) &&
-          typeof c.entity_id === "string" &&
-          Object.keys(c).every((k) =>
-            ["condition", "entity_id", "attribute", "state", "above", "below"].includes(k),
-          ) &&
-          (c.condition === "state"
-            ? typeof c.state === "string"
-            : (typeof c.above === "number" && c.below === undefined) ||
-              (typeof c.below === "number" && c.above === undefined)),
-      );
-    const switchEditor = (label, mode) =>
-      button(label, () => {
+    const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
+    const toggle = button(
+      this.jsonEditors.has(item) ? "Éditeur Home Assistant" : "Éditeur JSON",
+      () => {
         if (!this.valid()) return;
-        this.editors.set(item, mode);
+        if (this.jsonEditors.has(item)) this.jsonEditors.delete(item);
+        else this.jsonEditors.add(item);
         this.render();
-      });
-    const json = switchEditor("Éditeur JSON", "json");
-    const basic = simple ? switchEditor("Éditeur simple", "simple") : null;
-    const native = switchEditor("Éditeur Home Assistant", "native");
-    if (this.editors.get(item) === "native") {
-      // Direct panel visits do not preload the automation editor's translations.
-      this.ha.loadFragmentTranslation("config");
-      const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
-      return el(
-        "div",
-        "conditions",
-        note(
-          "Utilisez des conditions d’état, de seuil, d’heure ou des groupes. Les autres types ne sont pas pris en charge.",
-        ),
-        this.selector("Conditions", { condition: {} }, list, (conditions) => {
-          item.conditions = conditions || [];
-          this.changed();
-        }),
-        row(basic, json),
-      );
-    }
-    if (!simple || this.editors.get(item) === "json") {
+      },
+    );
+    if (this.jsonEditors.has(item)) {
       const error = alertBox("Une liste JSON de conditions est attendue.");
       error.hidden = true;
-      const editor = this.code(JSON.stringify(item.conditions, null, 2), (value) => {
+      const editor = this.code(JSON.stringify(list, null, 2), (value) => {
         try {
           const data = JSON.parse(value);
-          if (!Array.isArray(data) || !data.length) throw Error();
+          if (!Array.isArray(data)) throw Error();
           item.conditions = data;
           this.errors.delete(editor);
           error.hidden = true;
@@ -639,114 +636,73 @@ class ClimateManagerPanel extends HTMLElement {
         }
         this.changed();
       });
+      editor.autocompleteEntities = true;
       return el(
         "div",
         "conditions",
         el("h3", "", "Conditions Home Assistant · JSON"),
         editor,
         error,
-        row(basic, native),
+        toggle,
       );
     }
-    const list = el("div", "conditions", el("h3", "", "Toutes les conditions suivantes"));
-    item.conditions.forEach((c, i) => {
-      const mode = c.condition === "state" ? "state" : c.above !== undefined ? "above" : "below";
-      const remove =
-        item.conditions.length > 1
-          ? button("Retirer la condition", () => this.edit(() => item.conditions.splice(i, 1)))
-          : null;
-      const entity = this.selector(
-        "Entité",
-        {
-          entity: {
-            extra_options: [
-              {
-                id: "schedule.internal",
-                primary: "Planning de la pièce",
-                icon: "mdi:calendar-clock",
-              },
-            ],
-          },
-        },
-        c.entity_id,
-        (id) => {
-          if (id === "schedule.internal" || c.entity_id === "schedule.internal") {
-            return this.edit(() => {
-              item.conditions[i] =
-                id === "schedule.internal"
-                  ? { condition: "state", entity_id: id, attribute: "target", state: "home" }
-                  : { condition: "state", entity_id: id || "", state: "on" };
-            });
-          } else {
-            c.entity_id = id || "";
-            this.changed();
-          }
-        },
-      );
-      if (c.entity_id === "schedule.internal" && c.attribute === "target" && mode === "state") {
-        const choices = Object.keys(this.config.rooms[this.index].profiles).map((id) => [
-          id,
-          profile(id),
-        ]);
-        if (!choices.some(([id]) => id === c.state)) choices.push([c.state, c.state]);
-        list.append(
-          el(
-            "article",
-            "",
-            entity,
-            this.pick("Profil du planning", c.state, choices, (id) => {
-              c.state = id;
-              this.changed();
-            }),
-            remove,
-          ),
-        );
-        return;
-      }
-      const choice = this.pick(
-        "Test",
-        mode,
-        [
-          ["state", "Égal à"],
-          ["above", "Supérieur à"],
-          ["below", "Inférieur à"],
-        ],
-        (v) =>
-          this.edit(() => {
-            delete c[mode];
-            c.condition = v === "state" ? "state" : "numeric_state";
-            c[v] = v === "state" ? "on" : 0;
-          }),
-      );
-      const value =
-        mode === "state"
-          ? field("État", c.state, (v) => (c.state = v))
-          : field("Seuil", c[mode], (v) => (c[mode] = v), {
-              type: "number",
-              step: "any",
-              required: true,
-            });
-      const attribute = field(
-        "Attribut facultatif",
-        c.attribute,
-        (v) => {
-          if (v) c.attribute = v;
-          else delete c.attribute;
-        },
-        { placeholder: "target" },
-      );
-      list.append(el("article", "", row(entity, attribute), row(choice, value), remove));
+    // A direct visit to this panel doesn't preload automation translations.
+    this.ha.loadFragmentTranslation("config");
+    const editor = this.selector("Conditions", { condition: {} }, list, (conditions) => {
+      item.conditions = conditions || [];
+      this.changed();
     });
-    list.append(
+    editor.hass = editorHass(this.ha);
+    editor.addEventListener("hass-more-info", (event) => {
+      if (event.detail.entityId !== internalSchedule.entity_id) return;
+      event.stopPropagation();
+      this.dialog(
+        "Planning de la pièce",
+        "Une variante teste la semaine standard. Une règle teste la semaine retenue. Hors créneau, l’état est off et le profil est absent.",
+        "Ouvrir le planning",
+        () => this.navigate(2),
+      );
+    });
+    editor.addEventListener("context-request", (event) => {
+      if (event.context !== "states") return;
+      const receive = event.callback;
+      event.callback = (states, unsubscribe) => receive(withSchedule(states), unsubscribe);
+    });
+    return el(
+      "div",
+      "conditions",
+      editor,
       row(
-        button("Ajouter une condition", () =>
-          this.edit(() => item.conditions.push(...newCondition())),
-        ),
-        native,
-        json,
+        button("Ajouter le planning de la pièce", () => this.addScheduleCondition(item)),
+        toggle,
       ),
     );
-    return list;
+  }
+  addScheduleCondition(item) {
+    const room = this.config.rooms[this.index];
+    const profiles = Object.keys(room.profiles).map((id) => ["profile:" + id, profile(id)]);
+    let value = "profile:home";
+    const choice = this.pick(
+      "Profil ou état du planning",
+      value,
+      [...profiles, ["on", "Créneau actif"], ["off", "Hors créneau"]],
+      (v) => (value = v),
+    );
+    this.dialog(
+      "Planning de la pièce",
+      "Le profil correspond au créneau explicite. Hors créneau, la consigne de repli Éco ne constitue pas un créneau Éco.",
+      "Ajouter",
+      () =>
+        this.edit(() => {
+          const condition = { condition: "state", entity_id: "schedule.internal" };
+          if (value.startsWith("profile:")) {
+            condition.attribute = "target";
+            condition.state = value.slice(8);
+          } else condition.state = value;
+          item.conditions = [item.conditions, condition].flat();
+        }),
+      choice,
+    );
   }
   target(room, value, set) {
     const fixed = typeof value === "number";
@@ -882,14 +838,14 @@ class ClimateManagerPanel extends HTMLElement {
       card(
         "Règles par ordre de priorité",
         note(
-          "La première règle applicable l’emporte. Pour vérifier le profil du créneau en cours, choisissez « Planning de la pièce » dans la liste des entités.",
+          "La première règle applicable l’emporte. Utilisez « Ajouter le planning de la pièce » pour tester le créneau en cours.",
         ),
         ...r.rules.map((rule, i) => this.ruleEditor(r, rule, i)),
         button("Ajouter une règle", () =>
           this.edit(() =>
             r.rules.push({
               nom: "Nouvelle règle",
-              conditions: newCondition(),
+              conditions: [],
               profil: "home",
               minimum: false,
             }),
@@ -960,7 +916,7 @@ class ClimateManagerPanel extends HTMLElement {
               this.plan =
                 r.plans.push({
                   name: "Variante " + r.plans.length,
-                  conditions: newCondition(),
+                  conditions: [],
                   week: structuredClone(p.week),
                 }) - 1;
             }),

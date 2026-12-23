@@ -6,7 +6,7 @@ from pathlib import Path
 import aiohttp
 import ifaddr
 import pytest_asyncio
-from homeassistant import bootstrap, loader
+from homeassistant import bootstrap, config_entries, loader
 from homeassistant.components.http.config import async_get_and_load_store
 from homeassistant.components.onboarding import STEPS, STORAGE_VERSION
 from homeassistant.config_entries import SOURCE_USER
@@ -81,5 +81,19 @@ async def climate_server(tmp_path, monkeypatch, unused_tcp_port):
         ]
         await hass.async_block_till_done()
         yield hass, entry, f"http://127.0.0.1:{unused_tcp_port}"
+    finally:
+        await hass.async_stop()
+
+
+@pytest_asyncio.fixture
+async def conditions_hass(tmp_path):
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    hass.config_entries = config_entries.ConfigEntries(hass, {})
+    hass.config.skip_pip = True
+    try:
+        assert await bootstrap.async_load_base_functionality(hass)
+        await hass.async_start()
+        yield hass
     finally:
         await hass.async_stop()

@@ -155,11 +155,14 @@ class Manager:
                 activating.append(key)
         if config == self.config:
             return
+        candidate = Controller(self.hass, config, {}, self.persist, self.notify)
+        await candidate.async_prepare()
         await self.stop()
         previous = self.config, self.memory, self.revision
         stopped = self.ctrl
         self.config = config
-        self.memory = {k: v for k, v in self.memory.items() if k in kept}
+        candidate.memory.update((k, v) for k, v in self.memory.items() if k in kept)
+        self.memory = candidate.memory
         # A power loss between saving settings and recording the very first
         # order must leave newly enabled rooms suspended, even on restart.
         for key in activating:
@@ -168,12 +171,13 @@ class Manager:
         try:
             await self.persist()
         except Exception:
+            await candidate.async_stop()
             self.config, self.memory, self.revision = previous
             self._make_controller()
             self.ctrl.inherit_holds(stopped, old)
             await self.start()
             raise
-        self._make_controller()
+        self.ctrl = candidate
         self.ctrl.inherit_holds(stopped, kept)
         await self.start()
         for key in activating:

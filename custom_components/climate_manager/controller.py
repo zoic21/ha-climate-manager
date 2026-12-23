@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from datetime import UTC, datetime
+from functools import partial
 from math import isclose
 
 from homeassistant.components.climate import ClimateEntityFeature
@@ -94,9 +95,6 @@ class Controller:
         self.status = {}
         self.planners = {r["id"]: Planner(config, r) for r in config["rooms"]}
         self._watched = defaultdict(set)
-        for key, planner in self.planners.items():
-            for entity in planner.entities:
-                self._watched[entity].add(key)
         self._timers = {}
         self._listeners = []
         self._lock = asyncio.Lock()
@@ -106,7 +104,7 @@ class Controller:
         self._mode_at = {}
         self._ready_at = {}
         self._override = {}
-        self._blocked = {key for key, state in memory.items() if state.get("blocked")}
+        self._blocked = set()
 
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
@@ -121,8 +119,25 @@ class Controller:
             if key in previous._override:
                 self._override[key] = previous._override[key]
 
+    async def async_prepare(self):
+        """Validate and bind the new conditions before retiring a working controller."""
+        try:
+            for key, planner in self.planners.items():
+                await planner.prepare(self.hass)
+                await planner.conditions.listen(self.hass, partial(self._queue, key))
+                for entity in planner.entities:
+                    self._watched[entity].add(key)
+        except BaseException:
+            await self.async_stop()
+            raise
+
     async def async_start(self):
         """Listen before reading any state, so changes during disk writes are seen."""
+        if not self._watched:
+            await self.async_prepare()
+        self._blocked = {
+            key for key, state in self.memory.items() if state.get("blocked")
+        }
         self._active = True
         self._listeners = [
             async_track_state_change_event(self.hass, self._watched, self._change),
@@ -134,6 +149,8 @@ class Controller:
     async def async_stop(self):
         """Drain in-progress journal writes, disallowing all further sends."""
         self._active = False
+        for planner in self.planners.values():
+            planner.conditions.close()
         for cancel in self._listeners:
             cancel()
         for _, cancel in self._timers.values():
