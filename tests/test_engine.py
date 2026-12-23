@@ -307,3 +307,55 @@ async def test_bad_slot(room, conditions_hass, planners, bad):
     room["plans"][0]["week"][0].append(bad)
     with pytest.raises(ValueError):
         await plan(room, conditions_hass, planners)
+
+
+@pytest.mark.asyncio
+async def test_explanation_respects_short_circuit_and_cache(
+    room, conditions_hass, planners
+):
+    hass = conditions_hass
+    hass.states.async_set("input_select.mode", "Présent")
+    hass.states.async_set("sensor.humidity", "55")
+    internal = {
+        "condition": "state",
+        "entity_id": "schedule.internal",
+        "attribute": "target",
+        "state": "home",
+    }
+    humidity = {
+        "condition": "numeric_state",
+        "entity_id": "sensor.humidity",
+        "above": 60,
+    }
+    room["rules"] = [
+        {"nom": "Priorité", "temperature": 22, "conditions": [internal, humidity]},
+        {
+            "nom": "Plancher",
+            "temperature": 19,
+            "minimum": True,
+            "conditions": [internal],
+        },
+        {"nom": "Ignorée", "temperature": 23, "conditions": [internal]},
+    ]
+    planner = await plan(room, hass, planners)
+    get = hass.states.get
+    for _ in range(2):
+        result, _, _ = planner.evaluate(MONDAY, get)
+        assert result["rule"] is None
+        before = planner.explain()
+        assert before["rules"] == [1, -1]
+        assert before["planned"] == 20.5 and before["present"]
+    hass.states.async_set("sensor.humidity", "65")
+    planner.evaluate(MONDAY, get)
+    assert planner.explain()["rules"] == [-1]
+    assert before["rules"] == [1, -1]
+    hass.states.async_set("sensor.humidity", "unavailable")
+    planner.evaluate(MONDAY, get)
+    assert planner.explain()["rules"] == [-2, -1]
+    planner.evaluate(MONDAY.replace(hour=10), get)
+    assert planner.explain()["slot"] is None
+    assert planner.explain()["planned"] == 18
+    assert planner.explain()["rules"] == [-3, -3, -3]
+    hass.states.async_set("sensor.humidity", "65")
+    planner.evaluate(MONDAY, get)
+    assert planner.explain()["rules"] == [-1]

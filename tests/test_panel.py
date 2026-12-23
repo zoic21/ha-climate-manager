@@ -320,7 +320,12 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await panel.get_by_text(
             "climate.office · Consigne relevée", exact=False
         ).wait_for()
-        await click("Réglages")
+        await expect(panel.locator("ha-chart-base")).to_be_visible()
+        await expect(panel.locator(".explanation .rule-button").first).to_contain_text(
+            "Télétravail"
+        )
+        await fits(panel, editing=False)
+        await panel.get_by_role("tab", name="Pièces").click()
         await click("Options de la pièce")
         await activate(
             panel.locator("ha-dropdown-item").filter(has_text="Ajouter une pièce").last
@@ -377,7 +382,8 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         assert manager.config["rooms"][0]["simulation"]
         # Sunday in the browser, Monday at 00:30 in Home Assistant.
         await page.clock.set_fixed_time("2026-12-20T23:30:00Z")
-        await panel.get_by_role("tab", name="Analyse").click()
+        await panel.get_by_role("tab", name="Pièces").click()
+        await panel.get_by_role("tab", name="Vue d’ensemble").click()
         await expect(card.locator(".timeline")).to_have_attribute(
             "aria-label", "Planning du jour · Standard · Lundi"
         )

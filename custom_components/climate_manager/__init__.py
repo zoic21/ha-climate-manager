@@ -21,10 +21,11 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
-                f"/{DOMAIN}/panel.js",
-                str(Path(__file__).parent / "www/panel.js"),
+                f"/{DOMAIN}/{script}",
+                str(Path(__file__).parent / "www" / script),
                 False,
             )
+            for script in ("panel.js", "analysis.js")
         ]
     )
     api.register(hass)

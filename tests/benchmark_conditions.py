@@ -1,6 +1,7 @@
 """Opt-in benchmark. Use this file and conftest.py on both checkouts."""
 
 import asyncio
+from datetime import timedelta
 from statistics import median
 from time import perf_counter_ns
 
@@ -126,7 +127,8 @@ async def test_benchmark(conditions_hass):
 
 
 @pytest.mark.asyncio
-async def test_notifications(climate_server):
+@pytest.mark.parametrize("with_history", [False, True])
+async def test_notifications(climate_server, with_history):
     """Measure loop responsiveness with Recorder, decision sensors and a panel."""
     hass, entry, url = climate_server
     manager = entry.runtime_data
@@ -146,7 +148,23 @@ async def test_notifications(climate_server):
         await ws.send_json({"id": 1, "type": "climate_manager/subscribe"})
         assert (await ws.receive_json())["success"]
         assert (await ws.receive_json())["type"] == "event"
-        ping = 1
+        if with_history:
+            await ws.send_json(
+                {
+                    "type": "history/stream",
+                    "id": 2,
+                    "start_time": (dt_util.utcnow() - timedelta(days=1)).isoformat(),
+                    "entity_ids": [
+                        "sensor.climate_manager_bureau_0",
+                        "climate.room_0",
+                        "sensor.humidity_0",
+                        "input_number.limit",
+                    ],
+                    "significant_changes_only": False,
+                }
+            )
+            assert (await ws.receive_json())["success"]
+        ping = 2
         for scenario in ("local", "shared"):
             peaks, counts = [], []
             for i in range(110):
@@ -170,6 +188,8 @@ async def test_notifications(climate_server):
                 count = 0
                 async with asyncio.timeout(5):
                     while (msg := await ws.receive_json())["type"] == "event":
+                        if msg["id"] == 2:
+                            continue
                         count += 1
                         status = msg["event"]["status"]
                 assert msg == {"id": ping, "type": "pong"}
@@ -181,6 +201,6 @@ async def test_notifications(climate_server):
                     peaks.append(max(gaps))
                     counts.append(count)
             print(
-                f"{scenario}: {median(counts):g} events, "
+                f"{scenario} {with_history=}: {median(counts):g} events, "
                 f"loop gap {median(peaks):.4f} ms median, {sorted(peaks)[94]:.4f} ms p95"
             )

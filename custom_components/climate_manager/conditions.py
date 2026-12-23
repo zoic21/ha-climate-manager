@@ -163,29 +163,38 @@ class _Rule:
         self.cacheable = True
         self.previous = None
         self.result = False
+        # Index of the first failed top-level predicate. Do not run skipped checks.
+        self.outcome = -2
 
     def _evaluate(self, variables):
-        for check in self.checks:
+        for index, check in self.checks:
             if not check(variables=variables):
+                self.outcome = index
                 return False
+        self.outcome = -1
         return True
 
     def _traced(self, variables):
         trace_clear()
         return self._evaluate(variables)
 
+    def _unavailable(self, reason=-2):
+        self.outcome = reason
+        self.previous = None
+        return False
+
     def matches(self, get, slot):
         if self.target and slot is None:
-            return False
+            return self._unavailable(-3)
         states = []
         try:
             for key, attr, numeric in self.inputs:
                 state = get(key)
                 if state is None or state.state in MISSING:
-                    return False
+                    return self._unavailable()
                 value = state.attributes.get(attr) if attr else state.state
                 if value in MISSING:
-                    return False
+                    return self._unavailable()
                 if numeric:
                     number(value)
                 states.append(state)
@@ -200,7 +209,7 @@ class _Rule:
             else:
                 result = self._evaluate(variables)
         except HomeAssistantError, ValueError, TypeError, ArithmeticError:
-            return False
+            return self._unavailable()
         if self.cacheable:
             self.previous = states
             self.result = result
@@ -240,12 +249,14 @@ class Conditions:
                         hass, cv.CONDITIONS_SCHEMA(raw)
                     )
                     rule = _Rule()
-                    for checker in await self._compile(hass, configs, rule):
+                    for index, checker in enumerate(
+                        await self._compile(hass, configs, rule)
+                    ):
                         self._cleanup.callback(checker.async_unload)
                         if isinstance(checker, _EntityCondition):
-                            rule.checks.append(checker.evaluate)
+                            rule.checks.append((index, checker.evaluate))
                         else:
-                            rule.checks.append(checker.async_check)
+                            rule.checks.append((index, checker.async_check))
                             rule.tracing = True
                     dest.append((item, rule))
         except (

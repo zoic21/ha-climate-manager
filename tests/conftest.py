@@ -57,6 +57,7 @@ async def climate_server(tmp_path, monkeypatch, unused_tcp_port):
         "http": {"server_port": unused_tcp_port, "server_host": "127.0.0.1"},
         "frontend": {},
         "recorder": {},
+        "history": {},
         "schedule": {
             "test": {
                 "name": "Test",
