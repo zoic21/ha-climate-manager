@@ -48,54 +48,63 @@ function el(tag, cls, ...children) {
 const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
-const card = (title, ...items) => el("section", "card", el("h2", "", title), ...items);
-function button(label, fn, cls = "") {
-  const btn = el("button", cls, label);
+const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
+function alertBox(text, type = "error") {
+  const box = el("ha-alert", "", text);
+  box.alertType = type;
+  return box;
+}
+function button(label, fn, kind = "") {
+  const btn = el("ha-button", "", label);
   btn.type = "button";
+  btn.appearance = kind === "primary" ? "accent" : "plain";
+  if (kind === "danger") btn.variant = "danger";
   btn.onclick = fn;
   return btn;
 }
-function field(name, value, set, options = {}) {
-  const input = el("input");
-  Object.assign(input, { type: "text", value: value ?? "" }, options);
-  input.oninput = () => set(input.type === "number" ? input.valueAsNumber : input.value);
-  return el("label", "", name, input);
+function field(label, value, set, options = {}) {
+  const input = el("ha-input");
+  Object.assign(input, { label, type: "text", value: String(value ?? "") }, options);
+  if (input.type === "number" && options.min >= 0)
+    input.inputmode = options.step === 1 ? "numeric" : "decimal";
+  input.oninput = () => {
+    const value = input.value;
+    set(input.type === "number" && value !== "" ? Number(value) : value);
+  };
+  return input;
 }
-function pick(name, value, pairs, set) {
-  const input = el("select");
-  for (const [key, label] of pairs) input.add(new Option(label, key, false, value === key));
-  input.onchange = () => set(input.value);
-  return el("label", "", name, input);
-}
-function toggle(label, value, set) {
-  const input = el("input");
-  input.type = "checkbox";
-  input.checked = value;
-  input.onchange = () => set(input.checked);
-  if (days.includes(label)) input.dataset.copy = "";
-  return el("label", "toggle", input, label);
-}
+const entityField = (name, label, domain, multiple = false) => ({
+  name,
+  label,
+  selector: { entity: { filter: { domain }, multiple } },
+});
 const style = `
-:host{display:block;color:var(--primary-text-color,#202b32);background:var(--primary-background-color,#f3f6f7);height:100%;overflow:auto;--accent:var(--primary-color,#147c85);font:15px/1.45 var(--paper-font-body1_-_font-family,system-ui)}
-*{box-sizing:border-box;min-width:0} header{background:var(--app-header-background-color,#135560);color:var(--app-header-text-color,white);padding:10px 16px;display:flex;align-items:center;gap:14px;min-height:56px;font-size:19px}
-main{width:min(1080px,100%);margin:auto;padding:16px 16px 96px}nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px}
-h1,h2,h3,p{margin:0}h1{font-size:23px;margin:12px 0}h2{font-size:18px}h3{font-size:15px}
-.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row>label{flex:1 1 124px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px}
-.card,article{display:flex;flex-direction:column;gap:14px;padding:18px;border:1px solid var(--divider-color,#dce3e6);border-radius:18px;background:var(--card-background-color,white);overflow-wrap:anywhere}
-article{border-radius:12px;padding:12px;gap:10px}form>.card,form>.row,form>.grid{margin-bottom:14px}
-label,.muted,small{font-size:13px;color:var(--secondary-text-color,#5d6e76)}label{display:flex;flex-direction:column;gap:5px}.toggle{flex-direction:row;align-items:center;color:inherit;gap:8px}
-input,select,textarea,button{font:inherit;font-size:14px;border:1px solid var(--divider-color,#cdd6d9);background:var(--card-background-color,#fff);color:var(--primary-text-color,#20343c);border-radius:10px;padding:10px;max-width:100%;min-height:41px}
-input[type=checkbox]{width:19px;min-height:19px;accent-color:var(--accent)}
-textarea{font:13px/1.5 monospace;width:100%;resize:vertical}button{cursor:pointer;font-weight:550;padding:9px 14px}button:hover{border-color:var(--accent)}button:disabled{opacity:.55;cursor:default}
-.primary,.active{background:var(--accent);border-color:transparent;color:var(--text-primary-color,#fff)}nav button{white-space:nowrap;flex-shrink:0;border-radius:22px}
-.danger,.error{color:var(--error-color,#b63d36)}.error{padding:10px 0;overflow-wrap:anywhere}
-.pill{background:color-mix(in srgb,var(--accent) 12%,transparent);padding:4px 10px;border-radius:20px;font-size:13px}
-.reading{font-weight:550;font-size:29px;font-variant-numeric:tabular-nums}.spacer{flex:1}
-footer{position:sticky;bottom:0;padding:12px;background:var(--card-background-color,#fff);box-shadow:0 -4px 20px #0001;z-index:3}
+:host{display:block;color:var(--primary-text-color);background:var(--primary-background-color);height:calc(100dvh - var(--safe-area-inset-top,0px) - var(--safe-area-inset-bottom,0px));overflow:auto;scroll-padding-bottom:85px;font:inherit;}
+*{box-sizing:border-box;min-width:0}
+header{background:var(--app-header-background-color);color:var(--app-header-text-color);padding:4px 12px;display:flex;align-items:center;gap:8px;min-height:var(--header-height,56px);font-size:var(--ha-font-size-xl,20px)}
+header ha-icon-button{color:inherit}
+main{width:min(1080px,100%);margin:auto;padding:0 16px 24px}
+ha-tab-group{display:block;width:min(1048px,calc(100% - 32px));margin:0 auto 16px}
+h1,h2,h3,p{margin:0}h1{font-size:var(--ha-font-size-2xl,22px);margin:12px 0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row>ha-selector,.row>ha-input{flex:1 1 152px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;align-items:start}
+ha-card,article,.conditions{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
+ha-card{padding:20px}article{padding:14px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px)}
+main>ha-card,main>.row,main>.grid,main>ha-alert{margin-bottom:16px}
+ha-button{max-width:100%;align-self:center}ha-button::part(label){white-space:normal;overflow-wrap:anywhere}
+ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
+ha-code-editor{--code-editor-max-height:50vh}
+.muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
+.reading{font-weight:500;font-size:29px;font-variant-numeric:tabular-nums}.spacer{flex:1}
+footer{position:sticky;bottom:0;padding:12px 16px;background:var(--card-background-color);box-shadow:0 -4px 20px #0001;z-index:3}
+footer>.row{max-width:1048px;margin:auto}
 .track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:#53aa9238;flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
-.day{display:grid;grid-template-columns:85px 1fr;gap:10px;align-items:center}.day button{padding:6px;font-size:13px;min-height:34px}
-.conditions{display:grid;gap:10px}.error:empty{display:none}
-@media(max-width:550px){nav{flex-wrap:wrap}nav button{flex:1;font-size:13px;padding:7px 10px;min-height:36px}main{padding:12px 10px 78px}.card{padding:14px}.row{gap:8px}header{font-size:18px}button{padding:9px 11px}footer{padding:8px}}
+.day{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center}
+.week{display:grid;gap:4px}
+.times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+[hidden]{display:none!important}
+@media(max-width:550px){main{padding:0 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}header{font-size:18px;padding:4px}footer{padding:8px 10px}footer p{display:none}.day{grid-template-columns:100px 1fr}}
 `;
 
 class ClimateManagerPanel extends HTMLElement {
@@ -109,12 +118,28 @@ class ClimateManagerPanel extends HTMLElement {
     this.yaml = "";
     this.status = {};
     this.errors = new Set();
-    this.advanced = new WeakSet();
+    this.editors = new WeakMap();
     this.dirty = false;
   }
   set hass(value) {
     this.ha = value;
+    for (const input of this.shadowRoot.querySelectorAll(
+      "ha-form, ha-selector, ha-code-editor, ha-menu-button",
+    )) {
+      input.hass = value;
+    }
     if (this.isConnected && !this.session) this.connect();
+  }
+  set narrow(value) {
+    this._narrow = value;
+    for (const control of this.shadowRoot.querySelectorAll(
+      "ha-menu-button, ha-form, ha-selector",
+    )) {
+      control.narrow = value;
+    }
+  }
+  get narrow() {
+    return this._narrow;
   }
   connectedCallback() {
     if (this.ha && !this.session) this.connect();
@@ -170,6 +195,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   message(text) {
     this.notice.textContent = text;
+    this.notice.hidden = false;
     this.notice.scrollIntoView({ block: "nearest" });
   }
   changed() {
@@ -182,7 +208,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.save.disabled = this.errors.size > 0;
   }
   edit(fn) {
-    if (this.errors.size || !this.main.reportValidity()) return;
+    if (!this.valid()) return false;
     fn();
     this.changed();
     this.render();
@@ -190,6 +216,7 @@ class ClimateManagerPanel extends HTMLElement {
   async request(fn) {
     if (this.busy) return;
     this.busy = true;
+    this.nav.inert = true;
     this.main.inert = true;
     this.footer.inert = true;
     try {
@@ -199,33 +226,44 @@ class ClimateManagerPanel extends HTMLElement {
       this.message(e.message || "Échec de la demande.");
     } finally {
       this.busy = false;
+      this.nav.inert = false;
       this.main.inert = false;
       this.footer.inert = false;
     }
   }
   reload() {
-    if (!this.dirty || confirm("Abandonner les modifications en cours ?"))
-      this.request(async () => this.load(await this.call("get")));
+    const reload = () => this.request(async () => this.load(await this.call("get")));
+    if (this.dirty)
+      this.dialog(
+        "Abandonner les modifications ?",
+        "Les modifications en cours seront perdues.",
+        "Abandonner",
+        reload,
+      );
+    else reload();
   }
   commit() {
-    if (this.errors.size || !this.main.reportValidity()) return;
-    if (
-      this.config.rooms.some((r) => !r.simulation) &&
-      !confirm(
+    if (!this.valid()) return;
+    const save = () =>
+      this.request(async () => {
+        this.load(await this.call("save", { revision: this.revision, config: this.config }));
+        this.yaml = "";
+        this.tab = 0;
+        this.scrollTop = 0;
+      });
+    if (this.config.rooms.some((r) => !r.simulation)) {
+      this.dialog(
+        "Confirmer le pilotage",
         "Les pièces hors simulation pourront être pilotées immédiatement. Avez-vous arrêté leurs anciens automatismes ?",
-      )
-    )
-      return;
-    this.request(async () => {
-      this.load(await this.call("save", { revision: this.revision, config: this.config }));
-      this.yaml = "";
-      this.tab = 0;
-      this.scrollTop = 0;
-    });
+        "Enregistrer",
+        save,
+      );
+    } else save();
   }
-  navigate(tab, index = this.index) {
-    if (this.errors.size || !this.main.reportValidity()) return;
-    if (index !== this.index) this.plan = 0;
+  navigate(tab, index = this.index, { plan = this.plan, day = this.day } = {}) {
+    if (!this.valid()) return false;
+    this.plan = index === this.index ? plan : 0;
+    this.day = day;
     this.scrollTop = 0;
     this.tab = tab;
     this.index = index;
@@ -235,35 +273,50 @@ class ClimateManagerPanel extends HTMLElement {
     const rooms = this.config.rooms;
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
+    if (!this.main?.isConnected) this.layout();
+    this.nav.active = String(this.tab);
+    this.notice.hidden = true;
+    this.save.disabled = this.errors.size > 0;
+    this.footer.hidden = !this.dirty;
+    const lastScroll = this.scrollTop;
+    this.main.replaceChildren(this.notice);
+    this.content(room);
+    // HA controls render their shadow DOM asynchronously. Restore after layout.
+    cancelAnimationFrame(this.restoreScroll);
+    if (lastScroll) {
+      this.restoreScroll = requestAnimationFrame(() => {
+        this.scrollTop = lastScroll;
+      });
+    }
+  }
+  layout() {
     const menu = el("ha-menu-button");
     menu.hass = this.ha;
     menu.narrow = this.narrow;
-    const nav = el(
-      "nav",
-      "",
-      ...tabs.map((name, i) => button(name, () => this.navigate(i), i === this.tab ? "active" : "")),
-    );
-    this.notice = el("div", "error");
-    this.notice.role = "alert";
-    this.main = el("form", "", nav, this.notice);
-    this.main.oninput = (e) => {
-      if (!e.target.matches("select, [data-copy]")) this.changed();
-    };
-    this.main.addEventListener("focusin", (event) => {
-      if (
-        event.target.getAttribute("list") !== "cm-entities" ||
-        this.main.querySelector("#cm-entities")
-      )
-        return;
-      const list = el("datalist");
-      list.id = "cm-entities";
-      for (const id of ["schedule.internal", ...Object.keys(this.ha.states).sort()])
-        list.append(new Option(this.ha.states[id]?.attributes.friendly_name || "", id));
-      this.main.append(list);
+    const nav = (this.nav = el("ha-tab-group"));
+    tabs.forEach((name, i) => {
+      const tab = el("ha-tab-group-tab", "", name);
+      tab.slot = "nav";
+      tab.panel = String(i);
+      tab.active = i === this.tab;
+      nav.append(tab);
     });
-    this.main.onsubmit = (e) => e.preventDefault();
+    nav.active = String(this.tab);
+    nav.addEventListener("wa-tab-show", (e) => {
+      const i = Number(e.detail.name);
+      if (i !== this.tab && nav.isConnected) {
+        this.navigate(i);
+        nav.active = String(this.tab);
+      }
+    });
+    this.notice = alertBox("");
+    this.notice.hidden = true;
+    this.notice.role = "alert";
+    this.main = el("main");
+    this.main.oninput = (e) => {
+      if (e.target.matches("ha-input")) this.changed();
+    };
     this.save = button("Enregistrer", () => this.commit(), "primary");
-    this.save.disabled = this.errors.size > 0;
     this.footer = el(
       "footer",
       "",
@@ -274,23 +327,22 @@ class ClimateManagerPanel extends HTMLElement {
         this.save,
       ),
     );
-    this.footer.hidden = !this.dirty;
-    const lastScroll = this.scrollTop;
+    const refresh = el("ha-icon-button");
+    refresh.label = "Recharger";
+    refresh.path =
+      "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z";
+    refresh.onclick = () => this.reload();
     this.shadowRoot.replaceChildren(
       el("style", "", style),
-      el(
-        "header",
-        "",
-        menu,
-        "Climate Manager",
-        el("div", "spacer"),
-        button("Recharger", () => this.reload()),
-      ),
-      el("main", "", this.main),
+      el("header", "", menu, "Climate Manager", el("div", "spacer"), refresh),
+      nav,
+      this.main,
       this.footer,
     );
-    if (lastScroll) queueMicrotask(() => (this.scrollTop = lastScroll));
-    nav.scrollLeft = Math.max(0, nav.children[this.tab].offsetLeft - nav.offsetLeft - 20);
+  }
+  content(room) {
+    const rooms = this.config.rooms;
+
     if (this.tab === 4) {
       this.configuration();
       return;
@@ -316,7 +368,7 @@ class ClimateManagerPanel extends HTMLElement {
     }
     this.main.append(
       row(
-        pick(
+        this.pick(
           "Pièce",
           room.id,
           rooms.map((r) => [r.id, r.name]),
@@ -360,20 +412,28 @@ class ClimateManagerPanel extends HTMLElement {
           return card(
             r.name,
             row(
-              el("span", "pill", (s.simulation ?? r.simulation) ? "Simulation" : "Pilotage actif"),
-              el("span", "pill", s.manual ? "Manuel" : "Auto"),
-              s.pending ? "◷ En attente" : null,
+              el("ha-badge", "", (s.simulation ?? r.simulation) ? "Simulation" : "Pilotage actif"),
+              el("ha-badge", "", s.manual ? "Manuel" : "Auto"),
+              s.pending ? el("ha-badge", "", "En attente") : null,
             ),
-            row(el("span", "reading", temp(s.target)), note("Consigne relevée · " + temp(s.actual))),
             row(
-              [s.profile ? profile(s.profile) : null, s.rule || sources[s.source] || "À enregistrer"]
+              el("span", "reading", temp(s.target)),
+              note("Consigne relevée · " + temp(s.actual)),
+            ),
+            row(
+              [
+                s.profile ? profile(s.profile) : null,
+                s.rule || sources[s.source] || "À enregistrer",
+              ]
                 .filter(Boolean)
                 .join(" · "),
             ),
-            s.error ? el("div", "error", s.error) : null,
+            s.error ? alertBox(s.error) : null,
             this.tab === 3
               ? note(
-                  r.climate + " · Température mesurée " + temp(state?.attributes.current_temperature),
+                  r.climate +
+                    " · Température mesurée " +
+                    temp(state?.attributes.current_temperature),
                 )
               : null,
             this.tab === 3
@@ -415,23 +475,83 @@ class ClimateManagerPanel extends HTMLElement {
     );
   }
 
-  entity(title, domains, value, set) {
-    const choices = Object.keys(this.ha.states).filter((k) => domains.includes(k.split(".")[0]));
-    if (value && !choices.includes(value)) choices.push(value);
-    return pick(
-      title,
-      value,
-      [
-        ["", "Choisir…"],
-        ...choices
-          .sort()
-          .map((key) => [key, (this.ha.states[key]?.attributes.friendly_name || key) + " · " + key]),
-      ],
-      (v) => {
-        set(v);
-        this.changed();
+  // HA loads the appropriate picker/editor lazily for each selector schema.
+  form(schema, data, set) {
+    const form = el("ha-form");
+    Object.assign(form, {
+      hass: this.ha,
+      narrow: this.narrow,
+      schema,
+      data,
+      computeLabel: (s) => s.label,
+    });
+    form.addEventListener("value-changed", (e) => {
+      e.stopPropagation();
+      set(e.detail.value, form);
+      this.changed();
+    });
+    return form;
+  }
+  selector(label, selector, value, set, required = false) {
+    const input = el("ha-selector");
+    Object.assign(input, { hass: this.ha, narrow: this.narrow, selector, label, value, required });
+    input.addEventListener("value-changed", (e) => {
+      e.stopPropagation();
+      const next = e.detail.value;
+      if (next === input.value) return;
+      const previous = input.value;
+      input.value = next;
+      if (set(next) === false) input.value = previous;
+    });
+    return input;
+  }
+  pick(label, value, pairs, set) {
+    const options = pairs.map(([value, label]) => ({ value, label }));
+    return this.selector(label, { select: { options, mode: "dropdown" } }, value, set, true);
+  }
+  code(value, set) {
+    const editor = el("ha-code-editor");
+    Object.assign(editor, { hass: this.ha, value, mode: "yaml", autocompleteEntities: true });
+    editor.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      set(event.detail.value);
+    });
+    return editor;
+  }
+  dialog(title, text, action, apply, input = null) {
+    const dialog = el("ha-dialog", "", text ? el("p", "", text) : null, input);
+    const cancel = button("Annuler", () => {
+      dialog.open = false;
+    });
+    const ok = button(
+      action,
+      () => {
+        if (input && !input.reportValidity()) return;
+        dialog.open = false;
+        apply();
       },
+      "primary",
     );
+    dialog.type = "alert";
+    dialog.headerTitle = title;
+    cancel.slot = "secondaryAction";
+    ok.slot = "primaryAction";
+    const footer = el("ha-dialog-footer", "", cancel, ok);
+    footer.slot = "footer";
+    dialog.append(footer);
+    dialog.addEventListener("closed", () => dialog.remove());
+    this.shadowRoot.append(dialog);
+    dialog.open = true;
+  }
+  valid() {
+    if (this.errors.size) return false;
+    for (const control of this.main.querySelectorAll("ha-input, ha-form")) {
+      if (!control.reportValidity()) {
+        control.scrollIntoView({ block: "center" });
+        return false;
+      }
+    }
+    return true;
   }
   addRoom() {
     const id =
@@ -477,11 +597,113 @@ class ClimateManagerPanel extends HTMLElement {
             : (typeof c.above === "number" && c.below === undefined) ||
               (typeof c.below === "number" && c.above === undefined)),
       );
-    if (!simple || this.advanced.has(item)) return this.jsonConditions(item, simple);
+    const switchEditor = (label, mode) =>
+      button(label, () => {
+        if (!this.valid()) return;
+        this.editors.set(item, mode);
+        this.render();
+      });
+    const json = switchEditor("Éditeur JSON", "json");
+    const basic = simple ? switchEditor("Éditeur simple", "simple") : null;
+    const native = switchEditor("Éditeur Home Assistant", "native");
+    if (this.editors.get(item) === "native") {
+      // Direct panel visits do not preload the automation editor's translations.
+      this.ha.loadFragmentTranslation("config");
+      const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
+      return el(
+        "div",
+        "conditions",
+        note(
+          "Utilisez des conditions d’état, de seuil, d’heure ou des groupes. Les autres types ne sont pas pris en charge.",
+        ),
+        this.selector("Conditions", { condition: {} }, list, (conditions) => {
+          item.conditions = conditions || [];
+          this.changed();
+        }),
+        row(basic, json),
+      );
+    }
+    if (!simple || this.editors.get(item) === "json") {
+      const error = alertBox("Une liste JSON de conditions est attendue.");
+      error.hidden = true;
+      const editor = this.code(JSON.stringify(item.conditions, null, 2), (value) => {
+        try {
+          const data = JSON.parse(value);
+          if (!Array.isArray(data) || !data.length) throw Error();
+          item.conditions = data;
+          this.errors.delete(editor);
+          error.hidden = true;
+        } catch {
+          this.errors.add(editor);
+          error.hidden = false;
+        }
+        this.changed();
+      });
+      return el(
+        "div",
+        "conditions",
+        el("h3", "", "Conditions Home Assistant · JSON"),
+        editor,
+        error,
+        row(basic, native),
+      );
+    }
     const list = el("div", "conditions", el("h3", "", "Toutes les conditions suivantes"));
     item.conditions.forEach((c, i) => {
       const mode = c.condition === "state" ? "state" : c.above !== undefined ? "above" : "below";
-      const choice = pick(
+      const remove =
+        item.conditions.length > 1
+          ? button("Retirer la condition", () => this.edit(() => item.conditions.splice(i, 1)))
+          : null;
+      const entity = this.selector(
+        "Entité",
+        {
+          entity: {
+            extra_options: [
+              {
+                id: "schedule.internal",
+                primary: "Planning de la pièce",
+                icon: "mdi:calendar-clock",
+              },
+            ],
+          },
+        },
+        c.entity_id,
+        (id) => {
+          if (id === "schedule.internal" || c.entity_id === "schedule.internal") {
+            return this.edit(() => {
+              item.conditions[i] =
+                id === "schedule.internal"
+                  ? { condition: "state", entity_id: id, attribute: "target", state: "home" }
+                  : { condition: "state", entity_id: id || "", state: "on" };
+            });
+          } else {
+            c.entity_id = id || "";
+            this.changed();
+          }
+        },
+      );
+      if (c.entity_id === "schedule.internal" && c.attribute === "target" && mode === "state") {
+        const choices = Object.keys(this.config.rooms[this.index].profiles).map((id) => [
+          id,
+          profile(id),
+        ]);
+        if (!choices.some(([id]) => id === c.state)) choices.push([c.state, c.state]);
+        list.append(
+          el(
+            "article",
+            "",
+            entity,
+            this.pick("Profil du planning", c.state, choices, (id) => {
+              c.state = id;
+              this.changed();
+            }),
+            remove,
+          ),
+        );
+        return;
+      }
+      const choice = this.pick(
         "Test",
         mode,
         [
@@ -504,10 +726,6 @@ class ClimateManagerPanel extends HTMLElement {
               step: "any",
               required: true,
             });
-      const entity = field("Entité", c.entity_id, (v) => (c.entity_id = v), {
-        placeholder: "sensor.humidite",
-      });
-      entity.querySelector("input").setAttribute("list", "cm-entities");
       const attribute = field(
         "Attribut facultatif",
         c.attribute,
@@ -517,71 +735,33 @@ class ClimateManagerPanel extends HTMLElement {
         },
         { placeholder: "target" },
       );
-      list.append(
-        el(
-          "article",
-          "",
-          row(entity, attribute),
-          row(choice, value),
-          item.conditions.length > 1
-            ? button("Retirer la condition", () => this.edit(() => item.conditions.splice(i, 1)))
-            : null,
-        ),
-      );
+      list.append(el("article", "", row(entity, attribute), row(choice, value), remove));
     });
     list.append(
       row(
-        button("Ajouter une condition", () => this.edit(() => item.conditions.push(...newCondition()))),
-        button("Éditeur JSON", () => {
-          if (this.main.reportValidity()) {
-            this.advanced.add(item);
-            this.render();
-          }
-        }),
+        button("Ajouter une condition", () =>
+          this.edit(() => item.conditions.push(...newCondition())),
+        ),
+        native,
+        json,
       ),
     );
     return list;
   }
-  jsonConditions(item, simple) {
-    const area = el("textarea");
-    area.rows = 7;
-    area.spellcheck = false;
-    area.value = JSON.stringify(item.conditions, null, 2);
-    area.oninput = () => {
-      try {
-        const data = JSON.parse(area.value);
-        if (!Array.isArray(data) || !data.length) throw Error();
-        item.conditions = data;
-        this.errors.delete(area);
-        area.setCustomValidity("");
-      } catch {
-        this.errors.add(area);
-        area.setCustomValidity("Une liste JSON de conditions est attendue.");
-      }
-      this.changed();
-    };
-    return el(
-      "div",
-      "conditions",
-      el("label", "", "Conditions Home Assistant · JSON", area),
-      simple
-        ? button("Éditeur simple", () => {
-            if (this.main.reportValidity()) {
-              this.advanced.delete(item);
-              this.render();
-            }
-          })
-        : null,
-    );
-  }
   target(room, value, set) {
     const fixed = typeof value === "number";
-    const choices = Object.entries(room.profiles).map(([id, t]) => [id, profile(id) + " · " + temp(t)]);
+    const choices = Object.entries(room.profiles).map(([id, t]) => [
+      id,
+      profile(id) + " · " + temp(t),
+    ]);
     if (!fixed && !Object.hasOwn(room.profiles, value))
       choices.push([value, "Profil absent · " + value]);
     return row(
-      pick("Cible", fixed ? "fixed" : value, [...choices, ["fixed", "Température fixe"]], (v) =>
-        this.edit(() => set(v === "fixed" ? 19 : v)),
+      this.pick(
+        "Cible",
+        fixed ? "fixed" : value,
+        [...choices, ["fixed", "Température fixe"]],
+        (v) => this.edit(() => set(v === "fixed" ? 19 : v)),
       ),
       fixed ? this.temperature("Fixe (°C)", value, set) : null,
     );
@@ -600,7 +780,10 @@ class ClimateManagerPanel extends HTMLElement {
       field("Nom de la règle", rule.nom, (v) => (rule.nom = v), { required: true }),
       this.conditions(rule),
       this.target(r, rule.profil || rule.temperature, setTarget),
-      toggle("Utiliser comme minimum", !!rule.minimum, (v) => (rule.minimum = v)),
+      this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => {
+        rule.minimum = v;
+        this.changed();
+      }),
       row(
         i ? button("Monter", () => move(-1)) : null,
         i + 1 < r.rules.length ? button("Descendre", () => move(1)) : null,
@@ -613,46 +796,56 @@ class ClimateManagerPanel extends HTMLElement {
       row(
         this.temperature(profile(id) + " (°C)", t, (v) => (r.profiles[id] = v)),
         !labels.has(id) || id === "vacances"
-          ? button("Retirer", () =>
-              this.edit(() => {
-                if (
-                  r.rules.some((rule) => rule.profil === id) ||
-                  r.plans.some((p) => p.week.flat().some((slot) => slot.target === id))
-                ) {
-                  alert("Ce profil est encore utilisé par une règle ou un planning.");
-                  return;
-                }
-                delete r.profiles[id];
-              }),
-            )
+          ? button("Retirer", () => {
+              if (
+                r.rules.some((rule) => rule.profil === id) ||
+                r.plans.some((p) => p.week.flat().some((slot) => slot.target === id))
+              ) {
+                this.message("Ce profil est encore utilisé par une règle ou un planning.");
+                return;
+              }
+              this.edit(() => delete r.profiles[id]);
+            })
           : null,
       ),
     );
     const controls = card(
       "Pilotage",
-      field("Nom de la pièce", r.name, (v) => (r.name = v), { required: true, maxLength: 100 }),
-      this.entity("Thermostat", ["climate"], r.climate, (v) => {
-        r.climate = v;
-        r.simulation = true;
-        this.render();
+      this.form(
+        [
+          { name: "name", label: "Nom de la pièce", required: true, selector: { text: {} } },
+          entityField("climate", "Thermostat", "climate"),
+          { name: "simulation", label: "Simulation · aucune commande", selector: { boolean: {} } },
+        ],
+        { name: r.name, climate: r.climate, simulation: r.simulation },
+        ({ name, climate, simulation }, form) => {
+          r.name = name || "";
+          r.simulation = simulation;
+          if ((climate || "") !== r.climate) {
+            r.climate = climate || "";
+            r.simulation = true;
+            form.data = { ...form.data, simulation: true };
+          }
+        },
+      ),
+      alertBox(
+        "Avant de désactiver la simulation, arrêtez l’ancien pilotage de cette pièce.",
+        "info",
+      ),
+      this.form(
+        [entityField("contacts", "Contacts d’ouverture", "binary_sensor", true)],
+        { contacts: r.contacts },
+        ({ contacts }) => {
+          r.contacts = contacts || [];
+        },
+      ),
+      field("Délai (min)", r.delay, (v) => (r.delay = v), {
+        type: "number",
+        min: 0,
+        max: 60,
+        step: 1,
+        required: true,
       }),
-      toggle("Simulation · aucune commande", r.simulation, (v) => (r.simulation = v)),
-      note("Avant de désactiver la simulation, arrêtez l’ancien pilotage de cette pièce."),
-      ...r.contacts.map((c, i) =>
-        row(
-          this.entity("Contact d’ouverture", ["binary_sensor"], c, (v) => (r.contacts[i] = v)),
-          button("Retirer", () => this.edit(() => r.contacts.splice(i, 1))),
-        ),
-      ),
-      row(
-        button("Ajouter un contact", () => this.edit(() => r.contacts.push(""))),
-        field("Délai (min)", r.delay, (v) => (r.delay = v), {
-          type: "number",
-          min: 0,
-          max: 60,
-          required: true,
-        }),
-      ),
     );
     const settings = card(
       "Profils",
@@ -667,13 +860,21 @@ class ClimateManagerPanel extends HTMLElement {
             required: true,
           }),
       button("Créer un profil", () => {
-        const key = prompt("Nom du profil")?.trim();
-        if (!key) return;
-        if (key in r.profiles || labels.has(key) || key === "prototype") {
-          this.message("Nom déjà utilisé ou réservé.");
-          return;
-        }
-        this.edit(() => (r.profiles[key] = 20));
+        const input = field("Nom du profil", "", () => {}, { required: true });
+        this.dialog(
+          "Créer un profil",
+          "",
+          "Créer",
+          () => {
+            const key = input.value.trim();
+            if (!key || key in r.profiles || labels.has(key) || key === "prototype") {
+              this.message("Nom manquant, déjà utilisé ou réservé.");
+              return;
+            }
+            this.edit(() => (r.profiles[key] = 20));
+          },
+          input,
+        );
       }),
     );
     this.main.append(
@@ -681,7 +882,7 @@ class ClimateManagerPanel extends HTMLElement {
       card(
         "Règles par ordre de priorité",
         note(
-          "La première règle applicable l’emporte. Pour tester la plage active, utilisez schedule.internal avec l’attribut target.",
+          "La première règle applicable l’emporte. Pour vérifier le profil du créneau en cours, choisissez « Planning de la pièce » dans la liste des entités.",
         ),
         ...r.rules.map((rule, i) => this.ruleEditor(r, rule, i)),
         button("Ajouter une règle", () =>
@@ -700,13 +901,16 @@ class ClimateManagerPanel extends HTMLElement {
         button(
           "Supprimer la pièce",
           () => {
-            if (
-              confirm("Retirer " + r.name + " et ses plannings ? Le thermostat conservera son réglage.")
-            )
-              this.edit(() => {
-                this.config.rooms.splice(this.index, 1);
-                this.plan = 0;
-              });
+            this.dialog(
+              "Retirer " + r.name + " et ses plannings ?",
+              "Le thermostat conservera son réglage.",
+              "Supprimer",
+              () =>
+                this.edit(() => {
+                  this.config.rooms.splice(this.index, 1);
+                  this.plan = 0;
+                }),
+            );
           },
           "danger",
         ),
@@ -735,11 +939,8 @@ class ClimateManagerPanel extends HTMLElement {
         "day",
         button(
           days[i],
-          () => {
-            this.day = i;
-            this.navigate(2);
-          },
-          this.day === i ? "active" : "",
+          () => this.navigate(2, this.index, { day: i }),
+          this.day === i ? "primary" : "",
         ),
         track,
       );
@@ -748,14 +949,11 @@ class ClimateManagerPanel extends HTMLElement {
       card(
         "Semaine type",
         row(
-          pick(
+          this.pick(
             "Planning",
-            p.name,
-            r.plans.map((t) => [t.name, t.name]),
-            (v) => {
-              this.plan = r.plans.findIndex((k) => k.name === v);
-              this.navigate(2);
-            },
+            String(this.plan),
+            r.plans.map((t, i) => [String(i), t.name]),
+            (v) => this.navigate(2, this.index, { plan: Number(v) }),
           ),
           button("Ajouter une variante", () =>
             this.edit(() => {
@@ -788,7 +986,7 @@ class ClimateManagerPanel extends HTMLElement {
               ),
             )
           : null,
-        ...preview,
+        el("div", "week", ...preview),
         row(
           ...[...colors]
             .filter(([key]) => key in r.profiles)
@@ -803,21 +1001,24 @@ class ClimateManagerPanel extends HTMLElement {
         ),
       ),
     );
-    const time = (label, slot, k) =>
-      field(
+    // HA's time selector cannot represent the exclusive end of day (24:00).
+    const time = (label, slot, k) => {
+      const pattern = "([01][0-9]|2[0-3]):[0-5][0-9]" + (k === "end" ? "|24:00" : "");
+      const valid = new RegExp("^(" + pattern + ")$");
+      return field(
         label,
         clock(slot[k]),
         (v) => {
-          if (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) || v === "24:00")
-            slot[k] = Number(v.slice(0, 2)) * 60 + Number(v.slice(-2));
+          slot[k] = valid.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(-2)) : null;
         },
         {
           required: true,
-          pattern: "([01][0-9]|2[0-3]):[0-5][0-9]|24:00",
+          pattern,
           placeholder: "HH:MM",
           title: "HH:MM (ex. 07:30)",
         },
       );
+    };
     const add = () => {
       let start = 0;
       for (const s of slots) {
@@ -842,7 +1043,7 @@ class ClimateManagerPanel extends HTMLElement {
         s.end = middle;
       });
     };
-    const copies = new Set();
+    let copies = [];
     const others = this.config.rooms.filter((o) => o !== r);
     let source = others[0];
     this.main.append(
@@ -852,7 +1053,7 @@ class ClimateManagerPanel extends HTMLElement {
           el(
             "article",
             "",
-            row(time("Début", s, "start"), time("Fin", s, "end")),
+            el("div", "times", time("Début", s, "start"), time("Fin", s, "end")),
             this.target(r, s.target, (v) => (s.target = v)),
             row(
               button("Diviser", () => split(s, i)),
@@ -864,31 +1065,52 @@ class ClimateManagerPanel extends HTMLElement {
       ),
       card(
         "Copier " + days[this.day].toLowerCase() + " vers",
-        row(
-          ...days.map((d, i) =>
-            i === this.day ? null : toggle(d, false, (on) => (on ? copies.add(i) : copies.delete(i))),
-          ),
+        this.selector(
+          "",
+          {
+            select: {
+              mode: "list",
+              multiple: true,
+              options: days
+                .map((label, i) => ({ label, value: String(i) }))
+                .filter((_, i) => i !== this.day),
+            },
+          },
+          copies,
+          (v) => {
+            copies = v || [];
+          },
         ),
         button("Copier la journée", () => {
-          if (copies.size && confirm("Remplacer les jours sélectionnés ?"))
-            this.edit(() => {
-              for (const i of copies) p.week[i] = structuredClone(slots);
-            });
+          if (copies.length)
+            this.dialog(
+              "Remplacer les jours sélectionnés ?",
+              "Les créneaux existants seront remplacés.",
+              "Copier",
+              () =>
+                this.edit(() => {
+                  for (const i of copies) p.week[i] = structuredClone(slots);
+                }),
+            );
         }),
       ),
       ...(source
         ? [
             card(
               "Copier une semaine depuis une autre pièce",
-              pick(
+              this.pick(
                 "Pièce source",
                 source.id,
                 others.map((o) => [o.id, o.name]),
                 (v) => (source = others.find((o) => o.id === v)),
               ),
               button("Reprendre sa semaine standard", () => {
-                if (confirm("Remplacer cette semaine par celle de " + source.name + " ?"))
-                  this.edit(() => (p.week = structuredClone(source.plans[0].week)));
+                this.dialog(
+                  "Remplacer cette semaine ?",
+                  "Les créneaux de " + source.name + " seront repris.",
+                  "Copier",
+                  () => this.edit(() => (p.week = structuredClone(source.plans[0].week))),
+                );
               }),
             ),
           ]
@@ -897,30 +1119,24 @@ class ClimateManagerPanel extends HTMLElement {
   }
   configuration() {
     const c = this.config;
-    const input = el("textarea");
-    input.rows = 9;
-    input.placeholder = "use_blueprint: …";
-    input.value = this.yaml;
-    input.oninput = (e) => {
-      e.stopPropagation();
-      this.yaml = input.value;
+    const input = this.code(this.yaml, (value) => {
+      this.yaml = value;
       this.preview = null;
       this.main.querySelector("[data-preview]")?.remove();
-    };
+    });
     this.main.append(
       card(
         "Maison",
-        this.entity(
-          "Mode de la maison",
-          ["input_select", "select", "sensor"],
-          c.mode_entity,
-          (v) => (c.mode_entity = v),
-        ),
-        this.entity(
-          "Date et heure de retour",
-          ["input_datetime"],
-          c.return_entity,
-          (v) => (c.return_entity = v),
+        this.form(
+          [
+            entityField("mode_entity", "Mode de la maison", ["input_select", "select", "sensor"]),
+            entityField("return_entity", "Date et heure de retour", "input_datetime"),
+          ],
+          { mode_entity: c.mode_entity, return_entity: c.return_entity },
+          (data) => {
+            c.mode_entity = data.mode_entity || "";
+            c.return_entity = data.return_entity || "";
+          },
         ),
         note(
           "Champs facultatifs. Sans mode maison, le planning et les règles de chaque pièce restent actifs.",
@@ -951,7 +1167,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.main.append(
         card(
           "Aperçu de l’import",
-          ...this.preview.warnings.map((w) => el("div", "error", w)),
+          ...this.preview.warnings.map((w) => alertBox(w, "warning")),
           ...imported.map((r) =>
             el(
               "article",

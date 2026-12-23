@@ -38,7 +38,7 @@ def number(value):
             result = float(value)
             if math.isfinite(result):
                 return result
-    except (TypeError, ValueError, OverflowError):
+    except TypeError, ValueError, OverflowError:
         pass
     raise ValueError("Nombre ou mesure invalide")
 

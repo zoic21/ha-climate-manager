@@ -77,7 +77,7 @@ def _check_device(hass, device, target):
                 (target - low) / step, round((target - low) / step), abs_tol=1e-6
             ):
                 return "Pas de consigne incompatible"
-    except (ValueError, OverflowError):
+    except ValueError, OverflowError:
         return "Caractéristiques du thermostat invalides"
     return None
 
@@ -290,7 +290,7 @@ class Controller:
                 # A re-opening valve can report heat with its old target first.
                 try:
                     memory["intermediate"] = number(device.attributes["temperature"])
-                except (KeyError, ValueError):
+                except KeyError, ValueError:
                     pass
             if check is not None:
                 deadline = min(deadline, check)
@@ -307,7 +307,7 @@ class Controller:
                         self.memory[key] = previous
                         await self.save()
                         return
-                except (HomeAssistantError, OSError):
+                except HomeAssistantError, OSError:
                     _LOGGER.exception(
                         "Échec du journal pour %s, pilotage suspendu", climate
                     )

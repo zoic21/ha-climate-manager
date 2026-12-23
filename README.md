@@ -8,7 +8,9 @@ Climate Manager programme le chauffage pièce par pièce dans Home Assistant. Ch
 
 ## Installation
 
-Prévoir Home Assistant 2026.2.0 ou ultérieur, un compte administrateur et un thermostat de chauffage en degrés Celsius. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
+Climate Manager prend en charge uniquement la dernière version stable de Home Assistant, actuellement **2026.12.3**. Le panneau utilise les composants fournis par cette version de Home Assistant.
+
+Prévoir un compte administrateur et un thermostat de chauffage en degrés Celsius. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
 
 ### Depuis HACS
 
@@ -34,7 +36,7 @@ Pour reprendre des réglages existants, suivre le [guide de migration](docs/migr
 4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat. En simulation, elles peuvent être différentes.
 
-**Pour activer le pilotage**, arrêter l’ancien automatisme puis ouvrir **Pièces → Pilotage**. Décocher **Simulation · aucune commande** pour la pièce concernée, enregistrer et confirmer. Une consigne peut partir immédiatement. Vérifier la mention **Pilotage actif** et la consigne relevée. Une pièce créée ou réaffectée à un autre thermostat doit d’abord être enregistrée en simulation.
+**Pour activer le pilotage**, arrêter l’ancien automatisme puis ouvrir **Pièces → Pilotage**. Désactiver **Simulation · aucune commande** pour la pièce concernée, enregistrer et confirmer. Une consigne peut partir immédiatement. Vérifier la mention **Pilotage actif** et la consigne relevée. Une pièce créée ou réaffectée à un autre thermostat doit d’abord être enregistrée en simulation.
 
 ### Comment la consigne est choisie
 
@@ -68,15 +70,15 @@ La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température v
 
 ## Vérifier le code
 
-Dans un environnement virtuel Python 3.13 ou 3.14 sur Linux, depuis la racine du dépôt, exécuter les commandes suivantes.
+Dans un environnement virtuel Python 3.14 (au moins 3.14.2) sur Linux, depuis la racine du dépôt, exécuter les commandes suivantes.
 
 ```sh
 python -m pip install -r requirements-test.txt
-python -m playwright install --with-deps chromium
+python -m playwright install --with-deps chromium webkit
 ruff check .
 ruff format --check .
 node --check custom_components/climate_manager/www/panel.js
 python -m pytest -q
 ```
 
-Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’import d’une semaine HA, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur utilisent des réponses simulées et vérifient le formulaire de règle, les plages et les conflits de révision sur deux largeurs d’écran. Aucun test ne nécessite de thermostat physique.
+Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’import d’une semaine HA, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, la copie de journée, les conflits de révision et l’import. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.

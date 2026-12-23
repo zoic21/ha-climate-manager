@@ -124,7 +124,7 @@ def _profiles(hass, row, warnings):
             values = json.loads(state.state) if state else None
             if not isinstance(values, dict):
                 raise TypeError
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             warnings.append(
                 f"{source} illisible. Les valeurs de secours du blueprint seront utilisées."
             )

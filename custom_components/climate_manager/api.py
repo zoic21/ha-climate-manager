@@ -2,7 +2,7 @@
 
 import logging
 
-import voluptuous as vol
+import probatio
 from homeassistant.components import websocket_api as ws
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
@@ -17,21 +17,23 @@ _LOGGER = logging.getLogger(__name__)
 def register(hass):
     for action, fields in {
         "get": {},
-        "save": {vol.Required("revision"): int, vol.Required("config"): dict},
-        "mode": {vol.Required("room_id"): str, vol.Required("manual"): bool},
-        "import": {vol.Required("yaml"): vol.All(str, vol.Length(max=262144))},
+        "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
+        "mode": {probatio.Required("room_id"): str, probatio.Required("manual"): bool},
+        "import": {
+            probatio.Required("yaml"): probatio.All(str, probatio.Length(max=262144))
+        },
     }.items():
         handler = ws.require_admin(ws.async_response(handle))
         ws.async_register_command(
             hass,
             ws.websocket_command(
-                {vol.Required("type"): f"{DOMAIN}/{action}", **fields}
+                {probatio.Required("type"): f"{DOMAIN}/{action}", **fields}
             )(handler),
         )
     ws.async_register_command(hass, subscribe)
 
 
-@ws.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@ws.websocket_command({probatio.Required("type"): f"{DOMAIN}/subscribe"})
 @ws.require_admin
 @callback
 def subscribe(hass, connection, msg):
@@ -71,7 +73,7 @@ async def handle(hass, connection, msg):
         connection.send_result(msg["id"], result)
     except (ValueError, KeyError, TypeError) as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
-    except (HomeAssistantError, OSError):
+    except HomeAssistantError, OSError:
         _LOGGER.exception("Climate Manager operation failed")
         connection.send_error(
             msg["id"],

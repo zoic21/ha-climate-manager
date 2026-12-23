@@ -17,12 +17,16 @@ Les copies restent indépendantes. Les modifications restent dans le brouillon j
 
 Le formulaire propose un état exact ou un seuil numérique strict. Choisir l’entité, laisser l’attribut vide pour lire son état principal et saisir la valeur attendue. Par exemple, pour une prise, utiliser « Égal à » et saisir `on`. Ajouter plusieurs conditions exige de les satisfaire toutes.
 
-Le bouton **Éditeur JSON** permet de saisir des conditions horaires ou des groupes complexes. Les exemples ci-dessous utilisent cet éditeur. Une condition complexe importée reste présentée en JSON pour conserver sa structure.
+Pour tester le profil actif, choisir **Planning de la pièce** dans le sélecteur d’entités puis le profil à comparer. Cette option correspond à l’attribut `target` de `schedule.internal`.
+
+Le bouton **Éditeur Home Assistant** ouvre l’éditeur de conditions des automatisations. Utiliser les états, les seuils numériques, les horaires et les groupes ET, OU ou NON. Home Assistant propose aussi des conditions que Climate Manager ne sait pas évaluer. Dans ce cas, l’enregistrement est refusé et le brouillon reste disponible.
+
+Le bouton **Éditeur JSON** permet de coller les exemples ci-dessous. Les conditions complexes importées s’ouvrent en JSON pour préserver leur structure.
 
 ## Exemple de variante pour le télétravail
 
 1. Dans **Plannings**, sélectionner la semaine à utiliser comme point de départ. Cliquer sur **Ajouter une variante** et lui donner le nom « Télétravail ».
-2. Dans **Conditions Home Assistant · JSON**, coller la liste suivante en adaptant l’identifiant du sélecteur.
+2. Cliquer sur **Éditeur JSON**, puis coller la liste suivante en adaptant l’identifiant du sélecteur.
 3. Ajouter un créneau Confort aux heures de travail, puis enregistrer. Laisser la simulation activée pour vérifier le changement de planning dans **Analyse**.
 
 ```json
@@ -36,7 +40,7 @@ La première variante dont toutes les conditions sont réunies remplace la semai
 
 ## Exemple de minimum pendant le séchage
 
-Ouvrir **Pièces → Ajouter une règle** et la nommer « Séchage ». Dans le champ des conditions, saisir la liste JSON suivante.
+Ouvrir **Pièces → Ajouter une règle** et la nommer « Séchage ». Dans **Éditeur JSON**, saisir la liste JSON suivante.
 
 ```json
 [
