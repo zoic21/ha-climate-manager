@@ -4,7 +4,7 @@
 
 Une famille règle ses pièces depuis Home Assistant, sans automatisation de chauffage ni assistant Texte ou Planning à maintenir par pièce. Le composant local conserve les thermostats physiques et leur régulation. Il arbitre une consigne en degrés Celsius ou un arrêt. Chaque décision doit être explicable et réversible. L’intégration fonctionne sans Signature Cards et sans service distant supplémentaire.
 
-La V1 reprend le comportement du blueprint Thermostat, y compris les dérogations. Elle remplace la gestion hebdomadaire par son propre planning. La première livraison ne modifie aucun autre dépôt ni aucune installation. Les futures cartes pourront utiliser la même API que le panneau. Le réglage automatique dans une plage, la prévision et les économies d’énergie restent à évaluer dans les versions suivantes.
+La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La première livraison ne modifie aucun autre dépôt ni aucune installation. Les futures cartes pourront utiliser la même API que le panneau. Le réglage automatique dans une plage, la prévision et les économies d’énergie restent à évaluer dans les versions suivantes.
 
 ## Parcours et critères de recette V1
 
@@ -29,16 +29,16 @@ La V1 reprend le comportement du blueprint Thermostat, y compris les dérogation
 
 ### J4 · Pilotage et dérogations
 
-- Simulation activée à la création et à l’import. Aucun appel de commande dans ce mode. Avant la bascule, arrêter l’ancien pilote de la pièce. Un seul émetteur par thermostat. Le retour en simulation annule les renvois.
+- Simulation activée à la création et lors de l’import de tout thermostat qui n’était pas déjà piloté dans la même pièce. Aucun appel de commande dans ce mode. Avant la bascule, arrêter l’ancien pilote de la pièce. Un seul émetteur par thermostat. Le retour en simulation annule les renvois.
 - Ne pas renvoyer une consigne conforme. Vérifier les capacités du thermostat. Mémoriser l’intention avant l’envoi. Contrôler à 30, 90 et 120 secondes, renvoyer au plus à 30 et 90 s, sans décaler le terme sur un retour intermédiaire. Signaler l’absence de confirmation. Réévaluation périodique à 30 minutes.
 - Un réglage utilisateur suspend l’automatisme, y compris pendant une confirmation. Reprise explicite, à 5 °C en chauffage, à un changement effectif de plage ou après un changement de mode maison stable une minute. Modifier un profil, une règle ou la date de retour ne lève pas le Manuel. Conserver une reprise demandée pendant une indisponibilité.
 - Traiter les événements et les échéances utiles, sans boucle rapide ni requête réseau périodique. Aucune commande après déchargement. Comparer les ordres dans les cas de réponse tardive, d’erreur et de redémarrage.
 
-### J5 · Migration et interface
+### J5 · Sauvegarde et interface
 
-- Lire les instances exportées du blueprint et récupérer les profils et semaines via HA. Présenter un aperçu avant enregistrement. Convertir les conditions liées à la cible du planning importé. Refuser explicitement ce qui ne peut être repris. Ne jamais modifier les sources.
+- Exporter les réglages communs et toutes les pièces dans un seul fichier YAML. Vérifier le document entier à l’import et signaler les pièces retirées. Charger un brouillon avant le remplacement explicite de la configuration.
 - Panneau autonome avec vue d’ensemble, pièces, plannings, analyse des décisions et configuration. Par pièce, exposer au minimum l’état, le profil ou la cible fixe, l’origine, la cible calculée, le mode et la confirmation. Permettre Auto, Manuel et simulation.
-- Publier un contrat d’API versionné pour la lecture et l’édition. L’adaptation du dépôt Signature Cards est une livraison distincte. Prévoir un retour au blueprint sans perte des assistants.
+- Publier un contrat d’API versionné pour la lecture et l’édition. L’adaptation du dépôt Signature Cards est une livraison distincte.
 
 ### J6 · Validation de la V1
 

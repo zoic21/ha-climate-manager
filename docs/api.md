@@ -8,7 +8,8 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 |---|---|---|
 | `climate_manager/get` | Aucun | Lire la configuration, la révision et les décisions. |
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
-| `climate_manager/import` | `yaml` (chaîne de 262 144 caractères au maximum) | Préparer une configuration à partir des instances du blueprint, sans l’enregistrer. Consulter `config` et `warnings` avant toute écriture. |
+| `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
+| `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
 | `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
 | `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le drapeau de simulation reste indépendant. |
 
@@ -59,6 +60,17 @@ const updated = await hass.callWS({
 `save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée à un autre thermostat doit d’abord être enregistrée avec `simulation: true`. Vérifier ensuite la cible et arrêter le pilote précédent avant de passer `simulation` à `false`. Les commandes `mode` et `save` renvoient le même format que `get`.
 
 En cas d’erreur `invalid_config`, lire le message et vérifier la configuration ou sa révision. Si l’intégration est indisponible (`not_loaded`), vérifier son chargement. Pour `operation_failed`, consulter les journaux Home Assistant et relire l’état avant toute nouvelle action.
+
+### Exporter et restaurer la configuration
+
+Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `1` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
+
+```js
+const { yaml } = await hass.callWS({ type: "climate_manager/export" });
+const draft = await hass.callWS({ type: "climate_manager/import", yaml });
+```
+
+L’import valide les réglages et les conditions de toutes les pièces. Le brouillon impose `simulation: true` pour chaque couple `id` et `climate` qui n’était pas déjà en pilotage. Pour les autres, il reprend la valeur du fichier. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Après confirmation, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
 
 ## Exemple de configuration
 

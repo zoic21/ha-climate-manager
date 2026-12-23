@@ -12,6 +12,7 @@ from homeassistant.exceptions import Unauthorized
 
 from custom_components.climate_manager import api
 from custom_components.climate_manager import manager as manager_module
+from custom_components.climate_manager.config_yaml import export_yaml, preview
 from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.manager import Manager
 from custom_components.climate_manager.validation import validate
@@ -209,11 +210,25 @@ async def test_unsupported_target_never_sent(rig, changes):
 
 
 @pytest.mark.asyncio
+async def test_import_never_enables_a_thermostat(rig, config):
+    hass, journal, *_ = rig
+    backup = export_yaml(config)
+    assert await preview(hass, config, backup) == config
+    for changes in ({"simulation": True}, {"id": "new"}, {"climate": "climate.other"}):
+        current = deepcopy(config)
+        current["rooms"][0].update(changes)
+        draft = await preview(hass, current, backup)
+        assert draft["rooms"][0]["simulation"]
+    assert not config["rooms"][0]["simulation"]
+    assert not journal
+
+
+@pytest.mark.asyncio
 async def test_every_registered_command_is_admin_only(rig):
     hass, *_ = rig
     api.register(hass)
     visitor = SimpleNamespace(user=SimpleNamespace(is_admin=False))
-    for action in ("get", "save", "import", "mode", "subscribe"):
+    for action in ("get", "save", "export", "import", "mode", "subscribe"):
         name = f"climate_manager/{action}"
         handler, _ = hass.data["websocket_api"][name]
         with pytest.raises(Unauthorized):

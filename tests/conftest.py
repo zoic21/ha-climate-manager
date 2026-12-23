@@ -57,14 +57,6 @@ async def climate_server(tmp_path, monkeypatch, unused_tcp_port):
         "http": {"server_port": unused_tcp_port, "server_host": "127.0.0.1"},
         "frontend": {},
         "recorder": {},
-        "schedule": {
-            "test": {
-                "name": "Test",
-                "monday": [
-                    {"from": "09:00", "to": "24:00", "data": {"target": "home"}}
-                ],
-            }
-        },
     }
     try:
         assert await bootstrap.async_from_config_dict(config, hass)

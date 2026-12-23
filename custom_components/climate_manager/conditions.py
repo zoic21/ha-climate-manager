@@ -62,7 +62,7 @@ def _list(value):
 
 
 def _normalize(item, depth=0):
-    """Adapt the blueprint's older domain conditions without editing saved JSON."""
+    """Adapt older domain conditions without editing saved JSON."""
     require(depth < 12, "Groupe de conditions trop profond")
     if not isinstance(item, dict):
         return

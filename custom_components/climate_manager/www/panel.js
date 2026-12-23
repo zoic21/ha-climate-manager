@@ -246,6 +246,7 @@ main{width:min(1080px,100%);margin:auto;padding:0 16px 24px}
 ha-tab-group{display:block;width:min(1048px,calc(100% - 32px));margin:0 auto 16px}
 h1,h2,h3,p{margin:0}h1{font-size:var(--ha-font-size-2xl,22px);margin:12px 0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.import-summary{display:grid;gap:12px;margin-top:12px;overflow-wrap:anywhere}
 .row>ha-selector,.row>ha-input{flex:1 1 152px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;align-items:start}
 ha-card,article,.conditions{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
@@ -409,7 +410,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.index = 0;
     this.day = null;
     this.plan = 0;
-    this.yaml = "";
     this.status = {};
     this.errors = new Set();
     this.jsonEditors = new WeakSet();
@@ -495,7 +495,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.status = data.status;
     this.dirty = false;
     this.errors.clear();
-    this.preview = null;
   }
   message(text) {
     this.notice.textContent = text;
@@ -506,10 +505,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.save.disabled = this.errors.size > 0;
     if (this.detail) return;
     this.dirty = true;
-    if (this.preview) {
-      this.preview = null;
-      this.main.querySelector("[data-preview]")?.remove();
-    }
     this.footer.hidden = false;
   }
   edit(fn) {
@@ -552,7 +547,6 @@ class ClimateManagerPanel extends HTMLElement {
     const save = () =>
       this.request(async () => {
         this.load(await this.call("save", { revision: this.revision, config: this.config }));
-        this.yaml = "";
         this.tab = 0;
         this.scrollTop = 0;
       });
@@ -692,9 +686,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.main.append(
         card(
           "Configurer le chauffage",
-          note(
-            "Ajoutez une pièce pour simuler ses consignes, ou importez les réglages de votre blueprint Thermostat.",
-          ),
+          note("Ajoutez une pièce ou restaurez une configuration YAML de Climate Manager."),
           row(
             button("Ajouter une pièce", () => this.addRoom(), "primary"),
             button("Importer", () => this.navigate(4)),
@@ -1877,13 +1869,85 @@ class ClimateManagerPanel extends HTMLElement {
       },
     );
   }
+  exportYaml() {
+    this.request(async () => {
+      const { yaml } = await this.call("export");
+      const link = el("a");
+      link.download = "climate-manager.yaml";
+      link.href = URL.createObjectURL(new Blob([yaml], { type: "application/yaml" }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    });
+  }
+  importYaml(file) {
+    if (!file) return;
+    this.request(async () => {
+      if (file.size > 1024 * 1024) throw new Error("Le fichier YAML dépasse 1 Mio.");
+      const { config, revision } = await this.call("import", { yaml: await file.text() });
+      if (this.revision !== revision)
+        throw new Error("Configuration modifiée ailleurs. Rechargez avant l’import.");
+
+      const ids = new Set(config.rooms.map((r) => r.id));
+      const removed = this.config.rooms.filter((r) => !ids.has(r.id));
+      const summary = el(
+        "div",
+        "import-summary",
+        removed.length
+          ? alertBox(
+              "Pièces retirées à l’enregistrement · " + removed.map((r) => r.name).join(", "),
+              "warning",
+            )
+          : null,
+        el(
+          "div",
+          "",
+          el("strong", "", "Maison"),
+          note("Mode · " + (config.mode_entity || "Non défini")),
+          note("Retour · " + (config.return_entity || "Non défini")),
+        ),
+        ...config.rooms.map((r) =>
+          el(
+            "div",
+            "",
+            el("strong", "", r.name),
+            note(r.climate + (r.simulation ? " · Simulation" : " · Pilotage actif")),
+          ),
+        ),
+      );
+      this.dialog(
+        "Importer la configuration ?",
+        "« Enregistrer » remplacera les réglages de la maison et de toutes les pièces.",
+        "Charger le brouillon",
+        () =>
+          this.edit(() => {
+            this.config = config;
+            this.index = this.plan = 0;
+            this.day = null;
+            this.tab = config.rooms.length ? 1 : 4;
+            this.scrollTop = 0;
+          }),
+        summary,
+      );
+    });
+  }
   configuration() {
     const c = this.config;
-    const input = this.code(this.yaml, (value) => {
-      this.yaml = value;
-      this.preview = null;
-      this.main.querySelector("[data-preview]")?.remove();
+    const file = el("input");
+    file.type = "file";
+    file.hidden = true;
+    file.accept = ".yaml,.yml";
+    file.onchange = () => {
+      this.importYaml(file.files[0]);
+      file.value = "";
+    };
+    const download = button("Exporter YAML", () => this.exportYaml(), "primary");
+    download.prepend(icon("mdi:download", "start"));
+    const upload = button("Importer YAML", () => {
+      if (this.dirty)
+        return this.message("Enregistrez ou annulez vos modifications avant l’import.");
+      file.click();
     });
+    upload.prepend(icon("mdi:upload", "start"));
     this.main.append(
       card(
         "Maison",
@@ -1903,65 +1967,13 @@ class ClimateManagerPanel extends HTMLElement {
         ),
       ),
       card(
-        "Import du blueprint Thermostat",
+        "Configuration YAML",
         note(
-          "Collez le YAML d’une automatisation ou d’une liste. Les profils et semaines seront lus dans Home Assistant. Les sources resteront intactes.",
+          "Le fichier regroupe les réglages enregistrés de la maison et de tous les thermostats, y compris les profils, plannings, règles et ouvertures.",
         ),
-        input,
-        button(
-          "Prévisualiser",
-          () => {
-            if (this.dirty)
-              return this.message("Enregistrez ou annulez vos modifications avant l’import.");
-            this.request(async () => {
-              const result = await this.call("import", { yaml: this.yaml });
-              this.preview = result;
-            });
-          },
-          "primary",
-        ),
+        row(download, upload, file),
       ),
     );
-    if (this.preview) {
-      const imported = this.preview.config.rooms.slice(c.rooms.length);
-      this.main.append(
-        card(
-          "Aperçu de l’import",
-          ...this.preview.warnings.map((w) => alertBox(w, "warning")),
-          ...imported.map((r) =>
-            el(
-              "article",
-              "",
-              el("h3", "", r.name),
-              note(r.climate + " · Simulation"),
-              note(
-                r.plans[0].week.flat().length +
-                  " créneaux · " +
-                  r.rules.length +
-                  " règles · " +
-                  r.contacts.length +
-                  " contacts",
-              ),
-              note(
-                Object.entries(r.profiles)
-                  .map(([k, t]) => profile(k) + " " + temp(t))
-                  .join(" · "),
-              ),
-            ),
-          ),
-          button("Ajouter au brouillon", () =>
-            this.edit(() => {
-              this.index = c.rooms.length;
-              this.config = this.preview.config;
-              this.preview = null;
-              this.tab = 1;
-              this.plan = 0;
-            }),
-          ),
-        ),
-      );
-      this.main.lastElementChild.dataset.preview = "";
-    }
   }
 }
 

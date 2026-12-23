@@ -5,6 +5,7 @@ import os
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
 
@@ -45,7 +46,9 @@ async def fits(panel, *, editing=True):
     ("engine", "width"),
     [("chromium", 375), ("chromium", 1280), ("webkit", 390), ("webkit", 1440)],
 )
-async def test_create_edit_and_compare(climate_server, monkeypatch, engine, width):
+async def test_create_edit_and_compare(
+    climate_server, monkeypatch, tmp_path, engine, width
+):
     hass, entry, url = climate_server
     # The unrelated service catalogue imports optional camera and voice libraries.
     monkeypatch.setattr(
@@ -320,7 +323,19 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await panel.get_by_text(
             "climate.office · Consigne relevée", exact=False
         ).wait_for()
-        await click("Réglages")
+        await panel.get_by_role("tab", name="Configuration").click()
+        await fits(panel, editing=False)
+        async with page.expect_download() as downloaded:
+            await click("Exporter YAML")
+        download = await downloaded.value
+        backup = tmp_path / download.suggested_filename
+        await download.save_as(backup)
+        assert backup.suffix == ".yaml"
+        assert yaml.safe_load(backup.read_text()) == {
+            "version": 1,
+            "config": manager.config,
+        }
+        await panel.get_by_role("tab", name="Pièces").click()
         await click("Options de la pièce")
         await activate(
             panel.locator("ha-dropdown-item").filter(has_text="Ajouter une pièce").last
@@ -348,18 +363,26 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await click("Annuler")
         await dialog.get_by_role("button", name="Abandonner").click()
         await panel.get_by_text("Configurer le chauffage").wait_for()
-        # Restoring a blueprint only prepares a draft. Reassignment always resets simulation.
+        # Selecting a file, cancelling, and loading a draft must leave the controller alone.
         await click("Importer")
-        editor = panel.locator("ha-code-editor .cm-content")
-        await editor.click()
-        await page.keyboard.insert_text(
-            "use_blueprint:\n  path: loic/thermostat.yaml\n  input:\n"
-            "    thermostat: climate.office\n    schedule: schedule.test\n"
-            "    mode_maison: input_select.mode_maison"
-        )
-        await click("Prévisualiser")
-        await click("Ajouter au brouillon")
+
+        async def upload():
+            async with page.expect_file_chooser() as picker:
+                await click("Importer YAML")
+            await (await picker.value).set_files(backup)
+            await expect(dialog).to_contain_text("climate.office · Simulation")
+
+        await upload()
+        await dialog.get_by_role("button", name="Annuler").click()
+        await dialog.wait_for(state="detached")
+        await expect(panel.locator("footer")).to_be_hidden()
+        await upload()
+        await click("Charger le brouillon")
+        await dialog.wait_for(state="detached")
+        await fits(panel)
         assert manager.config["rooms"] == []
+        assert await panel.evaluate("el => el.config.rooms") == [room]
+        # Reassignment always resets simulation.
         await section("Pilotage")
         await panel.locator("ha-form ha-switch").first.click()
         await expect(panel.get_by_role("switch", name="Simulation")).not_to_be_checked()
