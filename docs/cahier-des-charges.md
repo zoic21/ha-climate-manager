@@ -29,7 +29,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 ### J4 · Pilotage et dérogations
 
-- Simulation activée à la création et lors de l’import de tout thermostat qui n’était pas déjà piloté dans la même pièce. Aucun appel de commande dans ce mode. Avant la bascule, arrêter l’ancien pilote de la pièce. Un seul émetteur par thermostat. Le retour en simulation annule les renvois.
+- Confirmer l’enregistrement avant le premier pilotage. Le pilotage global suspend les commandes et les renvois dans toutes les pièces. Un profil forcé reste soumis au contrôle des ouvertures.
 - Ne pas renvoyer une consigne conforme. Vérifier les capacités du thermostat. Mémoriser l’intention avant l’envoi. Contrôler à 30, 90 et 120 secondes, renvoyer au plus à 30 et 90 s, sans décaler le terme sur un retour intermédiaire. Signaler l’absence de confirmation. Réévaluation périodique à 30 minutes.
 - Un réglage utilisateur suspend l’automatisme, y compris pendant une confirmation. Reprise explicite, à 5 °C en chauffage, à un changement effectif de plage ou après un changement de mode maison stable une minute. Modifier un profil, une règle ou la date de retour ne lève pas le Manuel. Conserver une reprise demandée pendant une indisponibilité.
 - Traiter les événements et les échéances utiles, sans boucle rapide ni requête réseau périodique. Aucune commande après déchargement. Comparer les ordres dans les cas de réponse tardive, d’erreur et de redémarrage.
@@ -37,18 +37,18 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 ### J5 · Sauvegarde et interface
 
 - Exporter les réglages communs et toutes les pièces dans un seul fichier YAML. Vérifier le document entier à l’import et signaler les pièces retirées. Charger un brouillon avant le remplacement explicite de la configuration.
-- Panneau autonome avec vue d’ensemble, pièces, plannings, analyse des décisions et configuration. Par pièce, exposer au minimum l’état, le profil ou la cible fixe, l’origine, la cible calculée, le mode et la confirmation. Permettre Auto, Manuel et simulation.
+- Panneau autonome avec vue d’ensemble, pièces, plannings, analyse des décisions et configuration. Par pièce, exposer au minimum l’état, le profil ou la cible fixe, l’origine, la cible calculée, le mode et la confirmation. Exposer un appareil global et un appareil par pièce. Permettre Auto, Manuel, le forçage de profil, le réglage de chaque température et le recalcul.
 - Publier un contrat d’API versionné pour la lecture et l’édition. L’adaptation du dépôt Signature Cards est une livraison distincte.
 
 ### J6 · Validation de la V1
 
-Tests du moteur et de ses transitions, import représentatif, interface sur mobile et ordinateur, démarrage et arrêt sous HA si disponible, revue indépendante puis relecture finale. Documenter les tests exécutés et les limites. La simulation compare des décisions avec les consignes observées, elle ne mesure pas les économies. Avant déploiement général, valider une zone pilote avec son thermostat réel et son retour d’état. La publication stable est une décision distincte.
+Tests du moteur et de ses transitions, import représentatif, interface sur mobile et ordinateur, démarrage et arrêt sous HA si disponible, revue indépendante puis relecture finale. Documenter les tests exécutés et les limites. Avant déploiement général, valider une zone pilote avec son thermostat réel et son retour d’état. La publication stable est une décision distincte.
 
 ## Jalons suivants
 
 | Version | Livraison | Critère de passage |
 |---|---|---|
-| 1.1 | Plage par profil et correction bornée selon extérieur, soleil, orientation, volets, tendance et humidité | Tolérance nulle identique à la V1. Pas de cumul injustifié des effets solaires. Repli, lissage et pas matériel vérifiés en simulation. |
+| 1.1 | Plage par profil et correction bornée selon extérieur, soleil, orientation, volets, tendance et humidité | Tolérance nulle identique à la V1. Pas de cumul injustifié des effets solaires. Repli, lissage et pas matériel vérifiés par des tests. |
 | 1.2 | Apprentissage local des vitesses de chauffe, pertes et inertie par pièce | Données insuffisantes signalées, apprentissage réinitialisable, erreurs comparées sur des périodes distinctes. |
 | 1.3 | Heure de confort et anticipation du retour, prévisions facultatives | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
 | 2.0 | Coordination des zones et analyse de la consommation | Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |

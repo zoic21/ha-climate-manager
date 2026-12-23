@@ -1,4 +1,4 @@
-# API WebSocket de Climate Manager · version 1
+# API WebSocket de Climate Manager · version 2
 
 Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les commandes ci-dessous demandent une session administrateur. Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
 
@@ -11,17 +11,17 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
 | `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
-| `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le drapeau de simulation reste indépendant. |
+| `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le pilotage global reste indépendant. |
 
 ### Lire les décisions
 
 ```js
 const snapshot = await hass.callWS({ type: "climate_manager/get" });
-if (snapshot.version !== 1) throw new Error("Version d’API inconnue");
+if (snapshot.version !== 2) throw new Error("Version d’API inconnue");
 
 for (const room of snapshot.config.rooms) {
   const decision = snapshot.status[room.id];
-  console.log(room.name, room.simulation, decision?.source, decision?.target);
+  console.log(room.name, decision?.enabled, decision?.source, decision?.target);
 }
 ```
 
@@ -42,13 +42,13 @@ const stop = await hass.connection.subscribeMessage(
 await stop();
 ```
 
-### Modifier une pièce en simulation
+### Modifier une pièce
 
 ```js
 const current = await hass.callWS({ type: "climate_manager/get" });
 const config = structuredClone(current.config);
 const room = config.rooms.find(item => item.id === "atelier");
-if (!room?.simulation) throw new Error("Pièce absente ou déjà en pilotage");
+if (!room) throw new Error("Pièce absente");
 room.profiles.home = 21;
 const updated = await hass.callWS({
   type: "climate_manager/save",
@@ -57,7 +57,7 @@ const updated = await hass.callWS({
 });
 ```
 
-`save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée à un autre thermostat doit d’abord être enregistrée avec `simulation: true`. Vérifier ensuite la cible et arrêter le pilote précédent avant de passer `simulation` à `false`. Les commandes `mode` et `save` renvoient le même format que `get`.
+`save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée démarre en Auto. Si le pilotage global est actif, un ordre peut partir immédiatement. Les commandes `mode` et `save` renvoient le même format que `get`.
 
 En cas d’erreur `invalid_config`, lire le message et vérifier la configuration ou sa révision. Si l’intégration est indisponible (`not_loaded`), vérifier son chargement. Pour `operation_failed`, consulter les journaux Home Assistant et relire l’état avant toute nouvelle action.
 
@@ -70,7 +70,7 @@ const { yaml } = await hass.callWS({ type: "climate_manager/export" });
 const draft = await hass.callWS({ type: "climate_manager/import", yaml });
 ```
 
-L’import valide les réglages et les conditions de toutes les pièces. Le brouillon impose `simulation: true` pour chaque couple `id` et `climate` qui n’était pas déjà en pilotage. Pour les autres, il reprend la valeur du fichier. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Après confirmation, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
+L’import valide les réglages et les conditions de toutes les pièces. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Après confirmation, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
 
 ## Exemple de configuration
 
@@ -85,7 +85,6 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
       "climate": "climate.atelier",
       "contacts": ["binary_sensor.atelier_fenetre"],
       "delay": 2,
-      "simulation": true,
       "profiles": {
         "home": 20.5,
         "idle": 18,
@@ -176,15 +175,17 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `source`, `profile`, `rule` | Origine de la cible, profil et nom de règle le cas échéant. |
 | `target`, `actual` | Consigne calculée et consigne rapportée par le thermostat. Une valeur peut être numérique, `"off"` ou `null`. |
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
+| `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
+| `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
 
-Utiliser `config.rooms[].simulation` pour savoir si les commandes sont autorisées. Une cible calculée peut différer de la consigne observée, même lorsque la simulation fonctionne correctement.
+Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation`, `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 
 ## Diagnostic et historique
 
-Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Le champ `sensor` est l’identifiant du capteur de décision issu du registre, `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
+Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Le champ `sensor` est l’identifiant du capteur **Origine de la consigne** issu du registre, `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
 
 Le capteur porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue et `base` donne le couple origine et consigne avant les règles, ou `null` si le calcul s’est interrompu plus tôt.
 
 Les listes `variants` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance. Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
 
-Le panneau utilise `history/stream` sur un jour de la pièce sélectionnée avec `significant_changes_only: false` pour inclure les changements d’attributs. Il lit le capteur de décision, le thermostat, une éventuelle sonde d’humidité et jusqu’à six références numériques des conditions. Les mesures et seuils affichés proviennent des dernières valeurs historisées à cet instant. Les résultats des tests proviennent directement du moteur de conditions. Le panneau se désabonne au changement de pièce, de journée ou d’onglet et à sa fermeture.
+Le panneau utilise `history/stream` sur un jour de la pièce sélectionnée avec `significant_changes_only: false` pour inclure les changements d’attributs. Il lit le capteur **Origine de la consigne**, le thermostat, une éventuelle sonde d’humidité et jusqu’à six références numériques des conditions. Les mesures et seuils affichés proviennent des dernières valeurs historisées à cet instant. Les résultats des tests proviennent directement du moteur de conditions. Le panneau se désabonne au changement de pièce, de journée ou d’onglet et à sa fermeture.

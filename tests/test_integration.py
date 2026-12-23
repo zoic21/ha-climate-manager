@@ -53,7 +53,6 @@ config:
     - id: test
       name: Test
       climate: climate.test
-      simulation: false
       profiles: {home: 21, idle: 18, night: 17, away: 16, vacances: 15, Lecture: 20.5}
       advance: 3
       contacts: []
@@ -76,7 +75,6 @@ config:
     - id: salon
       name: Séjour
       climate: climate.salon
-      simulation: true
       profiles: {home: 20.5, idle: 19, night: 18, away: 16}
       advance: 0
       contacts: [binary_sensor.fenetre]
@@ -90,20 +88,17 @@ config:
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
     draft = data["config"]
-    room = draft["rooms"][0]
     expected = yaml.safe_load(source)
-    expected["config"]["rooms"][0]["simulation"] = True
     assert draft == expected["config"]
     assert not (await request(hass, "get"))["config"]["rooms"]
-    room["simulation"] = False
-    with pytest.raises(ValueError, match="simulation"):
-        await request(hass, "save", revision=0, config=draft)
-    room["simulation"] = True
     saved = await request(hass, "save", revision=0, config=draft)
     await hass.async_block_till_done()
     assert saved["revision"] == 1 and not saved["status"]["test"]["error"]
-    sensor = "sensor.climate_manager_test"
-    assert hass.states.get(sensor).attributes["simulation"]
+    sensor = "sensor.climate_manager_test_origine_de_la_consigne"
+    assert hass.states.get(sensor).state == saved["status"]["test"]["source"], (
+        hass.states.async_entity_ids()
+    )
+    assert not hass.states.get("sensor.climate_manager_test")
     await request(hass, "mode", room_id="test", manual=True)
     backup = (await request(hass, "export"))["yaml"]
     assert "Séjour" in backup

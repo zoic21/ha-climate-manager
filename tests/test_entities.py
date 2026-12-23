@@ -1,0 +1,286 @@
+"""Use HA's real device and entity registries and native service handlers."""
+
+from copy import deepcopy
+from unittest.mock import patch
+
+import pytest
+import pytest_asyncio
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+GLOBAL = "switch.climate_manager_pilotage_global"
+AUTO = "switch.climate_manager_bureau_suivi_automatique"
+FORCE = "select.climate_manager_bureau_profil_force"
+SOURCE = "sensor.climate_manager_bureau_origine_de_la_consigne"
+TARGET = "sensor.climate_manager_bureau_consigne_calculee"
+PENDING = "binary_sensor.climate_manager_bureau_confirmation_en_attente"
+TEMP = "number.climate_manager_bureau_temperature_confort"
+RECALC = "button.climate_manager_bureau_recalculer_la_consigne"
+ALL = "button.climate_manager_recalculer_toutes_les_consignes"
+
+
+@pytest_asyncio.fixture
+async def house(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    orders = []
+
+    @callback
+    def record(call):
+        orders.append((call.data["entity_id"], call.data.get("temperature", "off")))
+
+    for service in ("set_temperature", "set_hvac_mode"):
+        hass.services.async_register("climate", service, record)
+
+    async def call(entity, action, **data):
+        await hass.services.async_call(
+            entity.split(".")[0], action, {"entity_id": entity, **data}, blocking=True
+        )
+        await hass.async_block_till_done()
+
+    rooms = []
+    for key in ("bureau", "salon"):
+        climate = "climate." + key
+        hass.states.async_set(
+            climate,
+            "heat",
+            {"temperature": 18, "hvac_modes": ["heat", "off"], "supported_features": 1},
+        )
+        rooms.append(
+            {
+                "id": key,
+                "name": key.title(),
+                "climate": climate,
+                "contacts": [],
+                "delay": 0,
+                "advance": 0,
+                "rules": [],
+                "profiles": {"home": 21, "idle": 18, "night": 17, "away": 16},
+                "plans": [
+                    {
+                        "name": "Standard",
+                        "week": [[] for _ in range(7)],
+                        "conditions": [],
+                    }
+                ],
+            }
+        )
+    hass.states.async_set("binary_sensor.window", "off")
+    rooms[0]["contacts"] = ["binary_sensor.window"]
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    assert not orders
+    return hass, entry, orders, call
+
+
+@pytest.mark.asyncio
+async def test_devices_and_profile_lifecycle(house):
+    hass, entry, _, call = house
+    manager = entry.runtime_data
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    parent = devices.async_get(entities.async_get(GLOBAL).device_id)
+    bureau = devices.async_get(entities.async_get(AUTO).device_id)
+    assert parent.name == "Climate Manager" and bureau.via_device_id == parent.id
+    assert bureau.name == "Climate Manager Bureau"
+    assert len(er.async_entries_for_device(entities, parent.id)) == 6
+    assert len(er.async_entries_for_device(entities, bureau.id)) == 15
+    assert len(er.async_entries_for_config_entry(entities, entry.entry_id)) == 36
+    assert hass.states.get("sensor.climate_manager_pieces_pilotees").state == "2"
+    assert hass.states.get(SOURCE).state == "schedule"
+    assert hass.states.get("sensor.climate_manager_bureau_profil_actif").state == "idle"
+    assert (
+        hass.states.get("sensor.climate_manager_bureau_planning_actif").state
+        == "Standard"
+    )
+    assert hass.states.get(TARGET).attributes["unit_of_measurement"] == "°C"
+    assert hass.states.get(FORCE).state == "Auto"
+    assert hass.states.get(TEMP).attributes["step"] == 0.5
+    cfg = deepcopy(manager.config)
+    room = cfg["rooms"][0]
+    room["profiles"].update({"Lecture": 19, "Auto": 18.5})
+    room["plans"][0]["week"][0] = [{"start": 60, "end": 90, "target": "idle"}]
+    await manager.replace(1, cfg)
+    await hass.async_block_till_done()
+    custom = "number.climate_manager_bureau_temperature_lecture"
+    assert float(hass.states.get(custom).state) == 19
+    assert (
+        hass.states.get("sensor.climate_manager_bureau_prochain_changement").state
+        != "unknown"
+    )
+    assert (
+        float(hass.states.get("sensor.climate_manager_bureau_prochaine_consigne").state)
+        == 18
+    )
+    assert "Profil · Auto" in hass.states.get(FORCE).attributes["options"]
+    await call(FORCE, "select_option", option="Lecture")
+    assert hass.states.get(FORCE).state == "Lecture"
+    cfg = deepcopy(manager.config)
+    room = cfg["rooms"][0]
+    room["name"] = "Atelier"
+    del room["profiles"]["Lecture"]
+    await manager.replace(2, cfg)
+    await hass.async_block_till_done()
+    assert devices.async_get(bureau.id).name == "Climate Manager Atelier"
+    assert not entities.async_get(custom)
+    assert not hass.states.get(custom)
+    assert hass.states.get(FORCE).state == "Auto"
+    assert "Lecture" not in hass.states.get(FORCE).attributes["options"]
+    assert not manager.ctrl.forced
+    await manager.replace(3, {**cfg, "rooms": cfg["rooms"][1:]})
+    await hass.async_block_till_done()
+    assert not devices.async_get(bureau.id)
+    assert not er.async_entries_for_device(entities, bureau.id)
+    assert not hass.states.get(AUTO)
+    assert hass.states.get(GLOBAL).state == "on"
+    assert hass.states.get("sensor.climate_manager_pieces_pilotees").state == "1"
+    assert hass.states.get("climate.bureau")
+
+
+@pytest.mark.asyncio
+async def test_commands_precedence_and_persistence(house):
+    hass, entry, orders, call = house
+    manager = entry.runtime_data
+    await call(FORCE, "select_option", option="Confort")
+    assert orders == [("climate.bureau", 21)]
+    assert hass.states.get(SOURCE).state == "forced"
+    assert hass.states.get(PENDING).state == "on"
+    assert float(hass.states.get(TARGET).state) == 21
+    await call(TEMP, "set_value", value=20.5)
+    assert manager.config["rooms"][0]["profiles"]["home"] == 20.5
+    assert float(hass.states.get(TEMP).state) == 20.5
+    assert orders[-1] == ("climate.bureau", 20.5)
+    with pytest.raises(HomeAssistantError):
+        await call(TEMP, "set_value", value=20.1)
+    assert manager.revision == 2
+    hass.states.async_set("binary_sensor.window", "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(SOURCE).state == "window"
+    assert hass.states.get(TARGET).state == "unknown"
+    assert orders[-1] == ("climate.bureau", "off")
+    await call(GLOBAL, "turn_off")
+    assert hass.states.get(PENDING).state == "off"
+    assert hass.states.get(SOURCE).state == "disabled"
+    assert hass.states.get("sensor.climate_manager_pieces_pilotees").state == "0"
+    orders.clear()
+    hass.states.async_set("binary_sensor.window", "off")
+    await call(ALL, "press")
+    await call(RECALC, "press")
+    assert not orders
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not orders
+    assert hass.states.get(GLOBAL).state == "off"
+    assert hass.states.get(FORCE).state == "Confort"
+    assert float(hass.states.get(TEMP).state) == 20.5
+    await call(GLOBAL, "turn_on")
+    assert orders == [("climate.bureau", 20.5)]
+    await call(AUTO, "turn_off")
+    assert hass.states.get(SOURCE).state == "manual"
+    assert hass.states.get("sensor.climate_manager_pieces_en_manuel").state == "1"
+    await call(FORCE, "select_option", option="Nuit")
+    await call(RECALC, "press")
+    await call(ALL, "press")
+    assert len(orders) == 1
+    await call(AUTO, "turn_on")
+    assert orders[-1] == ("climate.bureau", 17)
+    await call(FORCE, "select_option", option="Auto")
+    assert hass.states.get(SOURCE).state == "schedule"
+    assert float(hass.states.get(TARGET).state) == 18
+
+
+@pytest.mark.asyncio
+async def test_recalculate_scope_faults_and_storage_failure(house):
+    hass, entry, orders, call = house
+    ctrl = entry.runtime_data.ctrl
+    with patch.object(ctrl, "_refresh", wraps=ctrl._refresh) as refresh:
+        await call(RECALC, "press")
+        refresh.assert_awaited_once_with("bureau")
+        refresh.reset_mock()
+        await call(ALL, "press")
+        assert [c.args for c in refresh.await_args_list] == [("bureau",), ("salon",)]
+    hass.states.async_set("climate.salon", "unavailable")
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.climate_manager_pieces_en_erreur").state == "1"
+    assert (
+        hass.states.get("binary_sensor.climate_manager_defaut_de_pilotage").state
+        == "on"
+    )
+    assert hass.states.get(
+        "binary_sensor.climate_manager_salon_defaut_de_pilotage"
+    ).attributes["error"]
+    with patch.object(ctrl, "save", side_effect=OSError("disk")):
+        with pytest.raises(HomeAssistantError):
+            await call(FORCE, "select_option", option="Confort")
+        with pytest.raises(HomeAssistantError):
+            await call(GLOBAL, "turn_off")
+    assert not ctrl.forced and ctrl.enabled and not orders
+    assert hass.states.get(GLOBAL).state == "on"
+    assert hass.states.get(FORCE).state == "Auto"
+
+
+@pytest.mark.asyncio
+async def test_stabilization_is_not_a_fault_and_echo_clears_wait(house):
+    hass, entry, _, call = house
+    manager = entry.runtime_data
+    await call(FORCE, "select_option", option="Confort")
+    assert hass.states.get(PENDING).state == "on"
+    attrs = hass.states.get("climate.bureau").attributes
+    hass.states.async_set("climate.bureau", "heat", {**attrs, "temperature": 21})
+    await hass.async_block_till_done()
+    assert hass.states.get(PENDING).state == "off"
+    assert "sent" in manager.memory["bureau"]
+    cfg = deepcopy(manager.config)
+    cfg["rooms"][0]["delay"] = 2
+    await manager.replace(1, cfg)
+    hass.states.async_set("binary_sensor.window", "on")
+    await hass.async_block_till_done()
+    assert manager.ctrl.status["bureau"]["error"]
+    assert hass.states.get("sensor.climate_manager_pieces_en_erreur").state == "0"
+    assert (
+        hass.states.get("binary_sensor.climate_manager_bureau_defaut_de_pilotage").state
+        == "off"
+    )
+
+
+@pytest.mark.asyncio
+async def test_temperature_is_local_and_transactional(house):
+    hass, entry, orders, call = house
+    manager = entry.runtime_data
+    ctrl = manager.ctrl
+    with patch.object(ctrl, "_refresh", wraps=ctrl._refresh) as refresh:
+        await call(TEMP, "set_value", value=20)
+        refresh.assert_awaited_once_with("bureau")
+    assert manager.ctrl is ctrl
+    assert not orders
+    with (
+        patch.object(manager, "persist", side_effect=OSError("disk")),
+        pytest.raises(HomeAssistantError),
+    ):
+        await call(TEMP, "set_value", value=22)
+    assert manager.config["rooms"][0]["profiles"]["home"] == 20
+    assert manager.revision == 2
+    assert float(hass.states.get(TEMP).state) == 20
+
+
+@pytest.mark.asyncio
+async def test_paused_reassignment_clears_old_force_without_false_fault(house):
+    hass, entry, orders, call = house
+    manager = entry.runtime_data
+    await call(GLOBAL, "turn_off")
+    await call(FORCE, "select_option", option="Nuit")
+    old = hass.states.get("climate.bureau")
+    hass.states.async_set("climate.new", "heat", {**old.attributes, "temperature": 22})
+    cfg = deepcopy(manager.config)
+    cfg["rooms"][0]["climate"] = "climate.new"
+    with patch.object(manager, "_publish", wraps=manager._publish) as publish:
+        await manager.replace(1, cfg)
+        await hass.async_block_till_done()
+        publish.assert_called_once()
+    assert hass.states.get(FORCE).state == "Auto"
+    assert hass.states.get(GLOBAL).state == "off"
+    assert not orders
+    await call(GLOBAL, "turn_on")
+    assert orders == [("climate.new", 18)]

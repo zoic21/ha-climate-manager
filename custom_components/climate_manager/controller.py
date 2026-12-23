@@ -18,11 +18,12 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .conditions import number
-from .engine import MISSING, Planner, control
+from .engine import CHECKS, CONTACT_WAIT, MISSING, Planner, control
 
 _LOGGER = logging.getLogger(__name__)
 # Publish partial results if another room's journal write is slow.
 MAX_BATCH_WAIT = 0.05
+MODE_WAIT = "En attente de stabilisation"
 DEVICE_FIELDS = (
     "hvac_modes",
     "supported_features",
@@ -94,12 +95,14 @@ class Controller:
         self.memory = memory
         self.save = save
         self.notify = notify
+        self.enabled = True
+        self.forced = {}
         self.status = {}
         self.planners = {r["id"]: Planner(config, r) for r in config["rooms"]}
         self._watched = defaultdict(set)
         self._timers = {}
         self._listeners = []
-        self._lock = asyncio.Lock()
+        self.lock = asyncio.Lock()
         self._active = False
         self._queued = set()
         self._changed = False
@@ -165,7 +168,7 @@ class Controller:
             cancel()
         self._listeners.clear()
         self._timers.clear()
-        async with self._lock:
+        async with self.lock:
             self._queued.clear()
 
     async def async_mode(self, room_id, manual):
@@ -179,6 +182,51 @@ class Controller:
             self._blocked.discard(room_id)
         self._override[room_id] = manual
         await self._refresh(room_id)
+
+    async def async_recalculate(self, room_id=None):
+        """Re-evaluate without clearing holds or restarting pending retries."""
+        for key in self.planners if room_id is None else (room_id,):
+            await self._refresh(key)
+
+    async def async_enable(self, enabled):
+        """Cancel pending orders on pause. Keep individual manual holds."""
+        async with self.lock:
+            if self.enabled == enabled:
+                return
+            previous = self.memory.copy()
+            self.enabled = enabled
+            for key, record in previous.items():
+                if not record.get("manual"):
+                    self.memory[key] = {}
+            try:
+                await self.save()
+            except BaseException:
+                self.enabled = not enabled
+                self.memory.update(previous)
+                raise
+        await self.async_recalculate()
+        self.notify()
+
+    async def async_force(self, key, profile):
+        async with self.lock:
+            if (
+                profile is not None
+                and profile not in self.planners[key].room["profiles"]
+            ):
+                raise ValueError("Profil inconnu")
+            previous = self.forced.copy()
+            if profile is None:
+                self.forced.pop(key, None)
+            else:
+                self.forced[key] = profile
+            if previous == self.forced:
+                return
+            try:
+                await self.save()
+            except BaseException:
+                self.forced = previous
+                raise
+        await self._refresh(key)
 
     @callback
     def _queue(self, key):
@@ -214,7 +262,7 @@ class Controller:
                     continue
                 if before in MISSING and after not in MISSING and old:
                     self._ready_at[key] = new.last_changed.timestamp() + 30
-                if before != after or _actual(new) != _actual(old):
+                if self.enabled and (before != after or _actual(new) != _actual(old)):
                     if after == "heat" and _actual(new) == 5:
                         self._override[key] = False
                     elif new and new.context.user_id and after not in MISSING:
@@ -225,7 +273,8 @@ class Controller:
     def _service(self, event):
         data = event.data
         if (
-            not event.context.user_id
+            not self.enabled
+            or not event.context.user_id
             or data.get("domain") != "climate"
             or data.get("service") not in USER_ACTIONS
         ):
@@ -262,7 +311,7 @@ class Controller:
         self._timers[key] = deadline, timer
 
     async def _refresh(self, key):
-        async with self._lock:
+        async with self.lock:
             self._queued.discard(key)
             if not self._active:
                 return
@@ -291,9 +340,20 @@ class Controller:
                 else:
                     deadline = min(deadline, times[key])
                     if times is self._ready_at or status["target"] != "off":
-                        status["error"] = (
-                            status["error"] or "En attente de stabilisation"
-                        )
+                        status["error"] = status["error"] or MODE_WAIT
+            status.update(enabled=self.enabled, forced=self.forced.get(key))
+            if (
+                not status["error"]
+                and key in self.forced
+                and status["source"] != "window"
+            ):
+                profile = self.forced[key]
+                status.update(
+                    source="forced",
+                    profile=profile,
+                    target=planner.room["profiles"][profile],
+                    rule=None,
+                )
             if not status["error"]:
                 status["error"] = _check_device(self.hass, device, status["target"])
 
@@ -303,6 +363,9 @@ class Controller:
                 memory, send, check = {"manual": True, "blocked": True}, None, None
             elif override is True:
                 memory, send, check = {"manual": True}, None, None
+            elif not self.enabled:
+                memory = {} if override is False else previous
+                send = check = None
             else:
                 memory, send, check = control(
                     previous, actual, status, stamp, resume or override is False
@@ -356,8 +419,18 @@ class Controller:
                 except (HomeAssistantError, ValueError) as exc:
                     _LOGGER.warning("Échec de commande %s : %s", climate, exc)
                     status["error"] = "Échec de transmission"
-            status.update(manual=bool(memory.get("manual")), pending="sent" in memory)
-            if status["manual"]:
+            # A matching echo ends the visible wait, but the journal stays
+            # open for late replies until the last verification deadline.
+            status.update(
+                manual=bool(memory.get("manual")),
+                pending="sent" in memory
+                and actual != memory["order"]
+                and stamp < memory["sent"] + CHECKS[-1],
+                fault=status["error"] not in (None, CONTACT_WAIT, MODE_WAIT),
+            )
+            if not self.enabled:
+                status.update(source="disabled", profile=None, target=None, rule=None)
+            elif status["manual"]:
                 status.update(source="manual", profile=None, target=None, rule=None)
             if self.status.get(key) != status:
                 self.status[key] = status

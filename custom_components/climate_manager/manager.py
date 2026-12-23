@@ -11,7 +11,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import save_json
 from homeassistant.util.json import load_json
 
-from .const import DOMAIN
+from .const import DOMAIN, device_key
 from .controller import Controller
 from .validation import validate
 
@@ -71,21 +71,35 @@ class Manager:
     async def load(self):
         state = await self.hass.async_add_executor_job(load_json, self.path, None)
         if state is not None:
-            if state["version"] != 1 or not isinstance(state["memory"], dict):
+            if state["version"] != 2 or not isinstance(state["memory"], dict):
                 raise ValueError("Format de stockage incompatible")
             validate(state["config"])
             if type(state["revision"]) is not int or state["revision"] < 0:
                 raise ValueError("Révision de configuration invalide")
             rooms = {r["id"]: r for r in state["config"]["rooms"]}
             if not state["memory"].keys() <= rooms.keys() or not all(
-                valid_memory(state["memory"].get(key, {} if r["simulation"] else None))
-                for key, r in rooms.items()
+                valid_memory(state["memory"].get(key)) for key in rooms
             ):
                 raise ValueError("Journal de pilotage incomplet ou invalide")
             self.config = state["config"]
             self.memory = state["memory"]
             self.revision = state["revision"]
         self._make_controller()
+        if state is not None:
+            forced = state.get("forced")
+            if (
+                not isinstance(state.get("enabled"), bool)
+                or not isinstance(forced, dict)
+                or not all(
+                    key in rooms
+                    and isinstance(profile, str)
+                    and profile in rooms[key]["profiles"]
+                    for key, profile in forced.items()
+                )
+            ):
+                raise ValueError("État de pilotage invalide")
+            self.ctrl.enabled = state["enabled"]
+            self.ctrl.forced = forced
 
     def _make_controller(self):
         self.ctrl = Controller(
@@ -106,14 +120,14 @@ class Manager:
     def snapshot(self):
         registry = er.async_get(self.hass)
         return {
-            "version": 1,
+            "version": 2,
             "revision": self.revision,
             "config": self.config,
             "status": self.ctrl.status,
             "analysis": {
                 key: {
                     "sensor": registry.async_get_entity_id(
-                        "sensor", DOMAIN, f"{self.entry_id}_{key}"
+                        "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:source"
                     ),
                     "definition": planner.definition,
                     "entities": sorted(planner.conditions.entities),
@@ -122,14 +136,16 @@ class Manager:
             },
         }
 
-    async def persist(self):
+    async def persist(self, *, new_config=None):
         # A failed disk write must reach the controller BEFORE an HVAC call.
         # HA Store.async_save logs some write failures without propagating them.
         async with self._writes:
             state = {
-                "version": 1,
-                "revision": self.revision,
-                "config": self.config,
+                "version": 2,
+                "enabled": self.ctrl.enabled,
+                "forced": self.ctrl.forced.copy(),
+                "revision": self.revision if new_config is None else self.revision + 1,
+                "config": self.config if new_config is None else new_config,
                 "memory": deepcopy(self.memory),
             }
             await self.hass.async_add_executor_job(
@@ -138,9 +154,32 @@ class Manager:
                 )
             )
 
-    async def start(self):
+    async def set_temperature(self, key, profile, value):
+        """A profile edit changes no subscriptions. Only recalculate that room."""
+        planner = self.ctrl.planners[key]
+        profiles = planner.room["profiles"]
+        if profile not in profiles:
+            raise ValueError("Profil inconnu")
+        if profiles[profile] == value:
+            return
+        room = {**planner.room, "profiles": {**profiles, profile: value}}
+        rooms = [room if r["id"] == key else r for r in self.config["rooms"]]
+        config = {**self.config, "rooms": rooms}
+        validate(config)
+        async with self.ctrl.lock:
+            await self.persist(new_config=config)
+            self.config = self.ctrl.config = config
+            planner.room = room
+            self.revision += 1
+        await self.ctrl.async_recalculate(key)
+        self.notify()
+
+    async def start(self, activating=()):
         try:
             await self.ctrl.async_start()
+            # Do not publish the temporary journal interlock as a device fault.
+            for key in activating:
+                await self.ctrl.async_mode(key, False)
         except BaseException:
             await self.ctrl.async_stop()
             raise
@@ -155,7 +194,7 @@ class Manager:
         await self.ctrl.async_stop()
 
     async def replace(self, revision, config):
-        """Apply one validated edit. No activation on creation or reassignment."""
+        """Apply one validated edit. Do not reuse holds for a different thermostat."""
         if revision != self.revision:
             raise ValueError(
                 "Configuration modifiée ailleurs. Rechargez avant de reprendre."
@@ -168,14 +207,9 @@ class Manager:
             key = room["id"]
             prior = old.get(key)
             if not prior or room["climate"] != prior["climate"]:
-                if not room["simulation"]:
-                    raise ValueError(
-                        "Enregistrez d’abord le nouveau thermostat en simulation."
-                    )
-            elif room["simulation"] == prior["simulation"]:
-                kept.add(key)
-            elif not room["simulation"]:
                 activating.append(key)
+            else:
+                kept.add(key)
         if config == self.config:
             return
         candidate = Controller(self.hass, config, {}, self.persist, self.notify)
@@ -184,6 +218,13 @@ class Manager:
         previous = self.config, self.memory, self.revision
         stopped = self.ctrl
         self.config = config
+        self.ctrl = candidate
+        candidate.enabled = stopped.enabled
+        candidate.forced = {
+            k: v
+            for k, v in stopped.forced.items()
+            if k in kept and v in candidate.planners[k].room["profiles"]
+        }
         candidate.memory.update((k, v) for k, v in self.memory.items() if k in kept)
         self.memory = candidate.memory
         # A power loss between saving settings and recording the very first
@@ -197,11 +238,10 @@ class Manager:
             await candidate.async_stop()
             self.config, self.memory, self.revision = previous
             self._make_controller()
+            self.ctrl.enabled = stopped.enabled
+            self.ctrl.forced = stopped.forced
             self.ctrl.inherit_holds(stopped, old)
             await self.start()
             raise
-        self.ctrl = candidate
         self.ctrl.inherit_holds(stopped, kept)
-        await self.start()
-        for key in activating:
-            await self.ctrl.async_mode(key, False)
+        await self.start(activating)

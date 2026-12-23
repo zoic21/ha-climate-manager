@@ -262,9 +262,10 @@ async def test_create_edit_and_compare(
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Enregistrer")
+        await dialog.get_by_role("button", name="Enregistrer").click()
         await button("Réglages").wait_for()
         card = panel.locator("ha-card.compact")
-        await expect(card.get_by_text("Simulation", exact=True)).to_be_visible()
+        await expect(card.get_by_text("Pilotage actif", exact=True)).to_be_visible()
         await expect(card.locator(".timeline")).to_be_visible()
         measured = card.locator(".value strong").last
         await expect(measured).to_have_text("19 °C")
@@ -289,7 +290,7 @@ async def test_create_edit_and_compare(
         await expect(mode).to_be_checked()
         manager = entry.runtime_data
         room = manager.config["rooms"][0]
-        assert room["simulation"] and room["name"] == "Bureau"
+        assert room["name"] == "Bureau"
         assert room["profiles"]["home"] == 21
         assert room["profiles"]["vacances"] == 16 and room["advance"] == 3
         assert room["climate"] == "climate.office" and room["contacts"] == [
@@ -375,7 +376,7 @@ async def test_create_edit_and_compare(
             async with page.expect_file_chooser() as picker:
                 await click("Importer YAML")
             await (await picker.value).set_files(backup)
-            await expect(dialog).to_contain_text("climate.office · Simulation")
+            await expect(dialog).to_contain_text("climate.office")
 
         await upload()
         await dialog.get_by_role("button", name="Annuler").click()
@@ -387,22 +388,21 @@ async def test_create_edit_and_compare(
         await fits(panel)
         assert manager.config["rooms"] == []
         assert await panel.evaluate("el => el.config.rooms") == [room]
-        # Reassignment always resets simulation.
+        # Reassignment requires explicit confirmation.
         await section("Pilotage")
-        await panel.locator("ha-form ha-switch").first.click()
-        await expect(panel.get_by_role("switch", name="Simulation")).not_to_be_checked()
+        await expect(panel.locator("ha-form ha-switch")).to_have_count(0)
         await click("Valider")
         await click("Enregistrer")
         await dialog.get_by_role("button", name="Annuler").click()
         await dialog.wait_for(state="detached")
         await section("Pilotage")
         await entity(panel.locator("ha-form").first, "Chambre")
-        await expect(panel.get_by_role("switch", name="Simulation")).to_be_checked()
         await click("Valider")
         await click("Enregistrer")
+        await dialog.get_by_role("button", name="Enregistrer").click()
         await button("Réglages").wait_for()
         assert manager.config["rooms"][0]["climate"] == "climate.bedroom"
-        assert manager.config["rooms"][0]["simulation"]
+        assert not manager.ctrl.status[manager.config["rooms"][0]["id"]]["manual"]
         # Sunday in the browser, Monday at 00:30 in Home Assistant.
         await page.clock.set_fixed_time("2026-12-20T23:30:00Z")
         await panel.get_by_role("tab", name="Pièces").click()

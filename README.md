@@ -2,7 +2,7 @@
 
 Climate Manager programme le chauffage pièce par pièce dans Home Assistant. Chaque pièce garde son thermostat `climate` et dispose de ses propres profils, plannings et règles. Le panneau explique la consigne choisie et permet de la comparer à celle que le thermostat annonce.
 
-**Chaque pièce démarre en simulation.** Climate Manager calcule la consigne sans la transmettre. Pour prendre la main, désactiver d’abord l’ancien pilotage de cette pièce, puis désactiver sa simulation dans Climate Manager.
+**Arrêtez l’ancien automatisme avant de confirmer l’enregistrement.** Une pièce ajoutée ou réaffectée démarre en Auto et peut recevoir immédiatement une consigne si le pilotage global est actif.
 
 [Plannings et règles](docs/plannings.md) · [Sauvegarde YAML](#sauvegarde-yaml) · [API du panneau](docs/api.md) · [Cahier des charges et jalons](docs/cahier-des-charges.md)
 
@@ -26,15 +26,15 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 2. Ouvrir **Paramètres → Appareils et services → Ajouter une intégration** et chercher **Climate Manager**.
 3. Ajouter une seule fois l’intégration pour toute la maison. Ouvrir **Climate Manager** dans la barre latérale avec un compte administrateur.
 
-## Premier essai en simulation
+## Configurer une première pièce
 
 Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#sauvegarde-yaml). Pour démarrer, essayer une pièce simple.
 
 1. Dans **Configuration → Maison**, renseigner, si nécessaire, les entités communes du mode maison et du retour de vacances. Pour le retour, choisir un assistant `input_datetime` avec date et heure.
-2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Laisser **Simulation · aucune commande** activée et cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
+2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
 3. Dans **Profils**, régler Confort à 20,5 °C et Éco à 18 °C avec les boutons − et +. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
 4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
-5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat. En simulation, elles peuvent être différentes.
+5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat.
 
 ### Modifier une pièce
 
@@ -42,13 +42,14 @@ Sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’aj
 
 **Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Les boutons − et + des températures modifient directement le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
 
-**Pour activer le pilotage**, arrêter l’ancien automatisme puis ouvrir **Pièces → Pilotage**. Désactiver **Simulation · aucune commande** pour la pièce concernée, valider, enregistrer et confirmer. Une consigne peut partir immédiatement. Vérifier la mention **Pilotage actif** et la consigne relevée. Une pièce créée ou réaffectée à un autre thermostat doit d’abord être enregistrée en simulation.
+Après confirmation, vérifier la mention **Pilotage actif** et la consigne relevée sur le thermostat.
 
 ### Comment la consigne est choisie
 
 | Situation en Auto | Comportement |
 |---|---|
 | Fenêtre ouverte après le délai | Arrêt du chauffage dans la pièce. Au retour à la normale, la consigne est recalculée. |
+| Profil forcé | Le profil choisi remplace la cible du planning, du mode maison et des règles. Une ouverture confirmée reste prioritaire. |
 | Maison en Présent | Première variante dont les conditions sont réunies, sinon planning standard. Les intervalles vides suivent Éco. |
 | Maison en Nuit | Profil Nuit. |
 | Maison en Absent | Profil Absent, ou Vacances si ce profil est réglé et que le retour est futur. Pendant l’avance de retour, le planning reprend. |
@@ -64,11 +65,39 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. La barre représente les créneaux du planning actif pour la journée. Le repère indique l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
-Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour interrompre durablement les commandes, réactiver **Simulation** et enregistrer. Le thermostat peut garder la consigne déjà reçue.
+Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
 
-Si la consigne tarde à changer, examiner le mode, la simulation, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
+Si la consigne tarde à changer, examiner le mode, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
 
-Chaque pièce possède aussi un capteur en lecture seule nommé **Climate Manager** suivi du nom de la pièce. Son état indique l’origine de la décision, par exemple `schedule` ou `rule`. Ses [attributs](docs/api.md#état-dune-pièce) permettent de suivre la cible, la simulation et les confirmations depuis Home Assistant.
+## Appareils et entités Home Assistant
+
+Dans **Paramètres → Appareils et services → Climate Manager**, l’appareil **Climate Manager** regroupe les commandes et les indicateurs de la maison. Chaque pièce a son propre appareil, par exemple **Climate Manager Bureau**. Le thermostat d’origine conserve la température mesurée, la consigne relevée et l’état de chauffe.
+
+| Appareil global | Type | Rôle |
+|---|---|---|
+| Pilotage global | `switch` | Suspend ou reprend les commandes de toutes les pièces. L’arrêt annule les renvois en attente et laisse les thermostats à leur dernière consigne. |
+| Pièces pilotées | `sensor` | Nombre de pièces en Auto, ou zéro lorsque le pilotage global est arrêté. |
+| Pièces en manuel | `sensor` | Nombre de dérogations manuelles. |
+| Pièces en erreur | `sensor` | Nombre de pièces en défaut. |
+| Défaut de pilotage | `binary_sensor` | Actif dès qu’une pièce est en défaut. |
+| Recalculer toutes les consignes | `button` | Réévalue les pièces en respectant les suspensions et les délais de confirmation. |
+
+| Appareil de la pièce | Type | Rôle |
+|---|---|---|
+| Consigne calculée | `sensor` | Cible en °C. Sans cible numérique, le capteur vaut `unknown`. |
+| Profil actif | `sensor` | Clé du profil, `fixed` pour une valeur fixe ou `off` pour un arrêt sur ouverture. |
+| Origine de la consigne | `sensor` | Origine de la décision et détails utilisés dans Analyse. |
+| Planning actif | `sensor` | Nom de la semaine retenue. |
+| Prochaine consigne | `sensor` | Cible du prochain créneau en °C, avec le profil dans `next_profile`. |
+| Prochain changement | `sensor` | Date et heure de la prochaine transition du planning. |
+| Confirmation en attente | `binary_sensor` | Ordre en attente du retour du thermostat. |
+| Défaut de pilotage | `binary_sensor` | Diagnostic dans l’attribut `error`. Les délais de stabilisation normaux ne déclenchent pas de défaut. |
+| Suivi automatique | `switch` | Même commande Auto ou Manuel que dans la vue d’ensemble. |
+| Profil forcé | `select` | Sélectionner un profil ou choisir **Auto** pour supprimer le forçage. |
+| Température de chaque profil | `number` | Une entité par profil, de 10 à 25 °C par pas de 0,5 °C. La modification est enregistrée immédiatement. |
+| Recalculer la consigne | `button` | Réévalue uniquement cette pièce. |
+
+Le pilotage global et les profils forcés sont conservés au redémarrage. Le forçage reste en attente pendant une suspension globale ou une dérogation manuelle. Supprimer le profil ou changer le thermostat de la pièce efface son forçage. Les prochaines consignes décrivent le planning, avant les éventuelles dérogations.
 
 ### Comprendre une décision
 
@@ -76,22 +105,22 @@ Dans **Analyse**, choisir la pièce et le jour. Toucher une heure du graphique o
 
 Le graphique natif superpose la température mesurée et la consigne calculée. Les bandes de chauffe et le cumul reposent exclusivement sur les périodes où le thermostat signale `hvac_action: heating`. L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
-L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur de décision, le thermostat et les sondes utiles, avec **Historique** activé. Les décisions antérieures à cette version restent lisibles sans le détail des conditions. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
+L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur **Origine de la consigne**, le thermostat et les sondes utiles, avec **Historique** activé. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 
 ## Sauvegarde YAML
 
-Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, l’anticipation du retour et la simulation. Les brouillons, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
+Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais et l’anticipation du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer ou annuler les modifications en cours. Exporter la configuration actuelle pour pouvoir la rétablir.
-2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats en simulation dans l’aperçu.
+2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.
 3. Cliquer sur **Charger le brouillon**. Vérifier les réglages dans les différents onglets. **Annuler** permet encore d’abandonner l’import.
-4. Cliquer sur **Enregistrer** pour **remplacer toute la configuration**. Les pièces absentes du fichier seront retirées. Si le pilotage reste actif, une confirmation est demandée avant l’enregistrement.
+4. Cliquer sur **Enregistrer** pour **remplacer toute la configuration**. Les pièces absentes du fichier seront retirées. Confirmer l’enregistrement après avoir arrêté les éventuels anciens automatismes.
 
-Un thermostat reste en pilotage uniquement s’il était déjà actif pour le même identifiant de pièce et si le fichier le prévoit. Sur une installation vide, toutes les pièces démarrent en simulation. Vérifier les entités Home Assistant avant d’activer le pilotage.
+Le chargement du brouillon ne déclenche aucune commande. Après confirmation, les nouvelles pièces démarrent en Auto. Les pièces qui conservent leur identifiant et leur thermostat gardent leur mode de suivi.
 
 ## Périmètre de la V1
 
-La simulation utilise les états courants de Home Assistant. Consulter une décision passée ne rejoue aucune règle et n’envoie aucune commande.
+Consulter une décision passée ne rejoue aucune règle et n’envoie aucune commande.
 
 Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
 
@@ -110,7 +139,7 @@ node --check custom_components/climate_manager/www/panel.js
 python -m pytest -q
 ```
 
-Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’export et la restauration YAML de plusieurs pièces, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, les chevauchements, la copie de journée, les variantes, les conflits de révision, le téléchargement et la réouverture du fichier YAML. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
+Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’export et la restauration YAML de plusieurs pièces, les commandes WebSocket, les actions natives, la persistance et le retrait des appareils et des entités. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, les chevauchements, la copie de journée, les variantes, les conflits de révision, le téléchargement et la réouverture du fichier YAML. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
 
 ### Mesurer le coût des conditions
 
