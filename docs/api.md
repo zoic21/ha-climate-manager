@@ -30,6 +30,8 @@ Le champ `version` décrit le contrat d’API. Le champ `revision` accompagne le
 
 L’abonnement envoie les champs `revision` et `status`. Charger la configuration avec `get` et préserver le brouillon local quand la révision change. Le client se désabonne lorsqu’il quitte la vue.
 
+Chaque notification contient le dernier état connu de toutes les pièces. Plusieurs décisions simultanées peuvent donc arriver dans un seul message. Si une écriture du journal se prolonge, Climate Manager publie les décisions déjà disponibles puis envoie un nouvel état dès que les suivantes sont prêtes. Les commandes des thermostats partent indépendamment de ces notifications.
+
 ```js
 const stop = await hass.connection.subscribeMessage(
   ({ revision, status }) => console.log(revision, status),
