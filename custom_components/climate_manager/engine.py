@@ -1,11 +1,10 @@
-"""Deterministic local planning and command decisions. No Home Assistant imports."""
+"""Local planning and command decisions with prepared HA conditions."""
 
 from bisect import bisect_right
 from datetime import datetime, timedelta
 
-from .conditions import INTERNAL, Conditions, matches, number
+from .conditions import MISSING, Conditions, number
 
-MISSING = (None, "unknown", "unavailable")
 CHECKS = (30, 90, 120)
 
 
@@ -61,7 +60,11 @@ class Planner:
         self.room = room
         self.mode = config["mode_entity"]
         self.return_entity = config["return_entity"]
-        self.conditions = Conditions(room)
+        self.conditions = Conditions()
+
+    async def prepare(self, hass):
+        room = self.room
+        await self.conditions.prepare(hass, room)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
         self.entities = self.conditions.entities | {
             room["climate"],
@@ -76,7 +79,7 @@ class Planner:
         stamp = now.timestamp()
         # The half-hour fallback also re-anchors the clock after a DST transition.
         deadlines = [(int(stamp) // 1800 + 1) * 1800]
-        for hour in self.conditions.hours:
+        for hour in self.conditions.times(get_state):
             at = datetime.combine(now.date(), hour, now.tzinfo)
             if at.timestamp() <= stamp:
                 at = at.replace(fold=1)
@@ -84,24 +87,21 @@ class Planner:
                 at += timedelta(days=1)
             deadlines.append(at.timestamp())
 
-        def get(entity, attr=None):
-            if entity == INTERNAL:
-                value = slot if attr == "target" else ("off" if slot is None else "on")
-            else:
-                state = get_state(entity)
-                if state is None or state.state in MISSING:
-                    raise ValueError("État indisponible")
-                value = state.attributes.get(attr) if attr else state.state
-            if value in MISSING:
-                raise ValueError("Attribut indisponible")
-            return value
+        for entity, seconds in self.conditions.durations:
+            if state := get_state(entity):
+                # HA checks a strict elapsed duration.
+                due = state.last_changed.timestamp() + seconds + 0.001
+                if due > stamp:
+                    deadlines.append(due)
+        if self.conditions.poll:
+            deadlines.append((int(stamp) // 60 + 1) * 60)
 
         plan = room["plans"][0]
         slot, change, following = self.weeks[plan["name"]].current_next(now)
         if change:
             deadlines.append(change.timestamp())
         for variant, test in self.conditions.variants:
-            if matches(test, get, now):
+            if test.matches(get_state, slot):
                 plan = variant
                 slot, change, following = self.weeks[plan["name"]].current_next(now)
                 if change:
@@ -164,7 +164,7 @@ class Planner:
 
         profile, target = resolve(key)
         for rule, test in self.conditions.rules:
-            if matches(test, get, now):
+            if test.matches(get_state, slot):
                 override, value = resolve(rule.get("profil") or rule["temperature"])
                 if not rule.get("minimum") or value > target:
                     profile, target = override, value

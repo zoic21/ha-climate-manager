@@ -48,6 +48,8 @@ Pour reprendre des réglages existants, suivre le [guide de migration](docs/migr
 | Maison en Absent | Profil Absent, ou Vacances si ce profil est réglé et que le retour est futur. Pendant l’avance de retour, le planning reprend. |
 | Une ou plusieurs règles s’appliquent | La première règle applicable peut remplacer la consigne ou la relever jusqu’à un minimum. Une ouverture confirmée reste prioritaire. |
 
+Les variantes et les règles utilisent l’éditeur et le moteur de conditions de Home Assistant. **Ajouter le planning de la pièce** permet de tester un créneau ou un profil sans créer d’entité supplémentaire.
+
 Une règle de minimum à 19 °C relève une cible à 18 °C et laisse inchangée une cible à 20,5 °C. Pour limiter son action aux périodes de présence, ajouter une condition sur le mode de la maison.
 
 Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, créer deux créneaux séparés à minuit. Choisir un profil pour propager ensuite les changements de sa température à tous les créneaux qui le référencent. Une température fixe reste indépendante. Consulter les [exemples de variantes et de règles](docs/plannings.md) pour gérer le télétravail, une absence ou un seuil d’humidité.
@@ -82,3 +84,9 @@ python -m pytest -q
 ```
 
 Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’import d’une semaine HA, les commandes WebSocket, la persistance et le retrait du capteur. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, la copie de journée, les conflits de révision et l’import. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
+
+### Mesurer le coût des conditions
+
+Exécuter `python -m pytest -qs tests/benchmark_conditions.py` dans le même environnement sur les deux versions à comparer. Si la version de référence ne contient pas encore ce test, copier `tests/benchmark_conditions.py` et `tests/conftest.py` depuis la branche à tester dans une copie de travail de cette version.
+
+La mesure utilise le bus Home Assistant et sept pièces simulées. Elle donne la médiane de neuf séries pour un recalcul sans modification, un changement d’humidité local et une modification du seuil partagé par les sept pièces. Elle exclut le démarrage, le matériel et l’historisation. Les temps dépendent de la machine. Les tests fonctionnels contrôlent séparément le nombre de recalculs et la libération des abonnements.

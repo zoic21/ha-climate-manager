@@ -1,0 +1,119 @@
+"""Opt-in benchmark. Use this file and conftest.py on both checkouts."""
+
+import asyncio
+from statistics import median
+from time import perf_counter_ns
+
+import pytest
+from homeassistant.util import dt as dt_util
+
+from custom_components.climate_manager.controller import Controller
+
+
+def room(index):
+    return {
+        "id": f"room_{index}",
+        "name": f"Bureau {index}",
+        "climate": f"climate.room_{index}",
+        "simulation": True,
+        "contacts": [],
+        "delay": 2,
+        "profiles": {"home": 21, "idle": 18, "night": 17, "away": 16},
+        "advance": 0,
+        "plans": [
+            {
+                "name": "Standard",
+                "conditions": [],
+                "week": [
+                    [{"start": 0, "end": 1440, "target": "idle"}] for _ in range(7)
+                ],
+            }
+        ],
+        "rules": [
+            {
+                "nom": "Prise",
+                "profil": "home",
+                "conditions": [
+                    {
+                        "condition": "state",
+                        "entity_id": f"switch.plug_{index}",
+                        "state": "on",
+                    },
+                ],
+            },
+            {
+                "nom": "Séchage",
+                "temperature": 19,
+                "minimum": True,
+                "conditions": [
+                    {
+                        "condition": "numeric_state",
+                        "entity_id": f"sensor.humidity_{index}",
+                        "above": "input_number.limit",
+                    },
+                    {
+                        "condition": "state",
+                        "entity_id": "schedule.internal",
+                        "attribute": "target",
+                        "state": "idle",
+                    },
+                ],
+            },
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_benchmark(conditions_hass):
+    hass = conditions_hass
+    rooms = [room(i) for i in range(7)]
+    for i, item in enumerate(rooms):
+        hass.states.async_set(
+            item["climate"],
+            "heat",
+            {"temperature": 18, "hvac_modes": ["heat", "off"], "supported_features": 1},
+        )
+        hass.states.async_set(f"switch.plug_{i}", "off")
+        hass.states.async_set(f"sensor.humidity_{i}", "58")
+    hass.states.async_set("input_number.limit", "57")
+
+    async def save():
+        pass
+
+    ctrl = Controller(
+        hass,
+        {"mode_entity": "", "return_entity": "", "rooms": rooms},
+        {},
+        save,
+        lambda: None,
+    )
+    await ctrl.async_start()
+    await hass.async_block_till_done()
+
+    get = hass.states.get
+    planner = ctrl.planners["room_0"]
+    now = dt_util.now()
+    for scenario in ("same", "local", "shared"):
+        times = []
+        for _ in range(9):
+            count = 5000 if scenario == "same" else 400
+            start = perf_counter_ns()
+            for i in range(count):
+                if scenario == "same":
+                    planner.evaluate(now, get)
+                    continue
+                if scenario == "local":
+                    hass.states.async_set("sensor.humidity_0", "58" if i % 2 else "56")
+                else:
+                    hass.states.async_set("input_number.limit", "57" if i % 2 else "59")
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                assert ctrl.status["room_0"]["target"] == (19 if i % 2 else 18)
+                assert ctrl.status["room_6"]["target"] == (
+                    18 if scenario == "shared" and not i % 2 else 19
+                )
+            times.append((perf_counter_ns() - start) / count / 1000)
+        print(
+            f"{scenario}: {median(times):.2f} µs (median, {len(times)} runs of {count})"
+        )
+    await ctrl.async_stop()

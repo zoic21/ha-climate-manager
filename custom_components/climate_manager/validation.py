@@ -2,7 +2,7 @@
 
 import re
 
-from .conditions import Conditions, entity_id, require
+from .conditions import entity_id, require
 
 ROOM = {
     "id",
@@ -128,7 +128,6 @@ def _validate_room(room):
                 isinstance(profile, str) and profile in profiles,
                 "Profil de règle inconnu",
             )
-    Conditions(room)
 
 
 def validate(config):

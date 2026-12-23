@@ -1,21 +1,35 @@
-"""Validate and compile the blueprint's declarative subset. No templates or eval."""
+"""Home Assistant condition checkers and their room-local wake-up sources."""
 
 import math
 import re
-from datetime import time
+from contextlib import ExitStack
+from contextvars import copy_context
+from copy import deepcopy
+from datetime import time, timedelta
+from functools import lru_cache
+
+import probatio
+from homeassistant.core import State, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import condition
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import (
+    TrackTemplate,
+    async_track_sunrise,
+    async_track_sunset,
+    async_track_template_result,
+)
+from homeassistant.helpers.template import Template
+from homeassistant.helpers.trace import trace_clear
+from homeassistant.util import dt as dt_util
 
 INTERNAL = "schedule.internal"
-DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-BINARY = {
-    "switch.is_on": "on",
-    "switch.is_off": "off",
-    "light.is_on": "on",
-    "light.is_off": "off",
-    "schedule.is_on": "on",
-    "schedule.is_off": "off",
-    "calendar.is_event_active": "on",
+MISSING = (None, "unknown", "unavailable")
+GROUPS = {
+    "and": condition.AndConditionChecker,
+    "or": condition.OrConditionChecker,
+    "not": condition.NotConditionChecker,
 }
-COMMON = {"condition", "alias", "enabled"}
 
 
 def require(ok, message):
@@ -47,163 +61,353 @@ def _list(value):
     return value if isinstance(value, list) else [value]
 
 
-def _clock(value):
-    require(
-        isinstance(value, str) and re.fullmatch(r"\d\d:\d\d(:\d\d)?", value),
-        "Heure attendue au format HH:MM ou HH:MM:SS",
+def _normalize(item, depth=0):
+    """Adapt the blueprint's older domain conditions without editing saved JSON."""
+    require(depth < 12, "Groupe de conditions trop profond")
+    if not isinstance(item, dict):
+        return
+    kind = item.get("condition")
+    for key in ("conditions", "and", "or", "not"):
+        if key in item:
+            for child in _list(item[key]):
+                _normalize(child, depth + 1)
+    if not isinstance(kind, str):
+        return
+    if (
+        kind
+        in (
+            "switch.is_on",
+            "switch.is_off",
+            "light.is_on",
+            "light.is_off",
+            "schedule.is_on",
+            "schedule.is_off",
+            "calendar.is_event_active",
+            "select.is_option_selected",
+        )
+        and "entity_id" in item
+        and "target" not in item
+    ):
+        item["target"] = {"entity_id": item.pop("entity_id")}
+        item.setdefault("options", {}).setdefault("behavior", item.pop("match", "all"))
+    if kind in ("schedule.is_on", "schedule.is_off") and INTERNAL in _list(
+        item.get("target", {}).get("entity_id")
+    ):
+        options = item.pop("options", {})
+        item.update(
+            condition="state",
+            state=kind.removeprefix("schedule.is_"),
+            entity_id=item.pop("target")["entity_id"],
+            match=options.pop("behavior", "any"),
+            **options,
+        )
+    # HA's multi-entity checker resolves all IDs in hass.states. Split a mixed
+    # list into a native group so the internal member stays private.
+    ids = item.get("entity_id")
+    if isinstance(ids, list) and INTERNAL in ids and len(ids) > 1:
+        group = "or" if item.pop("match", "all") == "any" else "and"
+        meta = {key: item.pop(key) for key in ("alias", "enabled") if key in item}
+        children = [{**item, "entity_id": entity} for entity in ids]
+        item.clear()
+        item.update(meta, condition=group, conditions=children)
+
+
+@lru_cache(maxsize=64)
+def _schedule(slot):
+    """Immutable, private HA state. Never register schedule.internal on the bus."""
+    return State(
+        INTERNAL,
+        "on" if slot is not None else "off",
+        {"target": slot} if slot is not None else {},
     )
-    return time.fromisoformat(value)
+
+
+class _EntityCondition(condition.ConditionChecker):
+    """Call the native predicate directly for one entity, including a virtual slot."""
+
+    def __init__(self, hass, config):
+        super().__init__(hass)
+        self.entity = config["entity_id"][0]
+        self.attribute = config.get("attribute")
+        self.state = config.get("state")
+        self.duration = config.get("for")
+        self.above = config.get("above")
+        self.below = config.get("below")
+
+    def evaluate(self, *, variables=None):
+        state = variables["schedule"] if self.entity == INTERNAL else self.entity
+        if self.state is not None:
+            return condition.state(
+                self._hass, state, self.state, self.duration, self.attribute
+            )
+        return condition.async_numeric_state(
+            self._hass,
+            state,
+            below=self.below,
+            above=self.above,
+            attribute=self.attribute,
+        )
+
+    _async_check = evaluate
+
+
+class _Rule:
+    """A rule or variant. A missing input must never become true through NOT."""
+
+    def __init__(self):
+        self.inputs = set()
+        self.slot = False
+        self.target = False
+        self.checks = []
+        self.tracing = False
+        self.cacheable = True
+        self.previous = None
+        self.result = False
+
+    def _evaluate(self, variables):
+        for check in self.checks:
+            if not check(variables=variables):
+                return False
+        return True
+
+    def _traced(self, variables):
+        trace_clear()
+        return self._evaluate(variables)
+
+    def matches(self, get, slot):
+        if self.target and slot is None:
+            return False
+        states = []
+        try:
+            for key, attr, numeric in self.inputs:
+                state = get(key)
+                if state is None or state.state in MISSING:
+                    return False
+                value = state.attributes.get(attr) if attr else state.state
+                if value in MISSING:
+                    return False
+                if numeric:
+                    number(value)
+                states.append(state)
+            if self.slot:
+                states.append(slot)
+            if self.cacheable and self.previous == states:
+                return self.result
+            variables = {"schedule": _schedule(slot)} if self.slot else None
+            if self.tracing:
+                # A trace must not accumulate on or leak into the triggering automation.
+                result = copy_context().run(self._traced, variables)
+            else:
+                result = self._evaluate(variables)
+        except HomeAssistantError, ValueError, TypeError, ArithmeticError:
+            return False
+        if self.cacheable:
+            self.previous = states
+            self.result = result
+        return result
 
 
 class Conditions:
-    """Compile once per config, including dependencies of currently inactive branches."""
+    """Prepare native checkers once, sharing the controller's indexed state listener."""
 
-    def __init__(self, room):
+    def __init__(self):
         self.entities = set()
         self.hours = set()
-        self.variants = [
-            (plan, self._group(plan["conditions"])) for plan in room["plans"][1:]
-        ]
-        self.rules = [(rule, self._group(rule["conditions"])) for rule in room["rules"]]
+        self.durations = set()
+        self.time_entities = set()
+        self.templates = []
+        self.sun_events = set()
+        self.platforms = []
+        self.poll = False
+        self.variants = []
+        self.rules = []
+        self._cleanup = ExitStack()
 
-    def _group(self, items, op="and", depth=0):
+    def close(self):
+        self._cleanup.close()
+
+    async def prepare(self, hass, room):
+        try:
+            for items, dest in (
+                (room["plans"][1:], self.variants),
+                (room["rules"], self.rules),
+            ):
+                for item in items:
+                    raw = deepcopy(_list(item["conditions"]))
+                    for entry in raw:
+                        _normalize(entry)
+                    configs = await condition.async_validate_conditions_config(
+                        hass, cv.CONDITIONS_SCHEMA(raw)
+                    )
+                    rule = _Rule()
+                    for checker in await self._compile(hass, configs, rule):
+                        self._cleanup.callback(checker.async_unload)
+                        if isinstance(checker, _EntityCondition):
+                            rule.checks.append(checker.evaluate)
+                        else:
+                            rule.checks.append(checker.async_check)
+                            rule.tracing = True
+                    dest.append((item, rule))
+        except (
+            HomeAssistantError,
+            probatio.Invalid,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+        ) as err:
+            self.close()
+            raise ValueError(f"{room['name']} · condition invalide : {err}") from err
+
+    async def _compile(self, hass, configs, rule):
+        checks = []
+        # Every successfully constructed subtree owns its children, including on failure.
+        with ExitStack() as pending:
+            for config in configs:
+                if config.get("enabled") is False:
+                    continue
+                require(
+                    config.get("enabled", True) is True,
+                    "Activation de condition dynamique non prise en charge",
+                )
+                kind = config["condition"]
+                if kind in GROUPS:
+                    children = await self._compile(hass, config["conditions"], rule)
+                    checker = GROUPS[kind](hass, children)
+                    await checker.async_setup()
+                else:
+                    checker = await self._leaf(hass, config, rule)
+                pending.callback(checker.async_unload)
+                checks.append(checker)
+            require(checks, "Aucune condition active")
+            pending.pop_all()
+        return checks
+
+    async def _leaf(self, hass, config, rule):
+        kind = config["condition"]
         require(
-            depth < 12 and isinstance(items, (list, dict)),
-            "Groupe de conditions invalide",
+            kind != "trigger",
+            "Une pièce ne possède pas de déclencheur d’automatisation",
         )
-        tests = []
-        for c in _list(items):
+        ids = condition.async_extract_entities(config)
+        options = config.get("options", {})
+        duration = config.get("for", options.get("for"))
+        template = config.get("value_template")
+        if kind in ("state", "numeric_state"):
+            require(ids, "Entité manquante")
+        if kind not in ("state", "numeric_state") or duration or template:
+            rule.cacheable = False
+        if kind == "time":
+            self.hours.add(time.min)
+            for key in ("before", "after"):
+                if isinstance(bound := config.get(key), time):
+                    self.hours.add(bound)
+                elif isinstance(bound, str):
+                    self.time_entities.add(bound)
+        if kind == "sun":
+            for key in ("before", "after"):
+                if key in options:
+                    self.sun_events.add((options[key], options.get(key + "_offset")))
+        if kind == "state":
             require(
-                isinstance(c, dict) and isinstance(c.get("enabled", True), bool),
-                "Condition invalide",
+                config["state"] is not None and config["state"] != [], "État manquant"
             )
-            if c.get("enabled") is False:
-                continue
-            kind = c.get("condition")
-            if kind is None:
-                kind = next((k for k in ("and", "or", "not") if k in c), None)
-            require(isinstance(kind, str), "Type de condition manquant")
-            if kind in ("and", "or", "not"):
-                key = "conditions" if "condition" in c else kind
-                require(c.keys() <= COMMON | {key}, "Groupe ambigu")
-                test = self._group(c.get(key), kind, depth + 1)
-            elif kind == "time":
-                test = self._time(c)
-            else:
-                test = self._entities(c, kind)
-            tests.append(test)
-        require(tests, "Aucune condition active")
-
-        def check(get, now):
-            # A missing input invalidates the entire expression, even within OR or NOT.
-            values = [test(get, now) for test in tests]
-            if op == "not":
-                return not any(values)
-            return any(values) if op == "or" else all(values)
-
-        return check
-
-    def _time(self, c):
-        allowed = {"weekday", "before", "after"}
-        require(
-            c.keys() <= COMMON | allowed and c.keys() & allowed,
-            "Condition horaire invalide",
-        )
-        days = _list(c["weekday"]) if "weekday" in c else DAYS
-        require(days and all(d in DAYS for d in days), "Jour de semaine invalide")
-        start = _clock(c.get("after", "00:00"))
-        end = _clock(c.get("before", "00:00"))
-        self.hours.update((start, end, time.min))
-
-        def check(get, now):
-            current = now.time()
-            inside = (
-                start <= current < end
-                if start < end
-                else current >= start or current < end
-            )
-            return inside and DAYS[now.weekday()] in days
-
-        return check
-
-    def _entities(self, c, kind):
-        numeric = kind == "numeric_state"
-        require(
-            numeric or kind in ("state", "select.is_option_selected") or kind in BINARY,
-            f"Condition non prise en charge : {kind}",
-        )
-        fields = {"above", "below"} if numeric else {"state"}
-        require(
-            c.keys()
-            <= COMMON
-            | fields
-            | {"entity_id", "target", "attribute", "match", "options", "for"},
-            "Paramètre de condition non pris en charge",
-        )
-        target, options = c.get("target", {}), c.get("options", {})
-        require(
-            isinstance(target, dict)
-            and target.keys() <= {"entity_id"}
-            and not (target and "entity_id" in c),
-            "Cible de condition invalide",
-        )
-        require(
-            isinstance(options, dict)
-            and options.keys() <= {"behavior", "option", "for"},
-            "Options de condition invalides",
-        )
-        for duration in (options.get("for"), c.get("for")):
-            require(
-                not duration
-                or duration == "00:00:00"
-                or (isinstance(duration, dict) and not any(duration.values())),
-                "Durée de condition non prise en charge",
-            )
-        ids = _list(c.get("entity_id", target.get("entity_id")))
-        match = options.get("behavior", c.get("match", "any" if target else "all"))
-        attr = c.get("attribute")
-        require(attr is None or isinstance(attr, str), "Attribut de condition invalide")
-        require(
-            ids and all(entity_id(e) for e in ids) and match in ("all", "any"),
-            "Entité ou opérateur de condition invalide",
-        )
-        self.entities.update(e for e in ids if e != INTERNAL)
-        if numeric:
-            require("above" in c or "below" in c, "Seuil manquant")
+            for value in _list(config["state"]):
+                if isinstance(value, str) and cv.INPUT_ENTITY_ID.match(value):
+                    self.entities.add(value)
+                    rule.inputs.add((value, None, False))
+        if kind == "numeric_state":
             for key in ("above", "below"):
-                if key in c:
-                    if entity_id(c[key]):
-                        self.entities.add(c[key])
-                    else:
-                        number(c[key])
-        else:
-            expected = _list(BINARY.get(kind, options.get("option", c.get("state"))))
-            require(
-                expected
-                and all(isinstance(v, (str, bool, int, float)) for v in expected),
-                "État attendu manquant",
-            )
-
-        def check(get, now):
-            def bound(key):
-                v = c[key]
-                return number(get(v) if entity_id(v) else v)
-
-            values = [get(e, attr) for e in ids]
-            if numeric:
-                low = bound("above") if "above" in c else -math.inf
-                high = bound("below") if "below" in c else math.inf
-                checks = [low < number(value) < high for value in values]
+                if isinstance(bound := config.get(key), str):
+                    self.entities.add(bound)
+                    rule.inputs.add((bound, None, True))
+                elif bound is not None:
+                    number(bound)
+        if duration:
+            require(isinstance(duration, timedelta), "Durée fixe attendue")
+            for entity in ids:
+                self.durations.add((entity, duration.total_seconds()))
+        if template is not None:
+            if kind == "numeric_state":
+                # Numeric templates receive the current entity as "state". Supply
+                # that same binding while HA discovers the template dependencies.
+                for entity in ids:
+                    source = (
+                        "{% set state = states["
+                        + repr(entity)
+                        + "] %}"
+                        + template.template
+                    )
+                    self.templates.append(TrackTemplate(Template(source, hass), None))
             else:
-                checks = [value in expected for value in values]
-            return any(checks) if match == "any" else all(checks)
+                self.templates.append(TrackTemplate(template, None))
+        if INTERNAL in ids:
+            require(
+                kind in ("state", "numeric_state")
+                and len(ids) == 1
+                and not duration
+                and not template,
+                "Utilisez une condition distincte pour le planning interne",
+            )
+            attr = config.get("attribute")
+            require(attr in (None, "target"), "Attribut de planning inconnu")
+            rule.slot = True
+            rule.target |= attr == "target"
+            ids.remove(INTERNAL)
+        self.entities.update(ids)
+        for entity in ids:
+            rule.inputs.add(
+                (
+                    entity,
+                    config.get("attribute"),
+                    kind == "numeric_state" and template is None,
+                )
+            )
+        if (
+            kind in ("state", "numeric_state")
+            and len(config["entity_id"]) == 1
+            and template is None
+        ):
+            checker = _EntityCondition(hass, config)
+            await checker.async_setup()
+            return checker
+        checker = await condition.async_from_config(hass, config)
+        if kind not in ("state", "numeric_state", "template", "time", "sun"):
+            # Target selectors and integration-specific options can refer to
+            # devices, areas or other entities not returned by async_extract_entities.
+            self.platforms.append(checker)
+            if checker.needs_polling and kind != "zone":
+                self.poll = True
+        return checker
 
-        return check
+    def times(self, get):
+        """Arm the same local boundaries as HA's before/after condition."""
+        yield from self.hours
+        for key in self.time_entities:
+            state = get(key)
+            if state is None or state.state in MISSING:
+                continue
+            if state.domain == "input_datetime":
+                attrs = state.attributes
+                if "hour" in attrs:
+                    yield time(attrs["hour"], attrs["minute"], attrs["second"])
+            elif state.domain == "time":
+                if at := dt_util.parse_time(state.state):
+                    yield at
+            elif at := dt_util.parse_datetime(state.state):
+                yield dt_util.as_local(at).time()
 
+    async def listen(self, hass, wake):
+        @callback
+        def changed(*_):
+            wake()
 
-def matches(test, get, now):
-    """The getter signals a missing entity, attribute or measurement with ValueError."""
-    try:
-        return test(get, now)
-    except ValueError:
-        return False
+        for checker in self.platforms:
+            self._cleanup.callback(await checker.async_track_changes(changed))
+        if self.templates:
+            tracker = async_track_template_result(hass, self.templates, changed)
+            self._cleanup.callback(tracker.async_remove)
+        for event, offset in self.sun_events:
+            track = async_track_sunrise if event == "sunrise" else async_track_sunset
+            self._cleanup.callback(track(hass, changed, offset))

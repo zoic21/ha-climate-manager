@@ -120,13 +120,15 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ## Conditions des règles et variantes
 
-Les conditions d’une liste se combinent avec ET. Les groupes `and`, `or` et `not` acceptent un tableau `conditions`. Un groupe `not` réussit quand aucune de ses conditions ne correspond. Une donnée requise indisponible rend le groupe inapplicable, y compris dans une négation.
+Les conditions d’une liste se combinent avec ET. Les groupes `and`, `or` et `not` acceptent un tableau `conditions`. Un groupe `not` réussit quand aucune de ses conditions ne correspond. Une entité ou un attribut explicitement testé et indisponible rend la règle ou la variante inapplicable, y compris dans une négation. Pour une expression Jinja, le modèle détermine comment traiter les données manquantes.
 
 | Type | Champs usuels |
 |---|---|
-| `state` | `entity_id`, `state`, éventuellement `attribute`. Pour plusieurs entités, utiliser `match` avec `all` ou `any`. |
+| `state` | `entity_id`, `state`, éventuellement `attribute`. Pour plusieurs entités, utiliser `match` avec `all` ou `any`. Une durée fixe `for` est possible sur un état simple. |
 | `numeric_state` | `entity_id`, éventuellement `attribute`, borne stricte `above` ou `below` ou les deux. Une borne peut référencer une entité numérique. |
 | `time` | `after`, `before` au format `HH:MM` ou `HH:MM:SS`, et/ou `weekday` avec `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. |
+| `template` | `value_template` en Jinja, sans variable de déclencheur. |
+| `sun`, `zone` et conditions d’intégrations | Utiliser la configuration de l’éditeur Home Assistant. L’intégration concernée doit fournir le type demandé. |
 
 Pour une règle dépendant du créneau courant, `schedule.internal` désigne le planning de la pièce à l’intérieur du moteur. Il ne faut créer aucune entité de ce nom dans Home Assistant. La condition ci-dessous ne vise que les créneaux Éco explicites. Dans une période vide, le planning est à `off` et son attribut `target` est absent, même si la consigne de repli vient du profil Éco.
 
@@ -143,7 +145,11 @@ Pour une règle dépendant du créneau courant, `schedule.internal` désigne le 
 }
 ```
 
-Les conditions Jinja et les durées `for` non nulles ne sont pas prises en charge. Lors de l’import YAML, entourer les états textuels comme `"on"` et `"off"` de guillemets.
+Les variantes lisent le créneau de la semaine standard. Les règles lisent celui de la semaine sélectionnée. L’état interne existe uniquement pendant les tests d’état et de seuil du planning. Il ne faut pas utiliser `states('schedule.internal')` dans un modèle Jinja. Les durées et les modèles sur cette référence virtuelle ne sont pas pris en charge.
+
+Home Assistant valide et prépare les conditions sur une copie de la configuration. Les données stockées restent en JSON. Les conditions de type `trigger`, les groupes vides ou entièrement désactivés et les durées dynamiques sont refusés. Lors de l’import YAML, entourer les états textuels comme `"on"` et `"off"` de guillemets.
+
+Le contrôleur regroupe les changements par pièce. Il surveille les entités référencées, les bornes horaires, les échéances des durées fixes et les événements solaires. Home Assistant suit les dépendances des modèles. Pour les conditions d’intégrations qui signalent que les événements seuls ne suffisent pas, un contrôle complémentaire à la minute concerne uniquement les pièces qui les utilisent.
 
 ## État d’une pièce
 

@@ -15,13 +15,13 @@ Les copies restent indépendantes. Les modifications restent dans le brouillon j
 
 ## Saisir une condition
 
-Le formulaire propose un état exact ou un seuil numérique strict. Choisir l’entité, laisser l’attribut vide pour lire son état principal et saisir la valeur attendue. Par exemple, pour une prise, utiliser « Égal à » et saisir `on`. Ajouter plusieurs conditions exige de les satisfaire toutes.
+Les règles et les variantes utilisent directement l’éditeur de conditions des automatisations Home Assistant. Sélectionner **Ajouter une condition**, choisir le type puis renseigner les champs. Pour combiner plusieurs tests, utiliser les groupes ET, OU et NON. Sans groupe, tous les tests de la liste doivent réussir.
 
-Pour tester le profil actif, choisir **Planning de la pièce** dans le sélecteur d’entités puis le profil à comparer. Cette option correspond à l’attribut `target` de `schedule.internal`.
+Pour tester le planning interne, sélectionner **Ajouter le planning de la pièce** puis choisir un profil, **Créneau actif** ou **Hors créneau**. Cette commande ajoute une condition d’état Home Assistant sur `schedule.internal`. Une variante teste la semaine standard. Une règle teste la semaine retenue après sélection de la variante. Le profil correspond au créneau avant les éventuels changements liés au mode maison ou aux règles.
 
-Le bouton **Éditeur Home Assistant** ouvre l’éditeur de conditions des automatisations. Utiliser les états, les seuils numériques, les horaires et les groupes ET, OU ou NON. Home Assistant propose aussi des conditions que Climate Manager ne sait pas évaluer. Dans ce cas, l’enregistrement est refusé et le brouillon reste disponible.
+**Éditeur JSON** permet de coller les listes d’exemples ci-dessous. **Éditeur Home Assistant** revient à l’édition visuelle. Si une condition est refusée à l’enregistrement, la configuration en service reste active et le brouillon reste modifiable.
 
-Le bouton **Éditeur JSON** permet de coller les exemples ci-dessous. Les conditions complexes importées s’ouvrent en JSON pour préserver leur structure.
+Une condition peut dépendre d’un état maintenu pendant une durée fixe, du soleil, d’une zone ou d’un modèle Jinja. Les conditions qui dépendent du déclencheur d’une automatisation ne sont pas utilisables ici. Pour un modèle, tester la disponibilité des mesures avant de les convertir. Un modèle qui remplace une sonde indisponible par zéro peut déclencher une règle à tort.
 
 ## Exemple de variante pour le télétravail
 

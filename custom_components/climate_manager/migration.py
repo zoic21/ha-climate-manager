@@ -7,7 +7,7 @@ from datetime import time
 import yaml
 from homeassistant.exceptions import HomeAssistantError
 
-from .conditions import INTERNAL, entity_id
+from .conditions import INTERNAL, Conditions, entity_id
 from .validation import PROFILES, validate
 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -197,4 +197,10 @@ async def preview(hass, config, text):
             }
         )
     validate(draft)
+    for room in draft["rooms"][len(config["rooms"]) :]:
+        checks = Conditions()
+        try:
+            await checks.prepare(hass, room)
+        finally:
+            checks.close()
     return {"config": draft, "warnings": warnings}
