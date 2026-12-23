@@ -1,0 +1,160 @@
+"""Drive yesterday's recorded decisions through the actual HA history stream."""
+
+import json
+import os
+from datetime import timedelta
+from time import perf_counter
+from unittest.mock import AsyncMock
+
+import pytest
+from benchmark_conditions import setup_rooms
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.websocket_api import commands
+from homeassistant.util import dt as dt_util
+from playwright.async_api import async_playwright, expect
+from test_panel import fits, open_panel
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_history(climate_server, monkeypatch, engine, width):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    humidity = {
+        "device_class": "humidity",
+        "unit_of_measurement": "%",
+        "friendly_name": "Humidité",
+    }
+    hass.states.async_set("sensor.humidity_0", "66", humidity)
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    sensor = manager.snapshot()["analysis"]["room_0"]["sensor"]
+    applied = hass.states.get(sensor).attributes
+    hass.states.async_set("sensor.humidity_0", "50", humidity)
+    await hass.async_block_till_done()
+    idle = hass.states.get(sensor).attributes
+    assert applied["analysis"]["rules"] == [0, -1]
+    assert idle["analysis"]["rules"] == [0, 0]
+    # Use two real snapshots. Today the threshold is different.
+    start = dt_util.start_of_local_day() - timedelta(days=1)
+
+    def record(entity, value, attrs, minute):
+        stamp = (start + timedelta(minutes=minute)).timestamp()
+        hass.states.async_set(entity, value, attrs, timestamp=stamp)
+
+    record("input_number.limit", "60", {}, 355)
+    record("sensor.humidity_0", "48", humidity, 357)
+    record(sensor, "schedule", idle, 360)
+    record("sensor.humidity_0", "66", humidity, 559)
+    record(sensor, "rule", applied, 560)
+    record("sensor.humidity_0", "50", humidity, 639)
+    record(sensor, "schedule", idle, 640)
+    attrs = hass.states.get("climate.room_0").attributes
+    for m in range(5, 1440, 5):
+        record(
+            "climate.room_0",
+            "heat",
+            {
+                **attrs,
+                "current_temperature": 18 + (m % 120) / 120,
+                "hvac_action": "heating" if 560 <= m < 620 else "idle",
+            },
+            m,
+        )
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 920},
+            locale="fr-FR",
+            timezone_id="America/Los_Angeles",
+            has_touch=width < 600,
+            is_mobile=width < 600,
+            service_workers="block",
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        frames = []
+        page.on(
+            "websocket",
+            lambda ws: ws.on("framesent", lambda msg: frames.append(json.loads(msg))),
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url)
+
+        def streams():
+            return [
+                msg
+                for msg in frames
+                if isinstance(msg, dict) and msg.get("type") == "history/stream"
+            ]
+
+        assert not streams()
+        await panel.get_by_role("tab", name="Analyse").click()
+        await panel.locator("ha-chart-base").wait_for()
+        begin = perf_counter()
+        await panel.get_by_role("button", name="Jour précédent").click()
+        chart = panel.locator("ha-chart-base")
+        await panel.get_by_role("button", name="Chauffe · 1 h 00").wait_for()
+        await chart.locator("canvas").first.wait_for()
+        print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
+        assert len(streams()) == 2
+        query = streams()[-1]
+        assert set(query["entity_ids"]) == {
+            sensor,
+            "sensor.humidity_0",
+            "climate.room_0",
+            "input_number.limit",
+        }
+        assert dt_util.parse_datetime(query["start_time"]) == start
+        assert query["significant_changes_only"] is False
+        # Both the chart and its native tooltip must use HA time even when
+        # the browser is in a different time zone.
+        assert await chart.evaluate(
+            """(el, value) => {
+                const axis = el.options.xAxis;
+                return [axis.axisLabel.formatter(value),
+                        axis.axisPointer.label.formatter({ value })];
+            }""",
+            (start + timedelta(minutes=560)).timestamp() * 1000,
+        ) == ["09:20", "09:20"]
+        await fits(panel, editing=False)
+        if width < 600:
+            await panel.get_by_role("button", name="Décision précédente").tap()
+        else:
+            await (
+                panel.locator(".journal ha-list-item-button")
+                .filter(has_text="Séchage")
+                .click()
+            )
+        await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
+        await expect(panel.locator(".rule-info").last).to_contain_text(
+            "Humidité 66 % > 60"
+        )
+        await expect(panel.locator(".rule-info").last).to_contain_text(
+            "Créneau Éco actif"
+        )
+        await panel.get_by_role("button", name="Humidité · 66 %").click()
+        await expect(panel.locator(".keys .muted-series")).to_have_count(1)
+        await panel.locator(".rule-button").first.click()
+        await expect(panel.locator(".rule-info").first).to_be_visible()
+        await fits(panel, editing=False)
+        assert len(streams()) == 2
+        await panel.get_by_role("tab", name="Pièces").click()
+        await page.wait_for_timeout(150)
+        unsubscribed = {
+            msg["subscription"]
+            for msg in frames
+            if isinstance(msg, dict) and msg.get("type") == "unsubscribe_events"
+        }
+        assert {m["id"] for m in streams()} <= unsubscribed
+        assert not errors
+        await browser.close()

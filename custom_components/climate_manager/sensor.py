@@ -46,6 +46,7 @@ class DecisionSensor(SensorEntity):
         self.key = room["id"]
         self._attr_name = None
         self._attr_extra_state_attributes = {}
+        self._last_status = None
         self._attr_unique_id = f"{entry.entry_id}_{self.key}"
         self.refresh(room)
 
@@ -53,7 +54,12 @@ class DecisionSensor(SensorEntity):
     def refresh(self, room):
         status = self.manager.ctrl.status.get(self.key, {})
         name = f"Climate Manager {room['name']}"
+        if name == self._attr_name and status is self._last_status:
+            return
+        self._last_status = status
         attributes = {**status, "simulation": room["simulation"], "room_id": self.key}
+        if status:
+            attributes["analysis"] = self.manager.ctrl.planners[self.key].explain()
         if name == self._attr_name and attributes == self._attr_extra_state_attributes:
             return
         self._attr_name = name

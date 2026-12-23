@@ -193,7 +193,7 @@ function roomIcon(hass, room) {
   if (/bureau/.test(name)) return "mdi:desk";
   if (/enfant/.test(name)) return "mdi:teddy-bear";
   if (/chambre/.test(name)) return "mdi:bed-double";
-  if (/bain|douche|sdb/.test(name)) return "mdi:shower-head";
+  if (/bain|douche|sdb|salle d.eau/.test(name)) return "mdi:shower-head";
   return "mdi:home-thermometer-outline";
 }
 
@@ -447,6 +447,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.ha && !this.session) this.connect();
   }
   disconnectedCallback() {
+    this.analysis?.abort();
     clearTimeout(this.clockTimer);
     this.session = null;
     this.unsubscribe?.();
@@ -471,7 +472,7 @@ class ClimateManagerPanel extends HTMLElement {
             return;
           }
           this.status = update.status;
-          if ([0, 3].includes(this.tab) && !this.dirty && !this.detail) this.render();
+          if (this.tab === 0 && !this.dirty && !this.detail) this.render();
         },
         { type: "climate_manager/subscribe" },
       );
@@ -491,6 +492,8 @@ class ClimateManagerPanel extends HTMLElement {
   load(data) {
     this.detail = null;
     this.revision = data.revision;
+    this.saved = data.config;
+    this.analysisInfo = data.analysis;
     this.config = structuredClone(data.config);
     this.status = data.status;
     this.dirty = false;
@@ -575,6 +578,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.nav.children[this.tab].scrollIntoView({ block: "nearest", inline: "center" });
   }
   render() {
+    this.analysis?.abort();
     clearTimeout(this.clockTimer);
     this.readings.clear();
     const rooms = this.config.rooms;
@@ -695,10 +699,46 @@ class ClimateManagerPanel extends HTMLElement {
       );
       return;
     }
-    if (this.tab === 0 || this.tab === 3) {
-      this.overview();
+    if (this.tab === 3) {
+      if (this.dirty) this.main.append(note("Analyse de la dernière configuration enregistrée."));
+      const current = this.saved.rooms.find((r) => r.id === room.id);
+      if (!current) {
+        this.main.append(
+          card("Analyse", note("Enregistrez cette pièce pour commencer son historique.")),
+        );
+        return;
+      }
+      const host = el("div", "inspection", note("Chargement de l’historique…"));
+      this.main.append(host);
+      const { signal } = (this.analysis = new AbortController());
+      import("./analysis.js")
+        .then(({ showAnalysis }) => {
+          if (!signal.aborted)
+            showAnalysis(this, current, host, signal, {
+              el,
+              icon,
+              iconButton,
+              dropdown,
+              button,
+              note,
+              symbol,
+              roomIcon,
+              temp,
+              profile,
+              profileIcons,
+              trackColor,
+              sources,
+              alertBox,
+              localTime,
+            });
+        })
+        .catch(() => {
+          if (!signal.aborted)
+            host.replaceChildren(alertBox("Analyse indisponible. Rechargez le panneau."));
+        });
       return;
     }
+    if (this.tab === 0) return this.overview();
     if (this.tab === 1) return this.roomEditor(room);
     this.planning(room);
   }
@@ -736,7 +776,7 @@ class ClimateManagerPanel extends HTMLElement {
     };
     if (!this.dirty) tick(today);
     this.main.append(
-      el("h1", "", this.tab === 3 ? "Analyse des décisions" : "Chauffage par pièce"),
+      el("h1", "", "Chauffage par pièce"),
       grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))),
     );
   }
@@ -825,25 +865,6 @@ class ClimateManagerPanel extends HTMLElement {
       reason,
       info,
       s.error ? alertBox(s.error) : null,
-      this.tab === 3 ? note(r.climate + " · Consigne relevée " + temp(s.actual)) : null,
-      this.tab === 3
-        ? note(
-            "Planning · " +
-              (s.plan || "—") +
-              " · " +
-              (s.pending
-                ? "Confirmation en attente"
-                : s.manual
-                  ? "Suivi suspendu"
-                  : simulation
-                    ? "Aucun ordre transmis"
-                    : s.error
-                      ? "Contrôle nécessaire"
-                      : s.actual === s.target
-                        ? "Consigne conforme"
-                        : "Écart de consigne"),
-          )
-        : null,
       el("div", "room-actions", settings, planning),
     );
     room.style.setProperty(

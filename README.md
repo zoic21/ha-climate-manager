@@ -64,11 +64,19 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. La barre représente les créneaux du planning actif pour la journée. Le repère indique l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
-Dans **Vue d’ensemble** ou **Analyse**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour interrompre durablement les commandes, réactiver **Simulation** et enregistrer. Le thermostat peut garder la consigne déjà reçue.
+Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour interrompre durablement les commandes, réactiver **Simulation** et enregistrer. Le thermostat peut garder la consigne déjà reçue.
 
 Si la consigne tarde à changer, examiner le mode, la simulation, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
 
 Chaque pièce possède aussi un capteur en lecture seule nommé **Climate Manager** suivi du nom de la pièce. Son état indique l’origine de la décision, par exemple `schedule` ou `rule`. Ses [attributs](docs/api.md#état-dune-pièce) permettent de suivre la cible, la simulation et les confirmations depuis Home Assistant.
+
+### Comprendre une décision
+
+Dans **Analyse**, choisir la pièce et le jour. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+
+Le graphique natif superpose la température mesurée et la consigne calculée. Les bandes de chauffe et le cumul reposent exclusivement sur les périodes où le thermostat signale `hvac_action: heating`. L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
+
+L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur de décision, le thermostat et les sondes utiles, avec **Historique** activé. Les décisions antérieures à cette version restent lisibles sans le détail des conditions. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 
 ## Sauvegarde YAML
 
@@ -83,7 +91,7 @@ Un thermostat reste en pilotage uniquement s’il était déjà actif pour le m�
 
 ## Périmètre de la V1
 
-L’onglet **Analyse** présente les décisions actuelles. La simulation utilise les états courants de Home Assistant, sans relecture de l’historique.
+La simulation utilise les états courants de Home Assistant. Consulter une décision passée ne rejoue aucune règle et n’envoie aucune commande.
 
 Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
 
@@ -108,4 +116,4 @@ Le test d’intégration initialise Home Assistant Core dans un dossier temporai
 
 Exécuter `python -m pytest -qs tests/benchmark_conditions.py` dans le même environnement sur les deux versions à comparer. Si la version de référence ne contient pas encore ce test, copier `tests/benchmark_conditions.py` et `tests/conftest.py` depuis la branche à tester dans une copie de travail de cette version.
 
-La mesure utilise le bus Home Assistant et sept pièces simulées. Elle donne la médiane de neuf séries pour un recalcul sans modification, un changement d’humidité local et une modification du seuil partagé par les sept pièces. Elle exclut le démarrage, le matériel et l’historisation. Les temps dépendent de la machine. Les tests fonctionnels contrôlent séparément le nombre de recalculs et la libération des abonnements.
+La mesure utilise le bus Home Assistant et sept pièces simulées. Elle donne la médiane de neuf séries pour un recalcul sans modification, un changement d’humidité local et une modification du seuil partagé par les sept pièces. Cette première mesure exclut le démarrage, le matériel et l’historisation. Une deuxième mesure suit les notifications et le délai entre deux passages dans la boucle de Home Assistant avec Recorder et le panneau, avec puis sans abonnement à l’historique. Utiliser aussi `python -m pytest -qs tests/test_analysis.py` pour mesurer le délai entre la sélection de la veille et l’apparition du graphique dans Chromium et WebKit. Les temps dépendent de la machine. Les tests fonctionnels contrôlent séparément le nombre de recalculs et la libération des abonnements.

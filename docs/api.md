@@ -178,3 +178,13 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
 
 Utiliser `config.rooms[].simulation` pour savoir si les commandes sont autorisées. Une cible calculée peut différer de la consigne observée, même lorsque la simulation fonctionne correctement.
+
+## Diagnostic et historique
+
+Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Le champ `sensor` est l’identifiant du capteur de décision issu du registre, `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
+
+Le capteur porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue et `base` donne le couple origine et consigne avant les règles, ou `null` si le calcul s’est interrompu plus tôt.
+
+Les listes `variants` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance. Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
+
+Le panneau utilise `history/stream` sur un jour de la pièce sélectionnée avec `significant_changes_only: false` pour inclure les changements d’attributs. Il lit le capteur de décision, le thermostat, une éventuelle sonde d’humidité et jusqu’à six références numériques des conditions. Les mesures et seuils affichés proviennent des dernières valeurs historisées à cet instant. Les résultats des tests proviennent directement du moteur de conditions. Le panneau se désabonne au changement de pièce, de journée ou d’onglet et à sa fermeture.

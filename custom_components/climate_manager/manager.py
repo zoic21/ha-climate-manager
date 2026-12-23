@@ -6,6 +6,7 @@ from functools import partial
 from pathlib import Path
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import save_json
 from homeassistant.util.json import load_json
@@ -57,6 +58,7 @@ class Manager:
 
     def __init__(self, hass: HomeAssistant, entry_id: str):
         self.hass = hass
+        self.entry_id = entry_id
         self.path = storage_path(hass, entry_id)
         self.lock = asyncio.Lock()
         self._writes = asyncio.Lock()
@@ -102,11 +104,22 @@ class Manager:
         async_dispatcher_send(self.hass, DOMAIN)
 
     def snapshot(self):
+        registry = er.async_get(self.hass)
         return {
             "version": 1,
             "revision": self.revision,
             "config": self.config,
             "status": self.ctrl.status,
+            "analysis": {
+                key: {
+                    "sensor": registry.async_get_entity_id(
+                        "sensor", DOMAIN, f"{self.entry_id}_{key}"
+                    ),
+                    "definition": planner.definition,
+                    "entities": sorted(planner.conditions.entities),
+                }
+                for key, planner in self.ctrl.planners.items()
+            },
         }
 
     async def persist(self):
