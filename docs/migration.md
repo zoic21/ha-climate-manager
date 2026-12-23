@@ -90,6 +90,6 @@ Une commande déjà reçue par le thermostat reste susceptible de produire son e
 
 ## En cas de panne du stockage
 
-Lors de la première activation, Climate Manager enregistre d’abord la pièce avec le pilotage suspendu. Il doit ensuite mémoriser l’ordre avant de le transmettre. Si cette écriture échoue, l’interface affiche une erreur de journal et la pièce reste en Manuel. Vérifier le disque, la consigne physique et les automatismes concurrents avant de choisir **Reprendre en Auto**.
+Lors de la première activation, Climate Manager enregistre d’abord la pièce avec le pilotage suspendu. Il doit ensuite mémoriser l’ordre avant de le transmettre. Si cette écriture échoue, l’interface affiche une erreur de journal et la pièce reste en Manuel. Vérifier le disque, la consigne physique et les automatismes concurrents avant de réactiver l’interrupteur pour repasser en **Auto**.
 
 Après une panne sur une pièce déjà active, le disque peut encore contenir la dernière décision écrite avec succès. Ne pas compter sur la persistance d’une dérogation si le stockage est en défaut. Vérifier les pièces concernées avant tout redémarrage.

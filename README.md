@@ -56,7 +56,9 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, **Passer en Manuel** suspend le suivi de la pièce, y compris les commandes liées aux fenêtres. **Reprendre en Auto** rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour interrompre durablement les commandes, réactiver **Simulation** et enregistrer. Le thermostat peut garder la consigne déjà reçue.
+Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. La barre représente les créneaux du planning actif pour la journée. Le repère indique l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+
+Dans **Vue d’ensemble** ou **Analyse**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour interrompre durablement les commandes, réactiver **Simulation** et enregistrer. Le thermostat peut garder la consigne déjà reçue.
 
 Si la consigne tarde à changer, examiner le mode, la simulation, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
 

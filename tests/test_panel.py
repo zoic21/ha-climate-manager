@@ -32,11 +32,12 @@ async def open_panel(page, hass, url):
     return panel
 
 
-async def fits(panel):
+async def fits(panel, *, editing=True):
     assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
         ...el.shadowRoot.querySelectorAll('ha-card, article, footer')]
         .every(n => n.scrollWidth <= n.clientWidth + 1)""")
-    await expect(panel.locator("footer")).to_be_in_viewport()
+    if editing:
+        await expect(panel.locator("footer")).to_be_in_viewport()
 
 
 @pytest.mark.asyncio
@@ -80,6 +81,7 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         page = await browser.new_page(
             viewport={"width": width, "height": 812},
             locale="fr-FR",
+            timezone_id="America/Los_Angeles",
             has_touch=mobile,
             is_mobile=mobile,
             service_workers="block",
@@ -93,11 +95,14 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         def button(name):
             return panel.get_by_role("button", name=name, exact=True)
 
-        async def click(name):
+        async def activate(control):
             if mobile:
-                await button(name).tap()
+                await control.tap()
             else:
-                await button(name).click()
+                await control.click()
+
+        async def click(name):
+            await activate(button(name))
 
         async def entity(section, name):
             await section.locator("ha-entity-picker").first.click()
@@ -167,7 +172,30 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await fits(panel)
         await click("Enregistrer")
         await button("Réglages").wait_for()
-        await panel.locator("ha-badge:defined").first.wait_for()
+        card = panel.locator("ha-card.compact")
+        await expect(card.get_by_text("Simulation", exact=True)).to_be_visible()
+        await expect(card.locator(".timeline")).to_be_visible()
+        measured = card.locator(".value strong").last
+        await expect(measured).to_have_text("19 °C")
+        await fits(panel, editing=False)
+        # A sensor-only update must reach the card without a controller decision.
+        hass.states.async_set(
+            "climate.office",
+            "heat",
+            {
+                **hass.states.get("climate.office").attributes,
+                "current_temperature": 19.5,
+            },
+        )
+        await expect(measured).to_have_text("19,5 °C")
+        mode = card.get_by_role("switch", name="Pilotage automatique · Bureau")
+        await expect(mode).to_be_checked()
+        await activate(card.locator("ha-switch"))
+        await expect(card.locator(".mode")).to_have_text("Manuel")
+        await expect(card.locator(".value strong").first).to_have_text("18 °C")
+        await activate(card.locator("ha-switch"))
+        await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(mode).to_be_checked()
         manager = entry.runtime_data
         room = manager.config["rooms"][0]
         assert room["simulation"] and room["name"] == "Bureau"
@@ -193,7 +221,9 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
             ]
         )
         await panel.get_by_role("tab", name="Analyse").click()
-        await panel.get_by_text("Température mesurée", exact=False).wait_for()
+        await panel.get_by_text(
+            "climate.office · Consigne relevée", exact=False
+        ).wait_for()
         await click("Réglages")
         await click("Créer un profil")
         await dialog.get_by_role("textbox", name="Nom du profil").fill("Sport")
@@ -201,6 +231,9 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await dialog.wait_for(state="detached")
         await panel.get_by_role("spinbutton", name="Sport").wait_for()
         await room_name.fill("Nouveau")
+        await panel.get_by_role("tab", name="Vue d’ensemble").click()
+        await expect(card.get_by_role("switch")).to_be_disabled()
+        await click("Réglages")
         # A concurrent save must warn the editor without overwriting local changes.
         await manager.replace(manager.revision, {**manager.config, "rooms": []})
         await panel.get_by_text(
@@ -233,5 +266,15 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await button("Réglages").wait_for()
         assert manager.config["rooms"][0]["climate"] == "climate.bedroom"
         assert manager.config["rooms"][0]["simulation"]
+        # Sunday in the browser, Monday at 00:30 in Home Assistant.
+        await page.clock.set_fixed_time("2026-12-20T23:30:00Z")
+        await panel.get_by_role("tab", name="Analyse").click()
+        await expect(card.locator(".timeline")).to_have_attribute(
+            "aria-label", "Planning du jour · Standard · Lundi"
+        )
+        cursor = await panel.locator("main").evaluate(
+            'el => parseFloat(el.style.getPropertyValue("--now"))'
+        )
+        assert cursor == pytest.approx(30 / 14.4)
         assert not errors
         await browser.close()

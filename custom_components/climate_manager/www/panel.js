@@ -78,6 +78,56 @@ const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
 const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
+function dayTrack(slots) {
+  const track = el("div", "track");
+  for (const s of slots) {
+    const segment = el("span");
+    const caption = typeof s.target === "number" ? temp(s.target) : profile(s.target);
+    segment.title = clock(s.start) + " – " + clock(s.end) + " · " + caption;
+    Object.assign(segment.style, {
+      left: s.start / 14.4 + "%",
+      width: (s.end - s.start) / 14.4 + "%",
+      background: colors.get(s.target) || "#ad81cc",
+    });
+    track.append(segment);
+  }
+  return track;
+}
+
+function icon(name, slot) {
+  const item = el("ha-icon");
+  item.icon = name;
+  item.setAttribute("aria-hidden", "true");
+  if (slot) item.slot = slot;
+  return item;
+}
+
+function roomIcon(hass, room) {
+  const entity = hass.entities?.[room.climate];
+  const area = entity?.area_id || hass.devices?.[entity?.device_id]?.area_id;
+  const assigned = hass.areas?.[area]?.icon || hass.states[room.climate]?.attributes.icon;
+  if (assigned) return assigned;
+  const name = room.name.toLowerCase();
+  if (/salon|séjour/.test(name)) return "mdi:sofa";
+  if (/cuisine/.test(name)) return "mdi:silverware-fork-knife";
+  if (/bureau/.test(name)) return "mdi:desk";
+  if (/enfant/.test(name)) return "mdi:teddy-bear";
+  if (/chambre/.test(name)) return "mdi:bed-double";
+  if (/bain|douche|sdb/.test(name)) return "mdi:shower-head";
+  return "mdi:home-thermometer-outline";
+}
+
+function localTime(formatter, date) {
+  const parts = Object.fromEntries(
+    formatter.formatToParts(date).map(({ type, value }) => [type, value]),
+  );
+  return {
+    day: (new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay() + 6) % 7,
+    date: parts.year + "-" + parts.month + "-" + parts.day,
+    minute: Number(parts.hour) * 60 + Number(parts.minute),
+  };
+}
+
 function alertBox(text, type = "error") {
   const box = el("ha-alert", "", text);
   box.alertType = type;
@@ -125,13 +175,41 @@ ha-button{max-width:100%;align-self:center}ha-button::part(label){white-space:no
 ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
 ha-code-editor{--code-editor-max-height:50vh}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
-.reading{font-weight:500;font-size:29px;font-variant-numeric:tabular-nums}.spacer{flex:1}
+ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 6px #00000005;line-height:1.35}
+.room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
+.room-top,.values,.mode,.next,.room-actions{display:flex;align-items:center}
+.room-top{gap:10px}
+.mode{flex-shrink:0;min-height:44px}
+.mode::part(base){flex-direction:row-reverse;gap:7px}
+.mode::part(label){margin:0;font:500 14px/1.2 var(--primary-font-family,sans-serif)}
+.room-title{flex:1}
+.room-title h2{font-size:18px;line-height:1.25}
+.room-title .sim{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
+.values{gap:12px;margin:18px 0 10px}
+.value{flex:1;display:grid;line-height:1.3;gap:2px}
+.value+.value{padding-left:22px;border-left:1px solid var(--divider-color)}
+.value strong{font-weight:500;font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+.value+.value strong{font-weight:400}
+.reason{gap:8px;font-size:14px;font-weight:500}
+.reason>span{display:flex;align-items:center;gap:8px}
+.reason>span::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
+.reason small{margin-left:auto;font-weight:400}
+.mini-info{display:grid;gap:12px;margin:15px 0}
+.mini-info .track{height:7px;border-radius:4px}
+.timeline{position:relative;margin:2px 0;overflow:visible}
+.timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
+.next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
+.compact>p,.compact>ha-alert{margin:0 0 12px}
+.room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
+.spacer{flex:1}
 footer{position:sticky;bottom:0;padding:12px 16px;background:var(--card-background-color);box-shadow:0 -4px 20px #0001;z-index:3}
 footer>.row{max-width:1048px;margin:auto}
 .track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:#53aa9238;flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
 .day{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center}
 .week{display:grid;gap:4px}
 .times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:550px){ha-card.compact{padding:14px 14px 4px}.values{margin-top:14px}.room-title h2{font-size:17px}}
+@media(max-width:375px){.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
 [hidden]{display:none!important}
 @media(max-width:550px){main{padding:0 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}header{font-size:18px;padding:4px}footer{padding:8px 10px}footer p{display:none}.day{grid-template-columns:100px 1fr}}
 `;
@@ -148,9 +226,16 @@ class ClimateManagerPanel extends HTMLElement {
     this.status = {};
     this.errors = new Set();
     this.jsonEditors = new WeakSet();
+    this.readings = new Map();
     this.dirty = false;
   }
   set hass(value) {
+    // Ambient readings do not trigger a new controller decision.
+    for (const [id, output] of this.readings) {
+      const current = value.states[id];
+      if (current !== this.ha?.states[id])
+        output.textContent = temp(current?.attributes.current_temperature);
+    }
     this.ha = value;
     for (const input of this.shadowRoot.querySelectorAll(
       "ha-form, ha-selector, ha-code-editor, ha-menu-button",
@@ -174,6 +259,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.ha && !this.session) this.connect();
   }
   disconnectedCallback() {
+    clearTimeout(this.clockTimer);
     this.session = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
@@ -299,6 +385,8 @@ class ClimateManagerPanel extends HTMLElement {
     this.render();
   }
   render() {
+    clearTimeout(this.clockTimer);
+    this.readings.clear();
     const rooms = this.config.rooms;
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
@@ -418,90 +506,147 @@ class ClimateManagerPanel extends HTMLElement {
       this.main.append(
         note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
       );
+    const zone = this.ha.config.time_zone;
+    if (this.zone !== zone || !this.formatter) {
+      this.zone = zone;
+      this.formatter = new Intl.DateTimeFormat("fr-FR", {
+        timeZone: zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+    }
+    const today = localTime(this.formatter, new Date());
+    // One browser timer moves every cursor. Only midnight changes the day tracks.
+    const tick = (now) => {
+      if (!this.isConnected) return;
+      if (now.date !== today.date) return this.render();
+      this.main.style.setProperty("--now", now.minute / 14.4 + "%");
+      this.clockTimer = setTimeout(
+        () => tick(localTime(this.formatter, new Date())),
+        60000 - (Date.now() % 60000),
+      );
+    };
+    if (!this.dirty) tick(today);
     this.main.append(
       el("h1", "", this.tab === 3 ? "Analyse des décisions" : "Chauffage par pièce"),
-      grid(
-        ...this.config.rooms.map((r, i) => {
-          const s = this.status[r.id] || {};
-          const next = s.next
-            ? new Date(s.next).toLocaleString("fr-FR", {
-                weekday: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-                timeZone: this.ha.config.time_zone,
-              })
-            : null;
-          const mode = button(s.manual ? "Reprendre en Auto" : "Passer en Manuel", () =>
-            this.request(async () =>
-              this.load(await this.call("mode", { room_id: r.id, manual: !s.manual })),
-            ),
-          );
-          mode.disabled = this.dirty;
-          const state = this.ha.states[r.climate];
-          return card(
-            r.name,
-            row(
-              el("ha-badge", "", (s.simulation ?? r.simulation) ? "Simulation" : "Pilotage actif"),
-              el("ha-badge", "", s.manual ? "Manuel" : "Auto"),
-              s.pending ? el("ha-badge", "", "En attente") : null,
-            ),
-            row(
-              el("span", "reading", temp(s.target)),
-              note("Consigne relevée · " + temp(s.actual)),
-            ),
-            row(
-              [
-                s.profile ? profile(s.profile) : null,
-                s.rule || sources[s.source] || "À enregistrer",
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            ),
-            s.error ? alertBox(s.error) : null,
-            this.tab === 3
-              ? note(
-                  r.climate +
-                    " · Température mesurée " +
-                    temp(state?.attributes.current_temperature),
-                )
-              : null,
-            this.tab === 3
-              ? note(
-                  "Planning · " +
-                    (s.plan || "—") +
-                    " · " +
-                    (s.pending
-                      ? "Confirmation en attente"
-                      : s.manual
-                        ? "Suivi suspendu"
-                        : s.simulation
-                          ? "Aucun ordre transmis"
-                          : s.error
-                            ? "Contrôle nécessaire"
-                            : s.actual === s.target
-                              ? "Consigne conforme"
-                              : "Écart de consigne"),
-                )
-              : null,
-            note(
-              next
-                ? "Prochain créneau · " +
-                    next +
-                    " · " +
-                    profile(s.next_profile) +
-                    " · " +
-                    temp(s.next_target)
-                : "Aucun changement de plage prévu",
-            ),
-            row(
-              button("Réglages", () => this.navigate(1, i)),
-              button("Planning", () => this.navigate(2, i)),
-              mode,
-            ),
-          );
-        }),
-      ),
+      grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))),
     );
+  }
+  roomCard(r, i, today) {
+    const s = this.status[r.id] || {};
+    const simulation = s.simulation ?? r.simulation;
+    const mode = el("ha-switch", "mode", s.manual ? "Manuel" : "Auto");
+    mode.checked = !s.manual;
+    mode.disabled = this.dirty || !this.status[r.id];
+    mode.accessibleLabel = "Pilotage automatique · " + r.name;
+    mode.addEventListener("change", async () => {
+      if (this.busy || mode.disabled) return;
+      const manual = !mode.checked;
+      await this.request(async () => this.load(await this.call("mode", { room_id: r.id, manual })));
+      // On failure the original card is still mounted.
+      if (mode.isConnected) mode.checked = !s.manual;
+    });
+    mode.title = s.manual ? "Reprendre en Auto" : "Passer en Manuel";
+    const top = el(
+      "div",
+      "room-top",
+      el("div", "room-symbol", icon(roomIcon(this.ha, r))),
+      el(
+        "div",
+        "room-title",
+        el("h2", "", r.name),
+        el(
+          "small",
+          simulation ? "sim" : "",
+          simulation ? "Simulation" : s.manual ? "Suivi suspendu" : "Pilotage actif",
+        ),
+      ),
+      mode,
+    );
+    const measured = el(
+      "strong",
+      "",
+      temp(this.ha.states[r.climate]?.attributes.current_temperature),
+    );
+    this.readings.set(r.climate, measured);
+    const values = el(
+      "div",
+      "values",
+      el(
+        "div",
+        "value",
+        el("small", "", s.manual ? "Consigne relevée" : "Consigne"),
+        el("strong", "", temp(s.manual ? s.actual : s.target)),
+      ),
+      el("div", "value", el("small", "", "Mesurée"), measured),
+    );
+    const source = s.rule || sources[s.source] || "À enregistrer";
+    const name = s.profile && profile(s.profile);
+    const caption = name && name !== source ? name + " · " + source : source;
+    const reason = row(
+      el("span", "", caption),
+      !s.manual && s.actual !== s.target ? el("small", "", "Relevée " + temp(s.actual)) : null,
+      s.pending ? el("ha-badge", "", "En attente") : null,
+    );
+    reason.classList.add("reason");
+    const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
+    const info = el("div", "mini-info");
+    if (plan) {
+      const bar = el("div", "timeline", dayTrack(plan.week[today.day]));
+      bar.setAttribute("role", "img");
+      bar.setAttribute("aria-label", "Planning du jour · " + s.plan + " · " + days[today.day]);
+      info.append(bar);
+    }
+    let next = "Aucun changement prévu";
+    if (s.next) {
+      const when = localTime(this.formatter, new Date(s.next));
+      const day = when.date === today.date ? "" : days[when.day].slice(0, 3).toLowerCase() + ". ";
+      next =
+        day + clock(when.minute) + " · " + profile(s.next_profile) + " · " + temp(s.next_target);
+    }
+    info.append(el("div", "next", icon("mdi:clock-outline"), next));
+    const settings = button("Réglages", () => this.navigate(1, i));
+    const planning = button("Planning", () => this.navigate(2, i));
+    settings.prepend(icon("mdi:cog-outline", "start"));
+    planning.prepend(icon("mdi:calendar-month", "start"));
+    const room = el(
+      "ha-card",
+      "compact",
+      top,
+      values,
+      reason,
+      info,
+      s.error ? alertBox(s.error) : null,
+      this.tab === 3 ? note(r.climate + " · Consigne relevée " + temp(s.actual)) : null,
+      this.tab === 3
+        ? note(
+            "Planning · " +
+              (s.plan || "—") +
+              " · " +
+              (s.pending
+                ? "Confirmation en attente"
+                : s.manual
+                  ? "Suivi suspendu"
+                  : simulation
+                    ? "Aucun ordre transmis"
+                    : s.error
+                      ? "Contrôle nécessaire"
+                      : s.actual === s.target
+                        ? "Consigne conforme"
+                        : "Écart de consigne"),
+          )
+        : null,
+      el("div", "room-actions", settings, planning),
+    );
+    room.style.setProperty(
+      "--room-color",
+      colors.get(s.profile) || (s.profile && s.profile !== "off" ? "#ad81cc" : "#849da8"),
+    );
+    return room;
   }
 
   // HA loads the appropriate picker/editor lazily for each selector schema.
@@ -878,18 +1023,7 @@ class ClimateManagerPanel extends HTMLElement {
     const p = r.plans[this.plan];
     const slots = p.week[this.day];
     const preview = p.week.map((day, i) => {
-      const track = el("div", "track");
-      for (const s of day) {
-        const segment = el("span");
-        const caption = typeof s.target === "number" ? temp(s.target) : profile(s.target);
-        segment.title = clock(s.start) + " – " + clock(s.end) + " · " + caption;
-        Object.assign(segment.style, {
-          left: s.start / 14.4 + "%",
-          width: (s.end - s.start) / 14.4 + "%",
-          background: colors.get(s.target) || "#ad81cc",
-        });
-        track.append(segment);
-      }
+      const track = dayTrack(day);
       return el(
         "div",
         "day",
