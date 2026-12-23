@@ -1,0 +1,160 @@
+# API WebSocket de Climate Manager · version 1
+
+Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les commandes ci-dessous demandent une session administrateur. Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
+
+## Opérations
+
+| Champ `type` | Paramètres supplémentaires | Effet |
+|---|---|---|
+| `climate_manager/get` | Aucun | Lire la configuration, la révision et les décisions. |
+| `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
+| `climate_manager/import` | `yaml` (chaîne de 262 144 caractères au maximum) | Préparer une configuration à partir des instances du blueprint, sans l’enregistrer. Consulter `config` et `warnings` avant toute écriture. |
+| `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
+| `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le drapeau de simulation reste indépendant. |
+
+### Lire les décisions
+
+```js
+const snapshot = await hass.callWS({ type: "climate_manager/get" });
+if (snapshot.version !== 1) throw new Error("Version d’API inconnue");
+
+for (const room of snapshot.config.rooms) {
+  const decision = snapshot.status[room.id];
+  console.log(room.name, room.simulation, decision?.source, decision?.target);
+}
+```
+
+Le champ `version` décrit le contrat d’API. Le champ `revision` accompagne les éditions de la configuration. Conserver la révision reçue **au début de l’édition**. En cas de conflit, relire la configuration et proposer la fusion des changements. Un nouvel envoi automatique de l’ancien document avec la dernière révision écraserait les modifications concurrentes.
+
+### Suivre les décisions
+
+L’abonnement envoie les champs `revision` et `status`. Charger la configuration avec `get` et préserver le brouillon local quand la révision change. Le client se désabonne lorsqu’il quitte la vue.
+
+```js
+const stop = await hass.connection.subscribeMessage(
+  ({ revision, status }) => console.log(revision, status),
+  { type: "climate_manager/subscribe" }
+);
+// À la fermeture de la vue
+await stop();
+```
+
+### Modifier une pièce en simulation
+
+```js
+const current = await hass.callWS({ type: "climate_manager/get" });
+const config = structuredClone(current.config);
+const room = config.rooms.find(item => item.id === "atelier");
+if (!room?.simulation) throw new Error("Pièce absente ou déjà en pilotage");
+room.profiles.home = 21;
+const updated = await hass.callWS({
+  type: "climate_manager/save",
+  revision: current.revision,
+  config
+});
+```
+
+`save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée à un autre thermostat doit d’abord être enregistrée avec `simulation: true`. Vérifier ensuite la cible et arrêter le pilote précédent avant de passer `simulation` à `false`. Les commandes `mode` et `save` renvoient le même format que `get`.
+
+En cas d’erreur `invalid_config`, lire le message et vérifier la configuration ou sa révision. Si l’intégration est indisponible (`not_loaded`), vérifier son chargement. Pour `operation_failed`, consulter les journaux Home Assistant et relire l’état avant toute nouvelle action.
+
+## Exemple de configuration
+
+```json
+{
+  "mode_entity": "input_select.mode_maison",
+  "return_entity": "input_datetime.retour_vacances",
+  "rooms": [
+    {
+      "id": "atelier",
+      "name": "Atelier",
+      "climate": "climate.atelier",
+      "contacts": ["binary_sensor.atelier_fenetre"],
+      "delay": 2,
+      "simulation": true,
+      "profiles": {
+        "home": 20.5,
+        "idle": 18,
+        "night": 17,
+        "away": 16,
+        "vacances": 15,
+        "Lecture": 21
+      },
+      "advance": 3.5,
+      "plans": [
+        {
+          "name": "Standard",
+          "conditions": [],
+          "week": [
+            [{"start": 420, "end": 540, "target": "home"}],
+            [],
+            [],
+            [],
+            [],
+            [{"start": 600, "end": 720, "target": 19.5}],
+            [{"start": 840, "end": 1080, "target": "idle"}]
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "nom": "Séchage",
+          "conditions": [
+            {"condition": "numeric_state", "entity_id": "sensor.atelier_humidite", "above": 65}
+          ],
+          "temperature": 19,
+          "minimum": true
+        }
+      ]
+    }
+  ]
+}
+```
+
+- Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
+- `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
+- Les profils de base sont `home`, `idle`, `night` et `away`. Le profil `vacances` est facultatif. Définir les températures de profil de 10 à 25 °C par pas de 0,5 °C.
+- `plans[0]` est la semaine de base. La première variante valide parmi les suivantes la remplace. Une semaine contient sept tableaux, du lundi au dimanche.
+- Les limites de créneaux sont des minutes locales de 0 à 1 440. Trier les créneaux par début croissant, sans chevauchement. Le début est inclus et la fin exclue. Dans l’exemple, le lundi de 7 h à 9 h suit Confort. Le samedi de 10 h à midi vise 19,5 °C. Le dimanche de 14 h à 18 h suit un créneau Éco explicite. Les intervalles vides suivent aussi la température Éco.
+- Dans une règle, `profil` désigne une clé de profil. Pour une valeur fixe, utiliser `temperature` et omettre `profil`. Avec `minimum: true`, la règle maintient toute consigne déjà supérieure.
+
+## Conditions des règles et variantes
+
+Les conditions d’une liste se combinent avec ET. Les groupes `and`, `or` et `not` acceptent un tableau `conditions`. Un groupe `not` réussit quand aucune de ses conditions ne correspond. Une donnée requise indisponible rend le groupe inapplicable, y compris dans une négation.
+
+| Type | Champs usuels |
+|---|---|
+| `state` | `entity_id`, `state`, éventuellement `attribute`. Pour plusieurs entités, utiliser `match` avec `all` ou `any`. |
+| `numeric_state` | `entity_id`, éventuellement `attribute`, borne stricte `above` ou `below` ou les deux. Une borne peut référencer une entité numérique. |
+| `time` | `after`, `before` au format `HH:MM` ou `HH:MM:SS`, et/ou `weekday` avec `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. |
+
+Pour une règle dépendant du créneau courant, `schedule.internal` désigne le planning de la pièce à l’intérieur du moteur. Il ne faut créer aucune entité de ce nom dans Home Assistant. La condition ci-dessous ne vise que les créneaux Éco explicites. Dans une période vide, le planning est à `off` et son attribut `target` est absent, même si la consigne de repli vient du profil Éco.
+
+```json
+{
+  "nom": "Lecture le dimanche",
+  "conditions": [
+    {"condition": "time", "weekday": ["sun"], "after": "15:00", "before": "17:00"},
+    {"condition": "state", "entity_id": "input_select.mode_maison", "state": "Présent"},
+    {"condition": "state", "entity_id": "schedule.internal", "attribute": "target", "state": "idle"}
+  ],
+  "profil": "Lecture",
+  "minimum": false
+}
+```
+
+Les conditions Jinja et les durées `for` non nulles ne sont pas prises en charge. Lors de l’import YAML, entourer les états textuels comme `"on"` et `"off"` de guillemets.
+
+## État d’une pièce
+
+Les clés de `status` sont les identifiants des pièces. Prévoir un état absent ou partiel au démarrage et afficher les erreurs de l’API sans réessayer automatiquement une commande de pilotage.
+
+| Champ | Sens |
+|---|---|
+| `plan`, `next` | Planning choisi et date du prochain changement de créneau au format ISO 8601, si elle existe. |
+| `next_profile`, `next_target` | Profil et consigne du prochain créneau. Le mode, les contacts et les règles pourront modifier la décision à cette heure. |
+| `source`, `profile`, `rule` | Origine de la cible, profil et nom de règle le cas échéant. |
+| `target`, `actual` | Consigne calculée et consigne rapportée par le thermostat. Une valeur peut être numérique, `"off"` ou `null`. |
+| `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
+
+Utiliser `config.rooms[].simulation` pour savoir si les commandes sont autorisées. Une cible calculée peut différer de la consigne observée, même lorsque la simulation fonctionne correctement.

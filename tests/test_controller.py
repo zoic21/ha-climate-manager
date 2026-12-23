@@ -1,0 +1,210 @@
+"""Protocol tests with explicit timestamps. No real-time sleeps or hardware calls."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import pytest_asyncio
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from custom_components.climate_manager.controller import Controller
+from custom_components.climate_manager.engine import control
+
+
+def cycle(memory, actual, now, target=20.5, **overrides):
+    status = {"target": target, "simulation": False, "error": None, **overrides}
+    return control(memory, actual, status, now)
+
+
+def test_confirm_deadlines_are_absolute_even_after_late_echoes():
+    memory = {}
+    for now, actual, command, wake in [
+        (0, 18, 20.5, 30),
+        (18, 20.5, None, 30),
+        (30, 18, 20.5, 90),
+        (30, 18, None, 90),
+        (45, 20.5, None, 90),
+        (90, 18, 20.5, 120),
+        (115, 20.5, None, 120),
+        (120, 20.5, None, None),
+    ]:
+        memory, sent, scheduled = cycle(memory, actual, now)
+        assert (sent, scheduled) == (command, wake)
+    assert memory == {"order": 20.5}
+    assert cycle(memory, 22, 126) == ({"manual": True}, None, None)
+
+
+def test_missed_intervals_do_not_cause_bursts_or_loop_at_timeout():
+    memory, _, _ = cycle({}, 18, 0)
+    memory, sent, wake = cycle(memory, 18, 98)
+    assert (sent, wake) == (20.5, 120)
+    assert cycle(memory, 18, 100)[1:] == (None, 120)
+    status = {"target": 20.5, "simulation": False, "error": None}
+    assert control(memory, 18, status, 120)[1:] == (None, 1800)
+    assert status["error"]
+    assert cycle(memory, 18, 1800)[1:] == (20.5, 1830)
+
+
+def test_new_target_gets_own_deadlines_and_tolerates_previous_reply():
+    memory, _, _ = cycle({}, 18, 0)
+    memory, sent, wake = cycle(memory, 18, 10, target="off")
+    assert (sent, wake) == ("off", 40)
+    assert cycle(memory, 20.5, 20, target="off")[1:] == (None, 40)
+    assert cycle(memory, 22, 20, target="off")[0] == {"manual": True}
+    assert cycle(memory, 18, 40, simulation=True) == ({}, None, None)
+
+
+@pytest_asyncio.fixture
+async def clock(tmp_path, monkeypatch):
+    hass = HomeAssistant(str(tmp_path))
+    await hass.async_start()
+    now = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=2)
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    room = {
+        "id": "a",
+        "climate": "climate.a",
+        "simulation": False,
+        "contacts": [],
+        "delay": 0,
+        "plans": [{"name": "Normal", "week": [[]] * 7, "conditions": []}],
+        "rules": [],
+        "profiles": {"idle": 20, "away": 16, "night": 17, "home": 21},
+        "advance": 0,
+    }
+    config = {"rooms": [room], "mode_entity": "input_select.mode", "return_entity": ""}
+    hass.states.async_set("input_select.mode", "Présent")
+    attrs = {"temperature": 20, "hvac_modes": ["heat", "off"], "supported_features": 1}
+    hass.states.async_set("climate.a", "heat", attrs)
+    calls = []
+
+    async def record(call):
+        calls.append(call.data.get("temperature", call.data.get("hvac_mode")))
+
+    async def save():
+        pass
+
+    async def advance(seconds):
+        nonlocal now
+        now += timedelta(seconds=seconds)
+        await controller._refresh("a")
+        await hass.async_block_till_done()
+
+    hass.services.async_register("climate", "set_temperature", record)
+    hass.services.async_register("climate", "set_hvac_mode", record)
+    controller = Controller(hass, config, {}, save, lambda: None)
+    await controller.async_start()
+    try:
+        yield controller, hass, attrs, calls, advance
+    finally:
+        await controller.async_stop()
+        await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_mode_needs_one_stable_minute(clock):
+    ctrl, hass, _, calls, advance = clock
+    await ctrl.async_mode("a", True)
+    hass.states.async_set(
+        "input_select.mode", "Absent", timestamp=dt_util.now().timestamp()
+    )
+    await hass.async_block_till_done()
+    await advance(59)
+    assert ctrl.status["a"]["manual"] and not calls
+    await advance(1)
+    assert not ctrl.status["a"]["manual"]
+    assert calls == [16]
+    await advance(30)
+    assert calls == [16, 16]
+
+
+@pytest.mark.asyncio
+async def test_resume_while_unavailable_and_manual_during_retry(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    hass.states.async_set("climate.a", "unavailable")
+    await ctrl.async_mode("a", True)
+    await ctrl.async_mode("a", False)
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        attrs | {"temperature": 22},
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    assert not calls
+    await advance(30)
+    assert calls == [20]
+    await ctrl.async_mode("a", True)
+    await advance(90)
+    assert calls == [20]
+    hass.states.async_set("climate.a", "heat", attrs | {"temperature": 5})
+    await hass.async_block_till_done()
+    assert calls == [20, 20]
+
+
+def test_pending_timer_is_not_lost_while_contact_waits():
+    memory, _, _ = cycle({}, 18, 0)
+    assert cycle(memory, 18, 10, error="Ouverture")[1:] == (None, 30)
+    assert cycle(memory, None, 45, error="Indisponible")[1:] == (None, 90)
+    assert cycle(memory, None, 90)[1:] == (None, 120)
+    assert cycle(memory, None, 120)[1:] == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_startup_at_five_and_ambient_reading_do_not_reset_timer(clock):
+    ctrl, hass, attrs, calls, _ = clock
+    await ctrl.async_stop()
+    hass.states.async_set("climate.a", "heat", attrs | {"temperature": 5})
+    replacement = Controller(
+        hass, ctrl.config, {"a": {"manual": True}}, ctrl.save, ctrl.notify
+    )
+    try:
+        await replacement.async_start()
+        await hass.async_block_till_done()
+        timer = replacement._timers["a"]
+        hass.states.async_set(
+            "climate.a", "heat", attrs | {"temperature": 5, "current_temperature": 21.5}
+        )
+        await hass.async_block_till_done()
+        assert replacement._timers["a"] == timer
+        assert calls == [20]
+    finally:
+        await replacement.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_pending_manual_resume_with_open_window(clock):
+    ctrl, hass, _, calls, advance = clock
+    await ctrl.async_mode("a", True)
+    ctrl.planners["a"].room["contacts"] = ["binary_sensor.window"]
+    hass.states.async_set("binary_sensor.window", "on")
+    hass.states.async_set(
+        "input_select.mode", "Absent", timestamp=dt_util.now().timestamp()
+    )
+    await hass.async_block_till_done()
+    assert ctrl._timers["a"][0] <= dt_util.now().timestamp() + 60
+    await advance(60)
+    assert not ctrl.status["a"]["manual"]
+    assert ctrl.status["a"]["target"] == "off"
+    assert calls == ["off"]
+
+
+@pytest.mark.asyncio
+async def test_storage_hold_requires_explicit_retry(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    save = ctrl.save
+
+    async def broken_store():
+        raise OSError("no space")
+
+    ctrl.save = broken_store
+    hass.states.async_set("climate.a", "heat", attrs | {"temperature": 5})
+    await hass.async_block_till_done()
+    ctrl.save = save
+    await advance(1800)
+    assert not calls and ctrl.status["a"]["error"]
+    await ctrl.async_mode("a", False)
+    await hass.async_block_till_done()
+    assert calls == [20]
+    assert not ctrl.status["a"]["error"]

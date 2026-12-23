@@ -1,0 +1,12 @@
+{
+  "title": "Climate Manager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurer Climate Manager",
+        "description": "Ouvrez Climate Manager dans la barre latérale pour ajouter vos pièces. Chaque pièce démarre en simulation."
+      }
+    },
+    "abort": {"single_instance_allowed": "Climate Manager est déjà configuré."}
+  }
+}

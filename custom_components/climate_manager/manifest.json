@@ -1,0 +1,14 @@
+{
+  "domain": "climate_manager",
+  "name": "Climate Manager",
+  "codeowners": ["@zoic21"],
+  "config_flow": true,
+  "dependencies": ["climate", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/zoic21/ha-climate-manager",
+  "integration_type": "helper",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/zoic21/ha-climate-manager/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0-beta.1"
+}

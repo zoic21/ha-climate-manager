@@ -1,0 +1,227 @@
+"""Drive the actual HA frontend and Climate Manager WebSocket API on loopback."""
+
+import json
+import os
+from unittest.mock import AsyncMock
+
+import pytest
+from homeassistant.components.websocket_api import commands
+from playwright.async_api import async_playwright, expect
+
+
+async def open_panel(page, hass, url):
+    user = await hass.auth.async_create_user("Test", group_ids=["system-admin"])
+    refresh = await hass.auth.async_create_refresh_token(user, client_id=url + "/")
+    tokens = {
+        "hassUrl": url,
+        "clientId": url + "/",
+        "access_token": hass.auth.async_create_access_token(refresh),
+        "expires": 4102444800000,
+        "expires_in": 1800,
+        "refresh_token": refresh.token,
+        "token_type": "Bearer",
+    }
+    await page.add_init_script(
+        f"if (location.origin === {json.dumps(url)}) {{"
+        f"localStorage.setItem('hassTokens', JSON.stringify({json.dumps(tokens)}));"
+        "localStorage.setItem('selectedLanguage', JSON.stringify('fr'));}"
+    )
+    await page.goto(url + "/climate-manager", wait_until="domcontentloaded")
+    panel = page.locator("climate-manager-panel")
+    await panel.locator("ha-card").first.wait_for()
+    return panel
+
+
+async def fits(panel):
+    assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
+        ...el.shadowRoot.querySelectorAll('ha-card, article, footer')]
+        .every(n => n.scrollWidth <= n.clientWidth + 1)""")
+    await expect(panel.locator("footer")).to_be_in_viewport()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("engine", "width"),
+    [("chromium", 375), ("chromium", 1280), ("webkit", 390), ("webkit", 1440)],
+)
+async def test_create_edit_and_compare(climate_server, monkeypatch, engine, width):
+    hass, entry, url = climate_server
+    # The unrelated service catalogue imports optional camera and voice libraries.
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    hass.states.async_set(
+        "climate.office",
+        "heat",
+        {
+            "friendly_name": "Bureau",
+            "current_temperature": 19,
+            "temperature": 18,
+            "hvac_modes": ["heat", "off"],
+            "min_temp": 5,
+            "max_temp": 25,
+            "target_temp_step": 0.5,
+            "supported_features": 1,
+        },
+    )
+    hass.states.async_set(
+        "sensor.humidity",
+        "50",
+        {"friendly_name": "Humidité", "unit_of_measurement": "%"},
+    )
+    hass.states.async_set("binary_sensor.window", "off", {"friendly_name": "Fenêtre"})
+    hass.states.async_set("climate.bedroom", "heat", {"friendly_name": "Chambre"})
+    hass.states.async_set("input_select.mode_maison", "Présent")
+    mobile = width < 600
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(f"{engine.upper()}_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            locale="fr-FR",
+            has_touch=mobile,
+            is_mobile=mobile,
+            service_workers="block",
+            color_scheme="dark" if mobile else "light",
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_default_timeout(12000)
+        panel = await open_panel(page, hass, url)
+
+        def button(name):
+            return panel.get_by_role("button", name=name, exact=True)
+
+        async def click(name):
+            if mobile:
+                await button(name).tap()
+            else:
+                await button(name).click()
+
+        async def entity(section, name):
+            await section.locator("ha-entity-picker").first.click()
+            await page.get_by_text(name, exact=True).last.click()
+
+        async def choose(section, option):
+            await section.click()
+            await section.get_by_text(option, exact=True).last.click()
+
+        await click("Ajouter une pièce")
+        room_name = panel.get_by_role("textbox", name="Nom de la pièce")
+        await room_name.fill("Bureau")
+        await entity(panel.locator("ha-form").first, "Bureau")
+        await panel.get_by_text("Bureau", exact=True).first.wait_for()
+        await entity(panel.locator("ha-entities-picker"), "Fenêtre")
+        await panel.get_by_text("Fenêtre", exact=True).first.wait_for()
+        await fits(panel)
+        await click("Ajouter une règle")
+        rule = panel.locator(".conditions")
+        await entity(rule, "Humidité")
+        await choose(rule.locator("ha-select"), "Supérieur à")
+        await panel.get_by_role("spinbutton", name="Seuil").fill("57")
+        await click("Éditeur Home Assistant")
+        native = panel.locator("ha-automation-condition")
+        await native.get_by_role("button", name="Ajouter une condition").wait_for()
+        heading = native.get_by_role("heading").first
+        await expect(heading).to_be_in_viewport()
+        await heading.click()
+        threshold = native.get_by_role("spinbutton", name="Au-dessus de")
+        await expect(threshold).to_have_value("57")
+        await threshold.fill("58")
+        await threshold.blur()
+        await expect(heading).to_contain_text("58")
+        await fits(panel)
+        await click("Éditeur JSON")
+        await expect(panel.locator(".cm-content")).to_contain_text("sensor.humidity")
+        await click("Éditeur simple")
+        await click("Ajouter une condition")
+        await entity(rule.locator("article").last, "Planning de la pièce")
+        await choose(rule.locator("ha-select").last, "Éco")
+        await click("Ouvrir le planning")
+        await click("Ajouter un créneau")
+        await expect(panel.get_by_role("textbox", name="Fin")).to_have_value("24:00")
+        await panel.get_by_role("textbox", name="Début").fill("25:10")
+        await click("Diviser")
+        await click("Mardi")
+        await expect(panel.get_by_role("textbox", name="Début")).to_have_value("25:10")
+        await panel.get_by_role("textbox", name="Début").fill("07:00")
+        await panel.get_by_role("textbox", name="Fin").fill("09:00")
+        await click("Diviser")
+        await choose(panel.locator("article ha-select").last, "Éco · 19 °C")
+        await panel.locator("ha-checkbox").first.click()
+        await click("Copier la journée")
+        dialog = panel.locator("ha-dialog")
+        await dialog.get_by_role("button", name="Copier", exact=True).click()
+        await dialog.wait_for(state="detached")
+        await fits(panel)
+        await click("Enregistrer")
+        await button("Réglages").wait_for()
+        await panel.locator("ha-badge:defined").first.wait_for()
+        manager = entry.runtime_data
+        room = manager.config["rooms"][0]
+        assert room["simulation"] and room["name"] == "Bureau"
+        assert room["climate"] == "climate.office" and room["contacts"] == [
+            "binary_sensor.window"
+        ]
+        assert room["rules"][0]["conditions"] == [
+            {"condition": "numeric_state", "entity_id": "sensor.humidity", "above": 58},
+            {
+                "condition": "state",
+                "entity_id": "schedule.internal",
+                "attribute": "target",
+                "state": "idle",
+            },
+        ]
+        week = room["plans"][0]["week"]
+        assert (
+            week[0]
+            == week[1]
+            == [
+                {"start": 420, "end": 480, "target": "home"},
+                {"start": 480, "end": 540, "target": "idle"},
+            ]
+        )
+        await panel.get_by_role("tab", name="Analyse").click()
+        await panel.get_by_text("Température mesurée", exact=False).wait_for()
+        await click("Réglages")
+        await click("Créer un profil")
+        await dialog.get_by_role("textbox", name="Nom du profil").fill("Sport")
+        await dialog.get_by_role("button", name="Créer", exact=True).click()
+        await dialog.wait_for(state="detached")
+        await panel.get_by_role("spinbutton", name="Sport").wait_for()
+        await room_name.fill("Nouveau")
+        # A concurrent save must warn the editor without overwriting local changes.
+        await manager.replace(manager.revision, {**manager.config, "rooms": []})
+        await panel.get_by_text(
+            "Configuration modifiée ailleurs", exact=False
+        ).wait_for()
+        await expect(room_name).to_have_value("Nouveau")
+        await click("Annuler")
+        await dialog.get_by_role("button", name="Abandonner").click()
+        await panel.get_by_text("Configurer le chauffage").wait_for()
+        # Restoring a blueprint only prepares a draft. Reassignment always resets simulation.
+        await click("Importer")
+        editor = panel.locator("ha-code-editor .cm-content")
+        await editor.click()
+        await page.keyboard.insert_text(
+            "use_blueprint:\n  path: loic/thermostat.yaml\n  input:\n"
+            "    thermostat: climate.office\n    schedule: schedule.test\n"
+            "    mode_maison: input_select.mode_maison"
+        )
+        await click("Prévisualiser")
+        await click("Ajouter au brouillon")
+        assert manager.config["rooms"] == []
+        await panel.locator("ha-form ha-switch").first.click()
+        await expect(panel.get_by_role("switch", name="Simulation")).not_to_be_checked()
+        await click("Enregistrer")
+        await dialog.get_by_role("button", name="Annuler").click()
+        await dialog.wait_for(state="detached")
+        await entity(panel.locator("ha-form").first, "Chambre")
+        await expect(panel.get_by_role("switch", name="Simulation")).to_be_checked()
+        await click("Enregistrer")
+        await button("Réglages").wait_for()
+        assert manager.config["rooms"][0]["climate"] == "climate.bedroom"
+        assert manager.config["rooms"][0]["simulation"]
+        assert not errors
+        await browser.close()

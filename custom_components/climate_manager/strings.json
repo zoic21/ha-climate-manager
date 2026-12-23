@@ -1,0 +1,12 @@
+{
+  "title": "Climate Manager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Climate Manager",
+        "description": "Open Climate Manager in the sidebar to add rooms. Each room starts in simulation mode."
+      }
+    },
+    "abort": {"single_instance_allowed": "Climate Manager is already configured."}
+  }
+}

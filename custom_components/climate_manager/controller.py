@@ -1,0 +1,348 @@
+"""One event-driven controller per HA entry, with a durable command journal."""
+
+import asyncio
+import logging
+from collections import defaultdict
+from datetime import UTC, datetime
+from math import isclose
+
+from homeassistant.components.climate import ClimateEntityFeature
+from homeassistant.const import EVENT_CALL_SERVICE, UnitOfTemperature
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
+from homeassistant.util import dt as dt_util
+
+from .conditions import number
+from .engine import MISSING, Planner, control
+
+_LOGGER = logging.getLogger(__name__)
+DEVICE_FIELDS = (
+    "hvac_modes",
+    "supported_features",
+    "min_temp",
+    "max_temp",
+    "target_temp_step",
+    "temperature",
+)
+USER_ACTIONS = {"set_temperature", "set_hvac_mode", "turn_on", "turn_off", "toggle"}
+
+
+def _actual(state):
+    if state is None or state.state in MISSING:
+        return None
+    if state.state == "off":
+        return "off"
+    try:
+        return number(state.attributes.get("temperature"))
+    except ValueError:
+        return None
+
+
+def _check_device(hass, device, target):
+    """Return a reason for holding the command instead of silently rounding a target."""
+    if _actual(device) is None:
+        return "Thermostat ou consigne indisponible"
+    if device.state not in ("heat", "off"):
+        return "Mode du thermostat incompatible"
+    if hass.config.units.temperature_unit != UnitOfTemperature.CELSIUS:
+        return "Configurer Home Assistant en degrés Celsius"
+    attrs = device.attributes
+    modes = attrs.get("hvac_modes") or []
+    if (
+        not isinstance(modes, (list, tuple, set))
+        or "heat" not in modes
+        or (target == "off" and "off" not in modes)
+    ):
+        return "Mode demandé non pris en charge"
+    if target == "off":
+        return None
+    features = attrs.get("supported_features")
+    if (
+        not isinstance(features, int)
+        or not features & ClimateEntityFeature.TARGET_TEMPERATURE
+    ):
+        return "Consigne simple non prise en charge"
+    try:
+        low = number(attrs.get("min_temp", 0))
+        high = number(attrs.get("max_temp", 100))
+        if not low <= target <= high:
+            return "Consigne hors limites du thermostat"
+        if attrs.get("target_temp_step") is not None:
+            step = number(attrs["target_temp_step"])
+            if step <= 0 or not isclose(
+                (target - low) / step, round((target - low) / step), abs_tol=1e-6
+            ):
+                return "Pas de consigne incompatible"
+    except ValueError, OverflowError:
+        return "Caractéristiques du thermostat invalides"
+    return None
+
+
+class Controller:
+    """Coalesce concurrent inputs and serialize state transitions before dispatch."""
+
+    def __init__(self, hass, config, memory, save, notify):
+        self.hass = hass
+        self.config = config
+        self.memory = memory
+        self.save = save
+        self.notify = notify
+        self.status = {}
+        self.planners = {r["id"]: Planner(config, r) for r in config["rooms"]}
+        self._watched = defaultdict(set)
+        for key, planner in self.planners.items():
+            for entity in planner.entities:
+                self._watched[entity].add(key)
+        self._timers = {}
+        self._listeners = []
+        self._lock = asyncio.Lock()
+        self._active = False
+        self._queued = set()
+        self._slots = {}
+        self._mode_at = {}
+        self._ready_at = {}
+        self._override = {}
+        self._blocked = {key for key, state in memory.items() if state.get("blocked")}
+
+    def inherit_holds(self, previous, kept):
+        """Keep pending holds while replacing listeners after a panel edit."""
+        for key in kept:
+            if key in previous._ready_at:
+                self._ready_at[key] = previous._ready_at[key]
+            if (
+                self.config["mode_entity"] == previous.config["mode_entity"]
+                and key in previous._mode_at
+            ):
+                self._mode_at[key] = previous._mode_at[key]
+            if key in previous._override:
+                self._override[key] = previous._override[key]
+
+    async def async_start(self):
+        """Listen before reading any state, so changes during disk writes are seen."""
+        self._active = True
+        self._listeners = [
+            async_track_state_change_event(self.hass, self._watched, self._change),
+            self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._service),
+        ]
+        for key in self.planners:
+            await self._refresh(key)
+
+    async def async_stop(self):
+        """Drain in-progress journal writes, disallowing all further sends."""
+        self._active = False
+        for cancel in self._listeners:
+            cancel()
+        for _, cancel in self._timers.values():
+            cancel()
+        self._listeners.clear()
+        self._timers.clear()
+        async with self._lock:
+            self._queued.clear()
+
+    async def async_mode(self, room_id, manual):
+        if (
+            not self._active
+            or room_id not in self.planners
+            or not isinstance(manual, bool)
+        ):
+            raise ValueError("Pièce ou mode invalide")
+        if not manual:
+            self._blocked.discard(room_id)
+        self._override[room_id] = manual
+        await self._refresh(room_id)
+
+    @callback
+    def _queue(self, key):
+        if self._active and key not in self._queued:
+            self._queued.add(key)
+            self.hass.async_create_task(self._refresh(key), eager_start=False)
+
+    @callback
+    def _change(self, event):
+        e = event.data["entity_id"]
+        old, new = event.data["old_state"], event.data["new_state"]
+        before = old.state if old else None
+        after = new.state if new else None
+        for key in self._watched[e]:
+            planner = self.planners[key]
+            if e == planner.mode and before != after:
+                if before not in MISSING and after not in MISSING:
+                    self._mode_at[key] = new.last_changed.timestamp() + 60
+                else:
+                    self._mode_at.pop(key, None)
+            if e == planner.room["climate"]:
+                # Ignore ambient readings unless a condition explicitly watches the device.
+                if (
+                    before == after
+                    and old
+                    and new
+                    and e not in planner.conditions.entities
+                    and all(
+                        old.attributes.get(a) == new.attributes.get(a)
+                        for a in DEVICE_FIELDS
+                    )
+                ):
+                    continue
+                if before in MISSING and after not in MISSING and old:
+                    self._ready_at[key] = new.last_changed.timestamp() + 30
+                if before != after or _actual(new) != _actual(old):
+                    if after == "heat" and _actual(new) == 5:
+                        self._override[key] = False
+                    elif new and new.context.user_id and after not in MISSING:
+                        self._override[key] = True
+            self._queue(key)
+
+    @callback
+    def _service(self, event):
+        data = event.data
+        if (
+            not event.context.user_id
+            or data.get("domain") != "climate"
+            or data.get("service") not in USER_ACTIONS
+        ):
+            return
+        args = data.get("service_data", {})
+        targets = args.get("entity_id") or []
+        if isinstance(targets, str):
+            targets = [part.strip() for part in targets.split(",")]
+        if (
+            data["service"] == "set_temperature"
+            and args.get("hvac_mode", "heat") == "heat"
+            and args.get("temperature") == 5
+        ):
+            return  # resume only when the device actually reports 5 °C
+        for key, planner in self.planners.items():
+            if planner.room["climate"] in targets or "all" in targets:
+                self._override[key] = True
+                self._queue(key)
+
+    def _arm(self, key, deadline):
+        @callback
+        def wake(_):
+            self._timers.pop(key, None)
+            self._queue(key)
+
+        if key in self._timers:
+            current, cancel = self._timers[key]
+            if current == deadline:
+                return
+            cancel()
+        timer = async_track_point_in_utc_time(
+            self.hass, wake, datetime.fromtimestamp(deadline, UTC)
+        )
+        self._timers[key] = deadline, timer
+
+    async def _refresh(self, key):
+        async with self._lock:
+            self._queued.discard(key)
+            if not self._active:
+                return
+            now = dt_util.now()
+            stamp = now.timestamp()
+            planner = self.planners[key]
+            state = self.hass.states.get
+            status, slot, deadline = planner.evaluate(now, state)
+            climate = planner.room["climate"]
+            device = state(climate)
+            actual = _actual(device)
+            status["actual"] = actual
+
+            # Only real schedule transitions and stable mode changes lift a hold.
+            resume = self._slots.get(key, slot) != slot or (
+                key not in self._slots and actual == 5 and device.state == "heat"
+            )
+            self._slots[key] = slot
+            for times in (self._mode_at, self._ready_at):
+                if key not in times:
+                    continue
+                if stamp >= times[key]:
+                    times.pop(key)
+                    if times is self._mode_at:
+                        resume = True
+                else:
+                    deadline = min(deadline, times[key])
+                    if times is self._ready_at or status["target"] != "off":
+                        status["error"] = (
+                            status["error"] or "En attente de stabilisation"
+                        )
+            if not status["error"]:
+                status["error"] = _check_device(self.hass, device, status["target"])
+
+            previous = self.memory.get(key, {})
+            override = self._override.pop(key, None)
+            if key in self._blocked:
+                memory, send, check = {"manual": True, "blocked": True}, None, None
+            elif override is True:
+                memory, send, check = {"manual": True}, None, None
+            else:
+                memory, send, check = control(
+                    previous, actual, status, stamp, resume or override is False
+                )
+            if (
+                send is not None
+                and actual == "off"
+                and previous.get("sent") != memory["sent"]
+            ):
+                # A re-opening valve can report heat with its old target first.
+                try:
+                    memory["intermediate"] = number(device.attributes["temperature"])
+                except KeyError, ValueError:
+                    pass
+            if check is not None:
+                deadline = min(deadline, check)
+            self._arm(key, deadline)
+            if memory != previous:
+                self.memory[key] = memory
+                try:
+                    await self.save()
+                    if send is not None and (
+                        key in self._queued or key in self._override
+                    ):
+                        # Another input arrived while flushing. Let its evaluation
+                        # decide without counting an unsent order.
+                        self.memory[key] = previous
+                        await self.save()
+                        return
+                except HomeAssistantError, OSError:
+                    _LOGGER.exception(
+                        "Échec du journal pour %s, pilotage suspendu", climate
+                    )
+                    self._blocked.add(key)
+                    self.memory[key] = memory = {"manual": True, "blocked": True}
+                    send = None
+            if not self._active:
+                return
+            if key in self._blocked:
+                status["error"] = (
+                    "Journal inaccessible. Vérifiez le stockage puis réactivez Auto."
+                )
+            if send is not None:
+                try:
+                    await self._dispatch(climate, send)
+                except (HomeAssistantError, ValueError) as exc:
+                    _LOGGER.warning("Échec de commande %s : %s", climate, exc)
+                    status["error"] = "Échec de transmission"
+            status.update(manual=bool(memory.get("manual")), pending="sent" in memory)
+            if status["manual"]:
+                status.update(source="manual", profile=None, target=None, rule=None)
+            if self.status.get(key) != status:
+                self.status[key] = status
+                self.notify()
+
+    async def _dispatch(self, climate, target):
+        if target == "off":
+            service, args = "set_hvac_mode", {"hvac_mode": "off"}
+        else:
+            service, args = (
+                "set_temperature",
+                {"hvac_mode": "heat", "temperature": target},
+            )
+        # A slow cloud service must not delay commands to other rooms. Only
+        # thermostat state feedback confirms the request, never RPC completion.
+        await self.hass.services.async_call(
+            "climate", service, {"entity_id": climate, **args}
+        )
