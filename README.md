@@ -31,12 +31,18 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 Pour reprendre des réglages existants, suivre le [guide de migration](docs/migration.md). Pour partir de zéro, essayer une pièce simple.
 
 1. Dans **Configuration → Maison**, renseigner, si nécessaire, les entités communes du mode maison et du retour de vacances. Pour le retour, choisir un assistant `input_datetime` avec date et heure.
-2. Dans **Pièces**, choisir **Ajouter une pièce**, sélectionner le thermostat et ajouter les éventuels contacts de fenêtre. Laisser **Simulation · aucune commande** activée.
-3. Régler Confort à 20,5 °C et Éco à 18 °C. Cliquer sur **Ouvrir le planning**, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort et enregistrer.
+2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Laisser **Simulation · aucune commande** activée et cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
+3. Dans **Profils**, régler Confort à 20,5 °C et Éco à 18 °C avec les boutons − et +. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort et enregistrer.
 4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat. En simulation, elles peuvent être différentes.
 
-**Pour activer le pilotage**, arrêter l’ancien automatisme puis ouvrir **Pièces → Pilotage**. Désactiver **Simulation · aucune commande** pour la pièce concernée, enregistrer et confirmer. Une consigne peut partir immédiatement. Vérifier la mention **Pilotage actif** et la consigne relevée. Une pièce créée ou réaffectée à un autre thermostat doit d’abord être enregistrée en simulation.
+### Modifier une pièce
+
+Sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Ouvrir **Vacances** pour régler sa consigne et l’anticipation du retour. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
+
+**Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Les boutons − et + des températures modifient directement le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
+
+**Pour activer le pilotage**, arrêter l’ancien automatisme puis ouvrir **Pièces → Pilotage**. Désactiver **Simulation · aucune commande** pour la pièce concernée, valider, enregistrer et confirmer. Une consigne peut partir immédiatement. Vérifier la mention **Pilotage actif** et la consigne relevée. Une pièce créée ou réaffectée à un autre thermostat doit d’abord être enregistrée en simulation.
 
 ### Comment la consigne est choisie
 

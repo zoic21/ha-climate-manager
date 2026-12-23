@@ -40,7 +40,7 @@ La première variante dont toutes les conditions sont réunies remplace la semai
 
 ## Exemple de minimum pendant le séchage
 
-Ouvrir **Pièces → Ajouter une règle** et la nommer « Séchage ». Dans **Éditeur JSON**, saisir la liste JSON suivante.
+Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle « Séchage ». Dans **Éditeur JSON**, saisir la liste JSON suivante.
 
 ```json
 [
@@ -51,7 +51,7 @@ Ouvrir **Pièces → Ajouter une règle** et la nommer « Séchage ». Dans **É
 
 Choisir **Température fixe** à 19 °C et cocher **Utiliser comme minimum**. Avec 65 % d’humidité exactement, la règle reste inactive. Au-dessus de ce seuil en Présent, la règle relève une cible à 18 °C jusqu’à 19 °C et conserve une cible déjà à 20,5 °C.
 
-**Monter** et **Descendre** changent la priorité. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en Nuit, Absent ou Vacances.
+S’il existe plusieurs règles, régler **Priorité** dans la fiche de la règle, puis valider. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en Nuit, Absent ou Vacances.
 
 ## Dépendre du créneau courant
 

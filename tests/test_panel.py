@@ -104,6 +104,9 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         async def click(name):
             await activate(button(name))
 
+        async def section(name):
+            await activate(panel.get_by_role("button", name=name).first)
+
         async def entity(section, name):
             await section.locator("ha-entity-picker").first.click()
             await page.get_by_text(name, exact=True).last.click()
@@ -117,9 +120,13 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await room_name.fill("Bureau")
         await entity(panel.locator("ha-form").first, "Bureau")
         await panel.get_by_text("Bureau", exact=True).first.wait_for()
+        await click("Valider")
+        await fits(panel)
+        await section("Ouvertures")
         await entity(panel.locator("ha-entities-picker"), "Fenêtre")
         await panel.get_by_text("Fenêtre", exact=True).first.wait_for()
         await fits(panel)
+        await click("Valider")
         await click("Ajouter une règle")
         rule = panel.locator(".conditions")
         await expect(rule.locator("ha-automation-condition")).to_be_visible()
@@ -154,7 +161,41 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         ).to_be_visible()
         assert "schedule.internal" not in hass.states.async_entity_ids()
         await fits(panel)
-        await click("Ouvrir le planning")
+        await click("Valider")
+        await expect(native).to_have_count(0)
+        await section("Nouvelle règle")
+        await expect(native.get_by_role("heading")).to_have_count(2)
+        await panel.get_by_role("textbox", name="Nom de la règle").fill("Ne pas garder")
+        await click("Annuler")
+        # A profile change should immediately update the collapsed rule's target.
+        await activate(
+            panel.locator("ha-control-number-buttons").first.locator(".plus")
+        )
+        await expect(panel.get_by_role("spinbutton", name="Confort")).to_have_attribute(
+            "aria-valuenow", "21"
+        )
+        await expect(button("Nouvelle règle Confort · 21 °C")).to_be_visible()
+        # Move a new rule to the first position without editing the original.
+        await click("Ajouter une règle")
+        await panel.get_by_role("textbox", name="Nom de la règle").fill("Présence")
+        await choose(panel.locator("ha-select").first, "1")
+        await click("Ajouter le planning de la pièce")
+        await dialog.get_by_role("button", name="Ajouter", exact=True).click()
+        await dialog.wait_for(state="detached")
+        await click("Valider")
+        await expect(
+            panel.locator(".sheet-side ha-list-item-button").first.get_by_role(
+                "button", name="Présence"
+            )
+        ).to_be_visible()
+        await section("Vacances")
+        await activate(panel.locator("ha-switch"))
+        await panel.get_by_role("spinbutton", name="Anticipation du retour").fill("3")
+        await click("Valider")
+        await expect(button("Vacances 16 °C · Retour anticipé de 3 h")).to_be_visible()
+        await fits(panel)
+        assert not entry.runtime_data.config["rooms"]
+        await click("Planning")
         await click("Ajouter un créneau")
         await expect(panel.get_by_role("textbox", name="Fin")).to_have_value("24:00")
         await panel.get_by_role("textbox", name="Début").fill("25:10")
@@ -199,10 +240,13 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         manager = entry.runtime_data
         room = manager.config["rooms"][0]
         assert room["simulation"] and room["name"] == "Bureau"
+        assert room["profiles"]["home"] == 21
+        assert room["profiles"]["vacances"] == 16 and room["advance"] == 3
         assert room["climate"] == "climate.office" and room["contacts"] == [
             "binary_sensor.window"
         ]
-        assert room["rules"][0]["conditions"] == [
+        assert [rule["nom"] for rule in room["rules"]] == ["Présence", "Nouvelle règle"]
+        assert room["rules"][1]["conditions"] == [
             {"condition": "numeric_state", "entity_id": "sensor.humidity", "above": 58},
             {
                 "condition": "state",
@@ -225,21 +269,30 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
             "climate.office · Consigne relevée", exact=False
         ).wait_for()
         await click("Réglages")
+        await click("Options de la pièce")
+        await activate(
+            panel.locator("ha-dropdown-item").filter(has_text="Ajouter une pièce").last
+        )
+        await click("Annuler")
+        await expect(panel.locator("footer")).to_be_hidden()
         await click("Créer un profil")
-        await dialog.get_by_role("textbox", name="Nom du profil").fill("Sport")
-        await dialog.get_by_role("button", name="Créer", exact=True).click()
-        await dialog.wait_for(state="detached")
+        await panel.get_by_role("textbox", name="Nom du profil").fill("Sport")
+        await click("Valider")
         await panel.get_by_role("spinbutton", name="Sport").wait_for()
+        await section("Pilotage")
         await room_name.fill("Nouveau")
+        await click("Valider")
         await panel.get_by_role("tab", name="Vue d’ensemble").click()
         await expect(card.get_by_role("switch")).to_be_disabled()
         await click("Réglages")
+        await section("Pilotage")
         # A concurrent save must warn the editor without overwriting local changes.
         await manager.replace(manager.revision, {**manager.config, "rooms": []})
         await panel.get_by_text(
             "Configuration modifiée ailleurs", exact=False
         ).wait_for()
         await expect(room_name).to_have_value("Nouveau")
+        await click("Annuler")
         await click("Annuler")
         await dialog.get_by_role("button", name="Abandonner").click()
         await panel.get_by_text("Configurer le chauffage").wait_for()
@@ -255,13 +308,17 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await click("Prévisualiser")
         await click("Ajouter au brouillon")
         assert manager.config["rooms"] == []
+        await section("Pilotage")
         await panel.locator("ha-form ha-switch").first.click()
         await expect(panel.get_by_role("switch", name="Simulation")).not_to_be_checked()
+        await click("Valider")
         await click("Enregistrer")
         await dialog.get_by_role("button", name="Annuler").click()
         await dialog.wait_for(state="detached")
+        await section("Pilotage")
         await entity(panel.locator("ha-form").first, "Chambre")
         await expect(panel.get_by_role("switch", name="Simulation")).to_be_checked()
+        await click("Valider")
         await click("Enregistrer")
         await button("Réglages").wait_for()
         assert manager.config["rooms"][0]["climate"] == "climate.bedroom"
