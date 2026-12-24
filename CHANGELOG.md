@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.0.0-dev.3
+
+### Comparer les pièces avant d’ouvrir le détail
+
+- **Accueil** — Les onglets rejoignent la barre native de Home Assistant. Les couleurs distinguent mieux les modes Auto et Manuel ainsi que les températures proches.
+- **Pièces** — Comparez les consignes par profil et l’avance du retour de vacances. Touchez une pièce pour ouvrir sa fiche. Les réglages s’ouvrent dans un volet redimensionnable à droite sur ordinateur et depuis le bas sur mobile.
+- **Plannings** — Choisissez un jour pour comparer les créneaux de toutes les pièces. Sélectionnez une ligne pour modifier les créneaux de cette pièce pour le jour affiché.
+- **Analyse** — Comparez la durée et le pourcentage de chauffe sur 6 h, 24 h ou 7 jours. Les périodes sans données sont hachurées et exclues du calcul. Une ligne ouvre le graphique et le journal de la pièce. Les explications du pilotage manuel et du profil forcé sont réalignées.
+
+Les boutons **Réglages** et **Planning** de l’accueil conservent leur accès direct. La mise à jour depuis `1.0.0-dev.2` conserve la configuration.
+
 ## 1.0.0-dev.2
 
 ### Nouvelle icône
