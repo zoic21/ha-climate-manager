@@ -13,6 +13,8 @@ from homeassistant.util.json import load_json
 
 from .const import DOMAIN, device_key
 from .controller import Controller
+from .formats import API_VERSION, STORAGE
+from .strategy import STRATEGIES
 from .validation import validate
 
 
@@ -20,7 +22,7 @@ def storage_path(hass, entry_id):
     return Path(hass.config.path(".storage", f"{DOMAIN}.{entry_id}"))
 
 
-def valid_memory(record):
+def valid_memory(record, strategy):
     """Reject incomplete journal entries rather than treat them as new orders."""
     if not isinstance(record, dict):
         return False
@@ -31,13 +33,18 @@ def valid_memory(record):
             record.keys() == {"manual", "blocked"} and record["blocked"] is True
         )
 
-    def target(value):
-        return value == "off" or (type(value) in (int, float) and -100 <= value <= 200)
+    target = strategy.valid_command
 
     if not target(record.get("order")):
         return False
     if record.keys() == {"order"}:
         return True
+    if record.keys() == {"order", "echo", "until"}:
+        return (
+            target(record["echo"])
+            and type(record["until"]) in (int, float)
+            and 0 <= record["until"] < 1e11
+        )
     keys = {"order", "before", "sent", "step", "previous"}
     return (
         keys <= record.keys() <= keys | {"intermediate"}
@@ -71,14 +78,16 @@ class Manager:
     async def load(self):
         state = await self.hass.async_add_executor_job(load_json, self.path, None)
         if state is not None:
-            if state["version"] != 2 or not isinstance(state["memory"], dict):
+            state = STORAGE.read(state)
+            if not isinstance(state.get("memory"), dict):
                 raise ValueError("Format de stockage incompatible")
             validate(state["config"])
             if type(state["revision"]) is not int or state["revision"] < 0:
                 raise ValueError("Révision de configuration invalide")
             rooms = {r["id"]: r for r in state["config"]["rooms"]}
             if not state["memory"].keys() <= rooms.keys() or not all(
-                valid_memory(state["memory"].get(key)) for key in rooms
+                valid_memory(state["memory"].get(key), STRATEGIES[room["strategy"]])
+                for key, room in rooms.items()
             ):
                 raise ValueError("Journal de pilotage incomplet ou invalide")
             self.config = state["config"]
@@ -120,7 +129,7 @@ class Manager:
     def snapshot(self):
         registry = er.async_get(self.hass)
         return {
-            "version": 2,
+            "version": API_VERSION,
             "revision": self.revision,
             "config": self.config,
             "status": self.ctrl.status,
@@ -141,7 +150,7 @@ class Manager:
         # HA Store.async_save logs some write failures without propagating them.
         async with self._writes:
             state = {
-                "version": 2,
+                "version": STORAGE.version,
                 "enabled": self.ctrl.enabled,
                 "forced": self.ctrl.forced.copy(),
                 "revision": self.revision if new_config is None else self.revision + 1,
@@ -160,9 +169,10 @@ class Manager:
         profiles = planner.room["profiles"]
         if profile not in profiles:
             raise ValueError("Profil inconnu")
-        if profiles[profile] == value:
+        if profiles[profile]["temperature"] == value:
             return
-        room = {**planner.room, "profiles": {**profiles, profile: value}}
+        updated = {**profiles[profile], "temperature": value}
+        room = {**planner.room, "profiles": {**profiles, profile: updated}}
         rooms = [room if r["id"] == key else r for r in self.config["rooms"]]
         config = {**self.config, "rooms": rooms}
         validate(config)
@@ -206,7 +216,11 @@ class Manager:
         for room in config["rooms"]:
             key = room["id"]
             prior = old.get(key)
-            if not prior or room["climate"] != prior["climate"]:
+            if (
+                not prior
+                or room["climate"] != prior["climate"]
+                or room["strategy"] != prior["strategy"]
+            ):
                 activating.append(key)
             else:
                 kept.add(key)

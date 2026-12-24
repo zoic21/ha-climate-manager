@@ -11,14 +11,22 @@ from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.engine import control
 
 
+def command(value):
+    if value is None:
+        return None
+    if value == "off":
+        return {"hvac_mode": "off"}
+    return {"hvac_mode": "heat", "temperature": value}
+
+
 def cycle(memory, actual, now, target=20.5, **overrides):
-    status = {"target": target, "error": None, **overrides}
-    return control(memory, actual, status, now)
+    status = {"command": command(target), "error": None, **overrides}
+    return control(memory, command(actual), status, now)
 
 
 def test_confirm_deadlines_are_absolute_even_after_late_echoes():
     memory = {}
-    for now, actual, command, wake in [
+    for now, actual, expected, wake in [
         (0, 18, 20.5, 30),
         (18, 20.5, None, 30),
         (30, 18, 20.5, 90),
@@ -29,26 +37,26 @@ def test_confirm_deadlines_are_absolute_even_after_late_echoes():
         (120, 20.5, None, None),
     ]:
         memory, sent, scheduled = cycle(memory, actual, now)
-        assert (sent, scheduled) == (command, wake)
-    assert memory == {"order": 20.5}
+        assert (sent, scheduled) == (command(expected), wake)
+    assert memory == {"order": command(20.5)}
     assert cycle(memory, 22, 126) == ({"manual": True}, None, None)
 
 
 def test_missed_intervals_do_not_cause_bursts_or_loop_at_timeout():
     memory, _, _ = cycle({}, 18, 0)
     memory, sent, wake = cycle(memory, 18, 98)
-    assert (sent, wake) == (20.5, 120)
+    assert (sent, wake) == (command(20.5), 120)
     assert cycle(memory, 18, 100)[1:] == (None, 120)
-    status = {"target": 20.5, "error": None}
-    assert control(memory, 18, status, 120)[1:] == (None, 1800)
+    status = {"command": command(20.5), "error": None}
+    assert control(memory, command(18), status, 120)[1:] == (None, 1800)
     assert status["error"]
-    assert cycle(memory, 18, 1800)[1:] == (20.5, 1830)
+    assert cycle(memory, 18, 1800)[1:] == (command(20.5), 1830)
 
 
 def test_new_target_gets_own_deadlines_and_tolerates_previous_reply():
     memory, _, _ = cycle({}, 18, 0)
     memory, sent, wake = cycle(memory, 18, 10, target="off")
-    assert (sent, wake) == ("off", 40)
+    assert (sent, wake) == (command("off"), 40)
     assert cycle(memory, 20.5, 20, target="off")[1:] == (None, 40)
     assert cycle(memory, 22, 20, target="off")[0] == {"manual": True}
 
@@ -68,7 +76,13 @@ async def clock(tmp_path, monkeypatch):
         "delay": 0,
         "plans": [{"name": "Normal", "week": [[]] * 7, "conditions": []}],
         "rules": [],
-        "profiles": {"idle": 20, "away": 16, "night": 17, "home": 21},
+        "strategy": "heating",
+        "profiles": {
+            "idle": {"temperature": 20, "tolerance": 0},
+            "away": {"temperature": 16, "tolerance": 0},
+            "night": {"temperature": 17, "tolerance": 0},
+            "home": {"temperature": 21, "tolerance": 0},
+        },
         "advance": 0,
     }
     config = {"rooms": [room], "mode_entity": "input_select.mode", "return_entity": ""}
@@ -206,3 +220,22 @@ async def test_storage_hold_requires_explicit_retry(clock):
     await hass.async_block_till_done()
     assert calls == [20]
     assert not ctrl.status["a"]["error"]
+
+
+@pytest.mark.parametrize(("initial", "late"), [(18, 22), (19, "off"), ("off", 20)])
+def test_return_to_reported_value_preserves_only_the_cancelled_order(initial, late):
+    pending, _, _ = cycle({}, initial, 1, target=late)
+    memory, send, due = cycle(pending, initial, 11, target=initial)
+    assert send is None and due == 121
+    assert cycle(memory, initial, 16, target=initial) == (memory, None, 121)
+    # A different user adjustment, or even the same value after expiry, wins.
+    assert cycle(memory, 23, 16, target=initial)[0] == {"manual": True}
+    assert cycle(memory, late, 121, target=initial)[0] == {"manual": True}
+    assert cycle(memory, initial, 121, target=initial) == (
+        {"order": command(initial)},
+        None,
+        None,
+    )
+    correction, send, due = cycle(memory, late, 16, target=initial)
+    assert send == command(initial) and due == 46
+    assert cycle(correction, late, 17, target=initial)[1:] == (None, 46)

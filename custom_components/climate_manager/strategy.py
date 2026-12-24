@@ -1,0 +1,134 @@
+"""Translate a zone's selected settings into a decision and a device command."""
+
+from dataclasses import dataclass
+from typing import NotRequired, TypedDict
+
+from .conditions import MISSING, number
+
+
+class Command(TypedDict):
+    """JSON shape shared by HA service calls, reported state and the order journal."""
+
+    hvac_mode: str
+    temperature: NotRequired[float]
+
+
+def setpoint(command: Command | None):
+    if command is None:
+        return None
+    return "off" if command["hvac_mode"] == "off" else command["temperature"]
+
+
+@dataclass(frozen=True, slots=True)
+class Decision:
+    """One selected target, before and after any thermal adjustment."""
+
+    source: str
+    profile: str | None = None
+    base_target: float | None = None
+    command: Command | None = None
+    rule: str | None = None
+    correction_reason: str | None = None
+
+    def publish(self, status):
+        target = setpoint(self.command)
+        status.update(
+            source=self.source,
+            profile=self.profile,
+            rule=self.rule,
+            base_target=self.base_target,
+            correction=target - self.base_target
+            if self.base_target is not None
+            else None,
+            correction_reason=self.correction_reason,
+            target=target,
+            command=self.command,
+        )
+
+
+def resolve(profiles, key):
+    """Resolve a profile reference or a fixed setpoint without copying the profile."""
+    if key is None:
+        key = "idle"
+    if isinstance(key, str):
+        return key, profiles[key]["temperature"]
+    return "fixed", key
+
+
+class Heating:
+    """The valve regulates the room. The strategy selects a single heat setpoint."""
+
+    mode = "heat"
+    minimum = 10
+    maximum = 25
+    step = 0.5
+
+    def valid_temperature(self, value):
+        return (
+            type(value) in (float, int)
+            and self.minimum <= value <= self.maximum
+            and value % self.step == 0
+        )
+
+    def valid_profile(self, profile):
+        return (
+            isinstance(profile, dict)
+            and profile.keys() == {"temperature", "tolerance"}
+            and self.valid_temperature(profile["temperature"])
+            and type(profile["tolerance"]) in (int, float)
+            and profile["tolerance"] == 0
+        )
+
+    def decide(self, profiles, source, profile, target, rule, forced):
+        name = None
+        if forced is not None:
+            source = "forced"
+            profile, target = resolve(profiles, forced)
+        elif rule is not None:
+            override, value = resolve(
+                profiles, rule.get("profil") or rule["temperature"]
+            )
+            if not rule.get("minimum") or value > target:
+                profile, target = override, value
+                source, name = "rule", rule["nom"]
+        return Decision(source, profile, target, self.command(target), rule=name)
+
+    def is_resume(self, settings):
+        """A 5 °C heating request releases a manual hold once confirmed."""
+        return (
+            settings is not None
+            and settings.get("hvac_mode", self.mode) == self.mode
+            and settings.get("temperature") == 5
+        )
+
+    def command(self, temperature):
+        return Command(hvac_mode=self.mode, temperature=temperature)
+
+    def reported(self, state):
+        if state is None or state.state in MISSING:
+            return None
+        if state.state == "off":
+            return Command(hvac_mode="off")
+        try:
+            return Command(
+                hvac_mode=state.state,
+                temperature=number(state.attributes.get("temperature")),
+            )
+        except ValueError:
+            return None
+
+    def valid_command(self, command):
+        if not isinstance(command, dict):
+            return False
+        if command == {"hvac_mode": "off"}:
+            return True
+        value = command.get("temperature")
+        return (
+            command.keys() == {"hvac_mode", "temperature"}
+            and command["hvac_mode"] == self.mode
+            and type(value) in (int, float)
+            and -100 <= value <= 200
+        )
+
+
+STRATEGIES = {"heating": Heating()}

@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .conditions import number
 from .engine import CHECKS, CONTACT_WAIT, MISSING, Planner, control
+from .strategy import Command, Decision, setpoint
 
 _LOGGER = logging.getLogger(__name__)
 # Publish partial results if another room's journal write is slow.
@@ -35,22 +36,11 @@ DEVICE_FIELDS = (
 USER_ACTIONS = {"set_temperature", "set_hvac_mode", "turn_on", "turn_off", "toggle"}
 
 
-def _actual(state):
-    if state is None or state.state in MISSING:
-        return None
-    if state.state == "off":
-        return "off"
-    try:
-        return number(state.attributes.get("temperature"))
-    except ValueError:
-        return None
-
-
-def _check_device(hass, device, target):
+def _check_device(hass, device, strategy, actual, command):
     """Return a reason for holding the command instead of silently rounding a target."""
-    if _actual(device) is None:
+    if actual is None:
         return "Thermostat ou consigne indisponible"
-    if device.state not in ("heat", "off"):
+    if device.state not in (strategy.mode, "off"):
         return "Mode du thermostat incompatible"
     if hass.config.units.temperature_unit != UnitOfTemperature.CELSIUS:
         return "Configurer Home Assistant en degrés Celsius"
@@ -58,12 +48,13 @@ def _check_device(hass, device, target):
     modes = attrs.get("hvac_modes") or []
     if (
         not isinstance(modes, (list, tuple, set))
-        or "heat" not in modes
-        or (target == "off" and "off" not in modes)
+        or strategy.mode not in modes
+        or command["hvac_mode"] not in modes
     ):
         return "Mode demandé non pris en charge"
-    if target == "off":
+    if command["hvac_mode"] == "off":
         return None
+    target = command["temperature"]
     features = attrs.get("supported_features")
     if (
         not isinstance(features, int)
@@ -262,8 +253,12 @@ class Controller:
                     continue
                 if before in MISSING and after not in MISSING and old:
                     self._ready_at[key] = new.last_changed.timestamp() + 30
-                if self.enabled and (before != after or _actual(new) != _actual(old)):
-                    if after == "heat" and _actual(new) == 5:
+                strategy = planner.strategy
+                reported = strategy.reported(new)
+                if self.enabled and (
+                    before != after or reported != strategy.reported(old)
+                ):
+                    if strategy.is_resume(reported):
                         self._override[key] = False
                     elif new and new.context.user_id and after not in MISSING:
                         self._override[key] = True
@@ -283,14 +278,12 @@ class Controller:
         targets = args.get("entity_id") or []
         if isinstance(targets, str):
             targets = [part.strip() for part in targets.split(",")]
-        if (
-            data["service"] == "set_temperature"
-            and args.get("hvac_mode", "heat") == "heat"
-            and args.get("temperature") == 5
-        ):
-            return  # resume only when the device actually reports 5 °C
         for key, planner in self.planners.items():
             if planner.room["climate"] in targets or "all" in targets:
+                if data["service"] == "set_temperature" and planner.strategy.is_resume(
+                    args
+                ):
+                    continue  # Resume only once the device reports the requested state.
                 self._override[key] = True
                 self._queue(key)
 
@@ -319,15 +312,16 @@ class Controller:
             stamp = now.timestamp()
             planner = self.planners[key]
             state = self.hass.states.get
-            status, slot, deadline = planner.evaluate(now, state)
+            strategy = planner.strategy
+            status, slot, deadline = planner.evaluate(now, state, self.forced.get(key))
             climate = planner.room["climate"]
             device = state(climate)
-            actual = _actual(device)
-            status["actual"] = actual
+            actual = strategy.reported(device)
+            status["actual"] = setpoint(actual)
 
             # Only real schedule transitions and stable mode changes lift a hold.
             resume = self._slots.get(key, slot) != slot or (
-                key not in self._slots and actual == 5 and device.state == "heat"
+                key not in self._slots and strategy.is_resume(actual)
             )
             self._slots[key] = slot
             for times in (self._mode_at, self._ready_at):
@@ -342,20 +336,10 @@ class Controller:
                     if times is self._ready_at or status["target"] != "off":
                         status["error"] = status["error"] or MODE_WAIT
             status.update(enabled=self.enabled, forced=self.forced.get(key))
-            if (
-                not status["error"]
-                and key in self.forced
-                and status["source"] != "window"
-            ):
-                profile = self.forced[key]
-                status.update(
-                    source="forced",
-                    profile=profile,
-                    target=planner.room["profiles"][profile],
-                    rule=None,
-                )
             if not status["error"]:
-                status["error"] = _check_device(self.hass, device, status["target"])
+                status["error"] = _check_device(
+                    self.hass, device, strategy, actual, status["command"]
+                )
 
             previous = self.memory.get(key, {})
             override = self._override.pop(key, None)
@@ -372,12 +356,14 @@ class Controller:
                 )
             if (
                 send is not None
-                and actual == "off"
+                and status["actual"] == "off"
                 and previous.get("sent") != memory["sent"]
             ):
                 # A re-opening valve can report heat with its old target first.
                 try:
-                    memory["intermediate"] = number(device.attributes["temperature"])
+                    memory["intermediate"] = strategy.command(
+                        number(device.attributes["temperature"])
+                    )
                 except KeyError, ValueError:
                     pass
             if check is not None:
@@ -429,9 +415,9 @@ class Controller:
                 fault=status["error"] not in (None, CONTACT_WAIT, MODE_WAIT),
             )
             if not self.enabled:
-                status.update(source="disabled", profile=None, target=None, rule=None)
+                Decision("disabled").publish(status)
             elif status["manual"]:
-                status.update(source="manual", profile=None, target=None, rule=None)
+                Decision("manual").publish(status)
             if self.status.get(key) != status:
                 self.status[key] = status
                 self._changed = True
@@ -446,16 +432,9 @@ class Controller:
             self._batch_timer = None
         self.notify()
 
-    async def _dispatch(self, climate, target):
-        if target == "off":
-            service, args = "set_hvac_mode", {"hvac_mode": "off"}
-        else:
-            service, args = (
-                "set_temperature",
-                {"hvac_mode": "heat", "temperature": target},
-            )
-        # A slow cloud service must not delay commands to other rooms. Only
-        # thermostat state feedback confirms the request, never RPC completion.
+    async def _dispatch(self, climate, command: Command):
+        service = "set_temperature" if "temperature" in command else "set_hvac_mode"
+        # Only state feedback confirms the request, never RPC completion.
         await self.hass.services.async_call(
-            "climate", service, {"entity_id": climate, **args}
+            "climate", service, {"entity_id": climate, **command}
         )

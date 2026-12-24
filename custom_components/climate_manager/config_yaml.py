@@ -5,10 +5,10 @@ import json
 import yaml
 
 from .conditions import Conditions, require
+from .formats import YAML
 from .validation import validate
 
 MAX_BYTES = 1024 * 1024
-VERSION = 1
 
 
 class _ConfigLoader(yaml.SafeLoader):
@@ -39,7 +39,7 @@ def _check_size(text):
 def export_yaml(config):
     """Only export the settings that can be restored by a normal save."""
     text = yaml.safe_dump(
-        {"version": VERSION, "config": config}, allow_unicode=True, sort_keys=False
+        {"version": YAML.version, "config": config}, allow_unicode=True, sort_keys=False
     )
     return _check_size(text)
 
@@ -54,13 +54,10 @@ def _parse(text):
     except RecursionError as err:
         raise ValueError("Le fichier YAML est trop imbriqué.") from err
 
+    data = YAML.read(data)
     require(
-        isinstance(data, dict) and data.keys() == {"version", "config"},
+        data.keys() == {"version", "config"},
         "Utilisez un export YAML complet de Climate Manager.",
-    )
-    require(
-        type(data["version"]) is int and data["version"] == VERSION,
-        "Version de fichier Climate Manager incompatible.",
     )
     # Reject YAML-only types and non-finite numbers before the WS response.
     try:

@@ -57,7 +57,13 @@ async def house(climate_server):
                 "delay": 0,
                 "advance": 0,
                 "rules": [],
-                "profiles": {"home": 21, "idle": 18, "night": 17, "away": 16},
+                "strategy": "heating",
+                "profiles": {
+                    "home": {"temperature": 21, "tolerance": 0},
+                    "idle": {"temperature": 18, "tolerance": 0},
+                    "night": {"temperature": 17, "tolerance": 0},
+                    "away": {"temperature": 16, "tolerance": 0},
+                },
                 "plans": [
                     {
                         "name": "Standard",
@@ -100,7 +106,12 @@ async def test_devices_and_profile_lifecycle(house):
     assert hass.states.get(TEMP).attributes["step"] == 0.5
     cfg = deepcopy(manager.config)
     room = cfg["rooms"][0]
-    room["profiles"].update({"Lecture": 19, "Auto": 18.5})
+    room["profiles"].update(
+        {
+            "Lecture": {"temperature": 19, "tolerance": 0},
+            "Auto": {"temperature": 18.5, "tolerance": 0},
+        }
+    )
     room["plans"][0]["week"][0] = [{"start": 60, "end": 90, "target": "idle"}]
     await manager.replace(1, cfg)
     await hass.async_block_till_done()
@@ -146,10 +157,15 @@ async def test_commands_precedence_and_persistence(house):
     await call(FORCE, "select_option", option="Confort")
     assert orders == [("climate.bureau", 21)]
     assert hass.states.get(SOURCE).state == "forced"
+    attrs = hass.states.get(SOURCE).attributes
+    assert attrs["strategy"] == "heating"
+    assert attrs["command"] == {"hvac_mode": "heat", "temperature": 21}
+    assert attrs["base_target"] == attrs["target"] == 21
+    assert attrs["correction"] == 0 and attrs["correction_reason"] is None
     assert hass.states.get(PENDING).state == "on"
     assert float(hass.states.get(TARGET).state) == 21
     await call(TEMP, "set_value", value=20.5)
-    assert manager.config["rooms"][0]["profiles"]["home"] == 20.5
+    assert manager.config["rooms"][0]["profiles"]["home"]["temperature"] == 20.5
     assert float(hass.states.get(TEMP).state) == 20.5
     assert orders[-1] == ("climate.bureau", 20.5)
     with pytest.raises(HomeAssistantError):
@@ -158,11 +174,13 @@ async def test_commands_precedence_and_persistence(house):
     hass.states.async_set("binary_sensor.window", "on")
     await hass.async_block_till_done()
     assert hass.states.get(SOURCE).state == "window"
+    assert hass.states.get(SOURCE).attributes["command"] == {"hvac_mode": "off"}
     assert hass.states.get(TARGET).state == "unknown"
     assert orders[-1] == ("climate.bureau", "off")
     await call(GLOBAL, "turn_off")
     assert hass.states.get(PENDING).state == "off"
     assert hass.states.get(SOURCE).state == "disabled"
+    assert hass.states.get(SOURCE).attributes["command"] is None
     assert hass.states.get("sensor.climate_manager_pieces_pilotees").state == "0"
     orders.clear()
     hass.states.async_set("binary_sensor.window", "off")
@@ -260,7 +278,7 @@ async def test_temperature_is_local_and_transactional(house):
         pytest.raises(HomeAssistantError),
     ):
         await call(TEMP, "set_value", value=22)
-    assert manager.config["rooms"][0]["profiles"]["home"] == 20
+    assert manager.config["rooms"][0]["profiles"]["home"]["temperature"] == 20
     assert manager.revision == 2
     assert float(hass.states.get(TEMP).state) == 20
 

@@ -7,6 +7,7 @@ from hashlib import sha256
 from homeassistant.helpers.json import json_bytes
 
 from .conditions import MISSING, Conditions, number
+from .strategy import STRATEGIES, Command, Decision, resolve
 
 CHECKS = (30, 90, 120)
 CONTACT_WAIT = "Contact en cours de stabilisation"
@@ -71,6 +72,7 @@ class Planner:
 
     def __init__(self, config, room):
         self.room = room
+        self.strategy = STRATEGIES[room["strategy"]]
         self.mode = config["mode_entity"]
         self.return_entity = config["return_entity"]
         self.conditions = Conditions()
@@ -83,6 +85,7 @@ class Planner:
         # unrelated configuration edits. Never publish templates or input states.
         definitions = [
             room["climate"],
+            room["strategy"],
             room["rules"],
             [(p["name"], p["conditions"]) for p in room["plans"]],
         ]
@@ -101,9 +104,7 @@ class Planner:
             "definition": self.definition,
             "standard": self.standard,
             "slot": self.selected,
-            "planned": self.room["profiles"].get(
-                self.selected or "idle", self.selected
-            ),
+            "planned": resolve(self.room["profiles"], self.selected)[1],
             "present": self.present,
             "closed": bool(self.room["contacts"] and self.base),
             "base": self.base,
@@ -111,7 +112,7 @@ class Planner:
             "rules": _outcomes(self.conditions.rules) if self.base else [],
         }
 
-    def evaluate(self, now, get_state):
+    def evaluate(self, now, get_state, forced=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
         room, profiles = self.room, self.room["profiles"]
         stamp = now.timestamp()
@@ -147,14 +148,9 @@ class Planner:
                     deadlines.append(change.timestamp())
                 break
 
-        def resolve(key):
-            if key is None:
-                key = "idle"
-            if isinstance(key, str):
-                return key, profiles[key]
-            return "fixed", key
-
-        next_profile, next_target = resolve(following) if change else (None, None)
+        next_profile, next_target = (
+            resolve(profiles, following) if change else (None, None)
+        )
         self.selected = slot
         self.present = False
         self.base = None
@@ -163,10 +159,7 @@ class Planner:
             "next": change.isoformat() if change else None,
             "next_profile": next_profile,
             "next_target": next_target,
-            "source": "pending",
-            "profile": None,
-            "target": None,
-            "rule": None,
+            "strategy": room["strategy"],
             "error": None,
         }
         for contact in room["contacts"]:
@@ -179,13 +172,17 @@ class Planner:
                 deadlines.append(ready)
                 status["error"] = status["error"] or CONTACT_WAIT
             elif sensor.state == "on":
-                status.update(source="window", profile="off", target="off", error=None)
+                status["error"] = None
+                Decision("window", "off", command=Command(hvac_mode="off")).publish(
+                    status
+                )
                 return status, slot, min(deadlines)
 
         mode = get_state(self.mode) if self.mode else None
         if self.mode and (not mode or mode.state in MISSING):
             status["error"] = status["error"] or "Mode maison indisponible"
         if status["error"]:
+            Decision("pending").publish(status)
             return status, slot, min(deadlines)
 
         self.present = bool(mode and mode.state == "Présent")
@@ -204,17 +201,17 @@ class Planner:
                     deadlines.append(end)
                     key, source = slot, "anticipation"
 
-        profile, target = resolve(key)
+        profile, target = resolve(profiles, key)
         self.base = (source, target)
+        match = None
         for rule, test in self.conditions.rules:
             if test.matches(get_state, slot):
-                override, value = resolve(rule.get("profil") or rule["temperature"])
-                if not rule.get("minimum") or value > target:
-                    profile, target = override, value
-                    source = "rule"
-                    status["rule"] = rule["nom"]
+                match = rule
                 break
-        status.update(profile=profile, target=target, source=source)
+        decision = self.strategy.decide(
+            profiles, source, profile, target, match, forced
+        )
+        decision.publish(status)
         return status, slot, min(deadlines)
 
 
@@ -224,16 +221,20 @@ def control(memory, actual, status, now, resume=False):
     A pending order remains open for its whole confirmation window. A late echo
     of the starting value is expected. An unrelated setpoint belongs to the user.
     """
-    target = status["target"]
+    target = status["command"]
     if memory.get("manual") and not resume:
         return memory, None, None
 
     old = memory.get("order")
     pending = "sent" in memory
+    # A → B → A before B was acknowledged. A is already reported, so no
+    # replacement order was sent. Only B is a possible echo until its original deadline.
+    watching = "until" in memory and now < memory["until"]
     divergent = (
         actual is not None
         and old is not None
         and actual != old
+        and not (watching and actual == memory["echo"])
         and (
             not pending
             or actual
@@ -245,7 +246,7 @@ def control(memory, actual, status, now, resume=False):
         )
     )
     if resume and (not pending or divergent):
-        memory, old, pending = {}, None, False
+        memory, old, pending, watching = {}, None, False, False
     elif divergent:
         return {"manual": True}, None, None
 
@@ -273,6 +274,11 @@ def control(memory, actual, status, now, resume=False):
             status["error"] = "Ordre non confirmé après 120 s"
             return memory, None, memory["sent"] + 1800
     if actual == target:
+        if watching and old == target:
+            return memory, None, memory["until"]
+        if pending and old != target and now < memory["sent"] + CHECKS[-1]:
+            until = memory["sent"] + CHECKS[-1]
+            return {"order": target, "echo": old, "until": until}, None, until
         return {"order": target}, None, None
     return (
         {

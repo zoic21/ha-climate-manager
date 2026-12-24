@@ -20,7 +20,13 @@ def room(index):
         "climate": f"climate.room_{index}",
         "contacts": [],
         "delay": 2,
-        "profiles": {"home": 21, "idle": 18, "night": 17, "away": 16},
+        "strategy": "heating",
+        "profiles": {
+            "home": {"temperature": 21, "tolerance": 0},
+            "idle": {"temperature": 18, "tolerance": 0},
+            "night": {"temperature": 17, "tolerance": 0},
+            "away": {"temperature": 16, "tolerance": 0},
+        },
         "advance": 0,
         "plans": [
             {

@@ -3,11 +3,13 @@
 import re
 
 from .conditions import entity_id, require
+from .strategy import STRATEGIES
 
 ROOM = {
     "id",
     "name",
     "climate",
+    "strategy",
     "contacts",
     "delay",
     "profiles",
@@ -22,8 +24,8 @@ def _name(value):
     return isinstance(value, str) and 0 < len(value) <= 100 and value.strip() == value
 
 
-def _half(value, low=10, high=25):
-    return type(value) in (float, int) and low <= value <= high and (value * 2) % 1 == 0
+def _advance(value):
+    return type(value) in (float, int) and 0 <= value <= 24 and (value * 2) % 1 == 0
 
 
 def _list(value):
@@ -52,8 +54,13 @@ def _validate_room(room):
         type(room["delay"]) is int and 0 <= room["delay"] <= 60,
         "Délai attendu de 0 à 60 min",
     )
-    require(_half(room["advance"], 0, 24), "Avance attendue de 0 à 24 h par demi-heure")
+    require(_advance(room["advance"]), "Avance attendue de 0 à 24 h par demi-heure")
 
+    require(
+        isinstance(room["strategy"], str) and room["strategy"] in STRATEGIES,
+        "Stratégie de pilotage inconnue",
+    )
+    strategy = STRATEGIES[room["strategy"]]
     profiles = room["profiles"]
     require(
         isinstance(profiles, dict) and PROFILES <= profiles.keys(),
@@ -63,7 +70,7 @@ def _validate_room(room):
         require(
             _name(key)
             and key not in {"fixed", "off", "__proto__", "constructor", "prototype"}
-            and _half(value),
+            and strategy.valid_profile(value),
             f"Profil invalide : {key}",
         )
 
@@ -100,7 +107,8 @@ def _validate_room(room):
                     "Créneaux hors plage, non triés ou en conflit",
                 )
                 require(
-                    (isinstance(target, str) and target in profiles) or _half(target),
+                    (isinstance(target, str) and target in profiles)
+                    or strategy.valid_temperature(target),
                     "Cible de créneau invalide",
                 )
                 previous = end
@@ -119,7 +127,8 @@ def _validate_room(room):
         profile = rule.get("profil")
         if profile in ("", None):
             require(
-                _half(rule.get("temperature")), "Température fixe de règle invalide"
+                strategy.valid_temperature(rule.get("temperature")),
+                "Température fixe de règle invalide",
             )
         else:
             require(

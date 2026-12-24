@@ -26,7 +26,13 @@ def config():
         "climate": "climate.office",
         "contacts": [],
         "delay": 2,
-        "profiles": {"home": 20.5, "idle": 18, "night": 17, "away": 16},
+        "strategy": "heating",
+        "profiles": {
+            "home": {"temperature": 20.5, "tolerance": 0},
+            "idle": {"temperature": 18, "tolerance": 0},
+            "night": {"temperature": 17, "tolerance": 0},
+            "away": {"temperature": 16, "tolerance": 0},
+        },
         "advance": 0,
         "plans": [
             {
@@ -145,7 +151,7 @@ async def test_manual_survives_reload_and_profile_change(rig, config):
     assert controller.status["office"]["manual"] is True
     valve(hass, temperature=22)
     await stop()
-    config["rooms"][0]["profiles"]["home"] = 21
+    config["rooms"][0]["profiles"]["home"]["temperature"] = 21
     controller = await start()
     assert controller.status["office"]["manual"] is True
     assert len(orders(journal)) == 2  # initial order and user command
