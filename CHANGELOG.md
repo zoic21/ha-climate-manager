@@ -1,5 +1,22 @@
 # Climate Manager
 
+## 1.0.0-dev.9
+
+### Réglage manuel et suivi de la chauffe
+
+- En **Manuel**, réglez la consigne de chauffage avec **−** et **+** depuis la vue d’ensemble. Plusieurs appuis rapides envoient une seule consigne au thermostat. Les profils et le planning restent inchangés.
+- L’humidité s’affiche sous la température mesurée si le thermostat ou une sonde unique du même appareil fournit une valeur valide.
+- En **Auto**, l’icône de la pièce est verte au repos et orange pendant la chauffe ou le préchauffage. Elle devient grise en manuel, quand le pilotage global est arrêté ou quand l’activité est inconnue.
+- Dans **Analyse**, le graphique colore les périodes de chauffe sous la courbe de consigne. En manuel ou lorsque le pilotage global est arrêté, la courbe suit la consigne relevée sur le thermostat.
+
+### Modification des réglages
+
+- Le bouton flottant **Enregistrer** apparaît en bas à droite dès qu’une modification est en attente. Sur mobile, il reste au-dessus des onglets. La barre d’annulation disparaît.
+- Les volets d’édition laissent le reste de la page accessible. Si vous changez de fiche avant de valider, une confirmation protège la saisie en cours.
+- Climate Manager apparaît désormais dans la liste des intégrations de Home Assistant.
+
+Après la mise à jour, redémarrez Home Assistant puis rouvrez le panneau Climate Manager.
+
 ## 1.0.0-dev.8
 
 ### Noms longs sur mobile
