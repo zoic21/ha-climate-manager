@@ -30,9 +30,11 @@ jobs:
           cache-dependency-glob: requirements-test.txt
       - name: Installer Python 3.14 et les dépendances
         run: |
-          uv venv --python 3.14
+          # Keep the virtual environment on the same Docker mount as uv's cache for hard links.
+          export VIRTUAL_ENV="$RUNNER_TEMP/venv"
+          uv venv --python 3.14 "$VIRTUAL_ENV"
           uv pip install -r requirements-test.txt
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - run: ruff check . && ruff format --check .
       - run: for file in custom_components/climate_manager/www/*.js; do node --check "$file"; done
       # Each test has its own HA instance. Spread the slow browser cases across workers.
