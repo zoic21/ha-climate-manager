@@ -40,6 +40,13 @@ async def fits(panel, *, editing=True):
     assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
         ...el.shadowRoot.querySelectorAll('ha-card, article, footer')]
         .every(n => n.scrollWidth <= n.clientWidth + 1)""")
+    # Only inspect actions created by the panel, not the internals of HA selectors.
+    missing = await panel.evaluate("""el => [...el.shadowRoot.querySelectorAll(
+        'ha-button,ha-dropdown-item,ha-list-item-button'
+    )].filter(n => !n.querySelector(
+        ':scope > ha-icon:is([slot=start],[slot=icon]), :scope > [slot=start] ha-icon, .room-name ha-icon'
+    )).map(n => n.headline || n.textContent)""")
+    assert not missing
     if editing:
         await expect(panel.locator("footer")).to_be_in_viewport()
 
@@ -164,6 +171,92 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(profiles.get_by_text("Avance", exact=True)).to_have_count(0)
         await expect(panel.get_by_text("Profils par pièce")).to_have_count(0)
         await fits(panel, editing=False)
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1440), ("webkit", 390)])
+async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
+    """The visible part of the room stays usable without applying the open form."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 850},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url)
+        await expect(panel.locator('[slot="toolbar-icon"]')).to_have_count(0)
+        await panel.get_by_role("button", name="Réglages").first.click()
+
+        def button(name):
+            return panel.get_by_role("button", name=name, exact=True)
+
+        drawer = panel.locator(".drawer")
+        dialog = panel.locator("ha-dialog")
+        name = drawer.get_by_role("textbox", name="Nom du profil")
+        await button("Options de la pièce").click()
+        remove = panel.locator("ha-dropdown-item").filter(has_text="Supprimer la pièce")
+        await expect(remove).to_have_attribute("variant", "danger")
+        await remove.click()
+        await expect(dialog.locator('ha-button[variant="danger"]')).to_have_attribute(
+            "appearance", "accent"
+        )
+        await dialog.get_by_role("button", name="Annuler").click()
+        await dialog.wait_for(state="detached")
+        await button("Confort").click()
+        await expect(drawer).to_have_attribute("aria-modal", "false")
+        await expect(name).to_have_value("Confort")
+        await expect(drawer.locator('ha-button[variant="danger"]')).to_have_attribute(
+            "appearance", "accent"
+        )
+        await button("Éco").click()
+        await expect(name).to_have_value("Éco")
+        await name.fill("Économie")
+        await button("Valider").click()
+        await button("Confort").click()
+        await name.fill("Saisie en cours")
+        await button("Économie").click()
+        await dialog.get_by_role("button", name="Annuler").click()
+        await dialog.wait_for(state="detached")
+        await expect(name).to_have_value("Saisie en cours")
+        await button("Économie").click()
+        await dialog.get_by_role("button", name="Abandonner").click()
+        await dialog.wait_for(state="detached")
+        await expect(name).to_have_value("Économie")
+        await button("Confort").click()
+        await expect(name).to_have_value("Confort")
+        assert manager.config["rooms"][0]["profiles"]["idle"]["name"] == "Éco"
+
+        if width >= 600:
+            tab = panel.locator('nav a[href="/climate-manager/schedules"]')
+            await name.fill("Autre saisie")
+            await tab.click()
+            await dialog.get_by_role("button", name="Annuler").click()
+            await dialog.wait_for(state="detached")
+            await expect(name).to_have_value("Autre saisie")
+            await expect(page).to_have_url(url + "/climate-manager/rooms/room_0")
+            await tab.click()
+            await dialog.get_by_role("button", name="Abandonner").click()
+            await dialog.wait_for(state="detached")
+            await expect(panel.locator(".schedules-view")).to_be_visible()
+            await expect(drawer).to_have_count(0)
+            await expect(panel.locator("footer")).to_be_visible()
+            await page.goto(url + "/config/integrations", wait_until="domcontentloaded")
+            await expect(
+                page.locator('ha-integration-card a[href$="/climate_manager"]')
+            ).to_be_visible()
         await browser.close()
 
 

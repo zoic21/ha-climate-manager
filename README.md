@@ -44,7 +44,9 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Si une avance est prévue pour le retour de vacances, elle figure entre parenthèses à côté de la consigne du profil associé, par exemple **17° (2 h)**. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
 
-**Pilotage**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. Faire glisser son bord gauche pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
+**Pilotage**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
+
+Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
 
 Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
 

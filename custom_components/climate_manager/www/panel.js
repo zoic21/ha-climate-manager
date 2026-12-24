@@ -221,11 +221,14 @@ function iconButton(label, name, action) {
   return b;
 }
 
+const deleteIcon = "mdi:delete-outline";
+
 function dropdown(trigger, options) {
   trigger.slot = "trigger";
   const menu = el("ha-dropdown", "", trigger);
   options.forEach(([label, , symbol], index) => {
     const option = el("ha-dropdown-item", "", icon(symbol, "icon"), label);
+    if (symbol === deleteIcon) option.variant = "danger";
     option.value = String(index);
     menu.append(option);
   });
@@ -245,6 +248,10 @@ function listEntry(start, headline, supportingText, action, trailing = null) {
     onclick: action,
   });
   return item;
+}
+
+function priority(index) {
+  return el("span", "priority", icon("mdi:format-list-numbered"), index + 1);
 }
 
 function symbol(name, color) {
@@ -284,11 +291,13 @@ function alertBox(text, type = "error") {
   box.alertType = type;
   return box;
 }
-function button(label, fn, kind = "") {
-  const btn = el("ha-button", "", label);
+function button(label, fn, glyph, appearance = "plain") {
+  const start = typeof glyph === "string" ? icon(glyph) : glyph;
+  if (start) start.slot = "start";
+  const btn = el("ha-button", "", start, label);
   btn.type = "button";
-  btn.appearance = kind === "primary" ? "accent" : "plain";
-  if (kind === "danger") btn.variant = "danger";
+  btn.appearance = glyph === deleteIcon ? "accent" : appearance;
+  if (glyph === deleteIcon) btn.variant = "danger";
   btn.onclick = fn;
   return btn;
 }
@@ -321,7 +330,12 @@ h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{fon
 ha-card,article,.conditions{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
 ha-card{padding:20px}article{padding:14px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px)}
 main>ha-card,main>.row,main>.grid,main>ha-alert{margin-bottom:16px}
-ha-button{max-width:100%;align-self:center}ha-button::part(label){white-space:normal;overflow-wrap:anywhere}
+ha-button{max-width:100%;align-self:center;--mdc-icon-size:18px}
+ha-button::part(base){height:auto;min-height:44px;padding:8px 14px;box-sizing:border-box;gap:7px}
+ha-button::part(label){min-width:0;white-space:normal;line-height:1.3;overflow-wrap:anywhere}
+ha-button::part(start),ha-button::part(end){flex:none}
+ha-dropdown-item{padding:10px 16px;--mdc-icon-size:20px}
+ha-dialog{--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto;overflow-wrap:anywhere}
 ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
 ha-code-editor{--code-editor-max-height:50vh}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
@@ -365,12 +379,12 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .comparison{container-type:inline-size;gap:0;padding:12px 18px;font-variant-numeric:tabular-nums}
 .comparison .tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 0 8px;--mdc-icon-size:18px}
 .comparison .tools ha-dropdown ha-button::part(base){color:var(--primary-text-color)}
-ha-dropdown>ha-button[slot=trigger]::part(base){height:auto;min-height:40px;padding:7px 12px;box-sizing:border-box}
+ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .comparison .tools .weekdays{width:min(360px,100%)}
 .comparison .comparison-row{width:100%;display:block;--ha-button-height:auto;border-top:1px solid var(--divider-color)}
 .comparison-row::part(base){color:var(--primary-text-color);width:100%;padding:0;height:auto;border-radius:8px}
 .comparison-row::part(label){display:block;flex:1;min-width:0}
-.compare-grid{display:grid;grid-template-columns:24% minmax(0,1fr) 18px;gap:12px;align-items:center;padding:12px 6px;min-height:64px;font-size:15px;line-height:1.35;text-align:left}
+.compare-grid{display:grid;grid-template-columns:24% minmax(0,1fr) 18px;gap:12px;align-items:center;padding:12px;min-height:64px;font-size:15px;line-height:1.35;text-align:left}
 .compare-grid>.room-name{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
 .room-name small{display:block}
 .room-name .room-symbol{width:34px;height:34px;--mdc-icon-size:20px;background:var(--secondary-background-color);color:var(--secondary-text-color);border-radius:11px}
@@ -410,7 +424,7 @@ ha-dropdown>ha-button[slot=trigger]::part(base){height:auto;min-height:40px;padd
 .many .caption{display:block;font-size:12px}
 .many .profile-values>span{flex-direction:column}
 @container(max-width:665px){
- .compare-grid{grid-template-columns:minmax(0,1fr) 18px;gap:6px;padding:10px 0}
+ .compare-grid{grid-template-columns:minmax(0,1fr) 18px;gap:6px;padding:12px 8px}
  .compare-grid>.room-name{gap:7px}
  .room-name .room-symbol{width:26px;height:26px;--mdc-icon-size:17px;border-radius:8px}
  .compare-grid>.chevron{grid-row:1;grid-column:-2}
@@ -433,7 +447,7 @@ ha-dropdown>ha-button[slot=trigger]::part(base){height:auto;min-height:40px;padd
 .room-settings .room-heading{flex-basis:min-content}
 .sheet-actions{display:flex;align-items:center;margin-inline-start:auto;max-width:100%}
 .sheet-top ha-icon-button,.sheet-actions>ha-dropdown:last-child{flex:none}
-.sheet-top .room-symbol{margin-right:5px}
+.sheet-top .room-symbol{width:34px;height:34px;--mdc-icon-size:20px}
 .sheet-picker{flex:1 1 auto}
 .sheet-picker ha-dropdown{display:block;width:fit-content;max-width:100%}
 .sheet-picker ha-button{display:block;--mdc-icon-size:18px}
@@ -442,9 +456,9 @@ ha-dropdown>ha-button[slot=trigger]::part(base){height:auto;min-height:40px;padd
 @media(max-width:550px){
  .sheet-picker ha-button::part(base){font-size:17px}
  .plan-label{display:none}
- .plan-button::part(base){padding:0;gap:0;min-width:44px}
+ .plan-button::part(base){padding:10px;gap:0;min-width:44px}
+ .sheet-top .room-symbol{width:26px;height:26px;--mdc-icon-size:17px}
 }
-@media(max-width:389px){.sheet-top .room-symbol{display:none}}
 .sheet-picker small{display:flex;align-items:center;gap:6px;padding-inline-start:12px}
 .sheet-picker small::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--success-color)}
 .sheet-picker small.paused::before{background:var(--primary-color)}
@@ -462,10 +476,9 @@ ha-dropdown>ha-button[slot=trigger]::part(base){height:auto;min-height:40px;padd
 .sheet .muted{margin:6px 16px 12px}
 .profile{padding:9px 16px;font-weight:500;flex-wrap:wrap}
 .profile ha-control-number-buttons{width:148px;height:44px;flex:none;margin-left:auto;font-size:16px;--control-number-buttons-background-color:var(--primary-color);--control-number-buttons-background-opacity:.09;--control-number-buttons-border-radius:22px}
-.profile .custom{flex:1 1 min-content;max-width:calc(100% - 44px)}
-.profile .custom::part(label){min-width:0}
-.profile .custom::part(base){padding:0;justify-content:start;height:auto;min-height:44px;--mdc-icon-size:16px}
-.priority{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:var(--secondary-background-color);color:var(--secondary-text-color);font-weight:500}
+.profile .custom{flex:1 1 min-content}
+.profile .custom::part(base){padding:6px 10px;justify-content:start;border-radius:12px;--mdc-icon-size:16px}
+.priority{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:10px;background:var(--secondary-background-color);color:var(--secondary-text-color);font-weight:500;--mdc-icon-size:17px}
 .detail{max-width:720px;margin:14px auto;gap:14px}
 .detail>.row{align-items:flex-start}
 .detail>.row>ha-selector:first-child{flex-basis:190px}
@@ -476,11 +489,11 @@ main:has(.detail)+footer>.row{max-width:680px}
 
 @media(max-width:550px){
  .sheet-top{padding:9px 6px 9px 12px;gap:2px}
- .sheet-top .room-symbol{margin-right:7px}
  .sheet,.sheet-side{gap:10px}
- .sheet ha-card{--ha-row-item-padding-inline:12px;--ha-row-item-gap:8px;--ha-row-item-padding-block:8px}
+ .sheet ha-card{--ha-row-item-padding-inline:14px;--ha-row-item-gap:8px;--ha-row-item-padding-block:10px}
  .sheet-title{padding:1px 5px 0 12px}
- .profile{padding:5px 12px;gap:8px}
+ .profile{padding:5px 12px 5px 4px;gap:6px}
+ .profile .custom::part(base){padding-inline:8px;gap:5px}
  .profile ha-control-number-buttons{width:138px;font-size:15px}
  .sheet .room-symbol{width:30px;height:30px}
 }
@@ -509,14 +522,14 @@ footer>.row{max-width:1048px;margin:auto}
 .scale span{width:0;display:grid;justify-content:center;white-space:nowrap}
 .scale span:first-child{justify-content:start}.scale span:last-of-type{justify-content:end}
 .week{--day-width:54px;padding:0 10px 12px}
-.week .scale{margin:0 8px 4px calc(8px + var(--day-width))}
-.week ha-button{display:block;width:100%;--ha-button-height:42px}
-.week ha-button::part(base){width:100%;padding:0 8px;border-radius:10px}
+.week .scale{margin:0 10px 4px calc(35px + var(--day-width))}
+.week ha-button{display:block;width:100%}
+.week ha-button::part(base){width:100%;padding-inline:10px;border-radius:10px}
 .week ha-button::part(label){flex:1}
 .day{display:grid;grid-template-columns:var(--day-width) 1fr;align-items:center;text-align:left;font-size:14px}
 .weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
-.weekdays ha-button{--ha-button-height:44px;min-width:0}
-.weekdays ha-button::part(base){width:100%;padding:0;border-radius:9px;font-size:13px}
+.weekdays ha-button{min-width:0;--mdc-icon-size:16px}
+.weekdays ha-button::part(base){width:100%;padding:6px 3px;border-radius:9px;font-size:13px;flex-direction:column;gap:3px}
 .week ha-button,.weekdays ha-button{color:var(--primary-text-color)}
 .week ha-button.selected::part(base),.weekdays ha-button.selected::part(base){color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
 .legend{display:flex;gap:7px 13px;flex-wrap:wrap;margin:12px 8px 2px}
@@ -539,12 +552,11 @@ footer>.row{max-width:1048px;margin:auto}
 }
 @container(max-width:410px){
  .schedule-top .plan-menu ha-button::part(base){padding-inline:8px}
- .schedule-top .plan-menu ha-icon[slot=start]{display:none}
  .schedule .slot-temp{font-size:15px}
 }
 .times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:550px){ha-card.compact{padding:14px 14px 4px}.values{margin-top:14px}.room-title h2{font-size:17px}}
-@media(max-width:375px){.profile .room-symbol{width:24px;height:24px;--mdc-icon-size:16px}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
+@media(max-width:375px){.room-settings .sheet-picker ha-button::part(base){padding-inline:7px;gap:4px}.profile .room-symbol{width:24px;height:24px;--mdc-icon-size:16px}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
 ${drawerStyle}
 [hidden]{display:none!important}
 @media(max-width:550px){main{padding:10px 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}footer{padding:8px 10px}footer p{display:none}}
@@ -625,7 +637,7 @@ class ClimateManagerPanel extends HTMLElement {
             if (!this.dirty && !this.detail && !this.shadowRoot.querySelector("ha-dialog"))
               return this.reload();
             this.message(
-              "Configuration modifiée ailleurs. Rechargez pour obtenir la nouvelle version.",
+              "Configuration modifiée ailleurs. Actualisez la page pour obtenir la nouvelle version.",
             );
             return;
           }
@@ -645,7 +657,7 @@ class ClimateManagerPanel extends HTMLElement {
         card(
           "Connexion indisponible",
           note(e.message),
-          button("Réessayer", () => this.connect()),
+          button("Réessayer", () => this.connect(), "mdi:reload"),
         ),
       );
     }
@@ -707,7 +719,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.dialog(
         "Abandonner les modifications ?",
         "Les modifications en cours seront perdues.",
-        "Abandonner",
+        ["Abandonner", deleteIcon],
         reload,
       );
     else reload();
@@ -725,7 +737,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.dialog(
         "Confirmer le pilotage",
         "Une consigne peut être envoyée immédiatement. Avez-vous arrêté les anciens automatismes des pièces concernées ?",
-        "Enregistrer",
+        ["Enregistrer", "mdi:content-save-outline"],
         save,
       );
     } else save();
@@ -740,7 +752,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.initialRoom = id;
       return;
     }
-    if (this.detail || this.busy) return this.syncPath();
+    if (this.busy || (this.detail && !this.drawer)) return this.syncPath();
     const index = this.config.rooms.findIndex((r) => r.id === id);
     if (this.tab === Math.max(tab, 0) && this.focusRoom === (index >= 0)
         && (index < 0 || this.index === index)) return;
@@ -755,7 +767,9 @@ class ClimateManagerPanel extends HTMLElement {
     else history.replaceState(history.state, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !push } }));
   }
-  navigate(tab, index = null, { plan, day = this.day } = {}) {
+  navigate(tab, index = null, { plan, day = this.day, acceptDetail = false } = {}) {
+    if (this.drawer && !acceptDetail)
+      return this.leaveDrawer(() => this.navigate(tab, index, { plan, day }));
     if (!this.valid()) return false;
     if (this.detail && !this.applyDetail()) return false;
     const push = index !== null && (!this.focusRoom || this.tab !== tab);
@@ -788,12 +802,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.nav.route = { prefix: "", path: tabs[this.tab].path };
     this.syncPath(push);
     this.notice.hidden = true;
-    this.save.disabled = this.errors.size > 0;
-    this.footer.hidden = !this.dirty && !this.detail;
-    this.save.textContent = this.detail ? "Valider" : "Enregistrer";
-    this.footerLabel.textContent = this.detail
-      ? "Ajouter au brouillon"
-      : "Modifications en attente";
+    this.updateFooter();
     if (this.detail?.drawer) {
       this.drawer ??= mountDrawer(this, { el, iconButton });
       const body = this.drawer.body;
@@ -829,6 +838,15 @@ class ClimateManagerPanel extends HTMLElement {
       });
     }
   }
+  updateFooter() {
+    this.save.disabled = this.errors.size > 0;
+    this.footer.hidden = !this.dirty && !this.detail;
+    this.save.firstChild.icon = this.detail ? "mdi:check" : "mdi:content-save-outline";
+    this.save.lastChild.textContent = this.detail ? "Valider" : "Enregistrer";
+    this.footerLabel.textContent = this.detail
+      ? "Ajouter au brouillon"
+      : "Modifications en attente";
+  }
   layout() {
     const nav = (this.nav = el("hass-tabs-subpage"));
     Object.assign(nav, {
@@ -849,7 +867,8 @@ class ClimateManagerPanel extends HTMLElement {
     this.save = button(
       "Enregistrer",
       () => (this.detail ? this.closeDetail(true) : this.commit()),
-      "primary",
+      "mdi:content-save-outline",
+      "accent",
     );
     this.footerLabel = note("");
     this.footer = el(
@@ -858,18 +877,12 @@ class ClimateManagerPanel extends HTMLElement {
       row(
         this.footerLabel,
         el("div", "spacer"),
-        button("Annuler", () => (this.detail ? this.closeDetail() : this.reload())),
+        button("Annuler", () => (this.detail ? this.closeDetail() : this.reload()), "mdi:close"),
         this.save,
       ),
     );
-    const refresh = el("ha-icon-button");
-    refresh.label = "Recharger";
-    refresh.path =
-      "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z";
-    refresh.onclick = () => this.reload();
-    refresh.slot = "toolbar-icon";
     this.page = el("div", "page ha-scrollbar", this.main, this.footer);
-    nav.append(title, refresh, this.page);
+    nav.append(title, this.page);
     this.shadowRoot.replaceChildren(el("style", "", style), nav);
   }
   content(room) {
@@ -883,8 +896,8 @@ class ClimateManagerPanel extends HTMLElement {
           "Configurer le chauffage",
           note("Ajoutez une pièce ou restaurez une configuration YAML de Climate Manager."),
           row(
-            button("Ajouter une pièce", () => this.addRoom(), "primary"),
-            button("Importer", () => this.navigate(4)),
+            button("Ajouter une pièce", () => this.addRoom(), "mdi:plus", "accent"),
+            button("Importer", () => this.navigate(4), "mdi:upload"),
           ),
         ),
       );
@@ -918,6 +931,7 @@ class ClimateManagerPanel extends HTMLElement {
               note,
               symbol,
               roomIcon,
+              priority,
               temp,
               profile: (key) => profile(current, key),
               temperatureColor,
@@ -1079,12 +1093,12 @@ class ClimateManagerPanel extends HTMLElement {
       info.append(el("div", "next wait", icon("mdi:timer-outline"), el("span", "", s.error), time));
     }
     if (s.fault && s.error) info.append(alertBox(s.error));
-    const settings = button("Réglages", () => this.navigate(1, i));
-    const planning = button("Planning", () =>
-      this.navigate(2, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day }),
+    const settings = button("Réglages", () => this.navigate(1, i), "mdi:cog-outline");
+    const planning = button(
+      "Planning",
+      () => this.navigate(2, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day }),
+      "mdi:calendar-month",
     );
-    settings.prepend(icon("mdi:cog-outline", "start"));
-    planning.prepend(icon("mdi:calendar-month", "start"));
     const room = el(
       "ha-card",
       "compact",
@@ -1142,11 +1156,9 @@ class ClimateManagerPanel extends HTMLElement {
     });
     return editor;
   }
-  dialog(title, text, action, apply, input = null) {
+  dialog(title, text, [action, glyph], apply, input = null) {
     const dialog = el("ha-dialog", "", text ? el("p", "", text) : null, input);
-    const cancel = button("Annuler", () => {
-      dialog.open = false;
-    });
+    const cancel = button("Annuler", () => (dialog.open = false), "mdi:close");
     const ok = button(
       action,
       () => {
@@ -1154,7 +1166,8 @@ class ClimateManagerPanel extends HTMLElement {
         dialog.open = false;
         apply();
       },
-      "primary",
+      glyph,
+      "accent",
     );
     dialog.type = "alert";
     dialog.headerTitle = title;
@@ -1168,6 +1181,11 @@ class ClimateManagerPanel extends HTMLElement {
     dialog.open = true;
     return ok;
   }
+  confirmDelete(title, text, apply) {
+    this.leaveDrawer(() =>
+      this.dialog(title, text, ["Supprimer", deleteIcon], () => this.edit(apply)),
+    );
+  }
   valid() {
     if (this.errors.size) return false;
     const form = this.drawer?.body || this.main;
@@ -1179,8 +1197,32 @@ class ClimateManagerPanel extends HTMLElement {
     }
     return true;
   }
+  // Switching context from the page must never apply a half-edited form.
+  leaveDrawer(action) {
+    if (!this.drawer) return action();
+    const leave = () => {
+      this.detail = null;
+      this.errors.clear();
+      this.drawer.remove();
+      this.drawer = null;
+      this.notice.hidden = true;
+      this.main.prepend(this.notice);
+      this.updateFooter();
+      action();
+    };
+    if (!this.detail.modified) return leave();
+    // HA may already have changed the URL for a tab click or browser Back.
+    this.syncPath();
+    this.dialog(
+      "Quitter le volet ?",
+      "Les modifications du volet seront perdues. Le reste du brouillon sera conservé.",
+      ["Abandonner", deleteIcon],
+      leave,
+    );
+  }
   // The open form owns a local copy. Only validating it updates the global draft.
   openDetail(title, fields, apply, drawer = this.tab !== 2) {
+    if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, drawer));
     const opener = this.shadowRoot.activeElement;
     this.detail = { title, fields, apply, scroll: this.page.scrollTop, drawer, opener };
     if (!drawer) this.page.scrollTop = 0;
@@ -1214,7 +1256,7 @@ class ClimateManagerPanel extends HTMLElement {
       });
   }
   addRoom() {
-    if (!this.valid()) return;
+    if (!this.drawer && !this.valid()) return;
     const id =
       "room_" +
       Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) =>
@@ -1256,6 +1298,7 @@ class ClimateManagerPanel extends HTMLElement {
         else this.jsonEditors.add(item);
         this.render();
       },
+      this.jsonEditors.has(item) ? "mdi:home-assistant" : "mdi:code-json",
     );
     if (this.jsonEditors.has(item)) {
       const error = alertBox("Une liste JSON de conditions est attendue.");
@@ -1296,8 +1339,8 @@ class ClimateManagerPanel extends HTMLElement {
       this.dialog(
         "Planning de la pièce",
         "Une variante teste la semaine standard. Une règle teste la semaine retenue. Hors créneau, l’état est off et le profil est absent.",
-        this.detail ? "Valider et ouvrir le planning" : "Ouvrir le planning",
-        () => this.navigate(2, this.index),
+        [this.detail ? "Valider et ouvrir le planning" : "Ouvrir le planning", "mdi:calendar-month"],
+        () => this.navigate(2, this.index, { acceptDetail: true }),
       );
     });
     editor.addEventListener("context-request", (event) => {
@@ -1310,7 +1353,7 @@ class ClimateManagerPanel extends HTMLElement {
       "conditions",
       editor,
       row(
-        button("Ajouter le planning de la pièce", () => this.addScheduleCondition(item)),
+        button("Ajouter le planning de la pièce", () => this.addScheduleCondition(item), "mdi:calendar-plus"),
         toggle,
       ),
     );
@@ -1328,7 +1371,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.dialog(
       "Planning de la pièce",
       "Le profil correspond au créneau explicite. Hors créneau, aucun profil n’est actif sur le planning interne.",
-      "Ajouter",
+      ["Ajouter", "mdi:plus"],
       () =>
         this.edit(() => {
           const condition = { condition: "state", entity_id: "schedule.internal" };
@@ -1500,7 +1543,7 @@ class ClimateManagerPanel extends HTMLElement {
                 this.closeDetail();
                 this.changed();
               },
-              "danger",
+              deleteIcon,
             )
           : null,
       ],
@@ -1560,7 +1603,7 @@ class ClimateManagerPanel extends HTMLElement {
                 this.closeDetail();
                 this.changed();
               },
-              "danger",
+              deleteIcon,
             ),
       ],
       () => {
@@ -1583,7 +1626,7 @@ class ClimateManagerPanel extends HTMLElement {
     return line;
   }
   allRooms(open) {
-    const trigger = button("Toutes les pièces");
+    const trigger = button("Toutes les pièces", null, "mdi:home-outline");
     trigger.append(icon("mdi:chevron-down", "end"));
     return dropdown(trigger, this.config.rooms.map((r, i) => [
       r.name, () => open(i), roomIcon(this.ha, r),
@@ -1623,8 +1666,7 @@ class ClimateManagerPanel extends HTMLElement {
       cell.title = advance ? name + " · Anticipation du retour de vacances " + advance : name;
       return cell;
     }));
-    const add = button("Ajouter une pièce", () => this.addRoom());
-    add.prepend(icon("mdi:plus", "start"));
+    const add = button("Ajouter une pièce", () => this.addRoom(), "mdi:plus");
     const view = el(
       "ha-card", "comparison profiles-view",
       el("div", "compare-grid axis", add, values()),
@@ -1697,61 +1739,60 @@ class ClimateManagerPanel extends HTMLElement {
     view.classList.toggle("live", live);
     this.main.append(view);
   }
-  roomPicker(r) {
-    const picker = button(r.name);
-    picker.title = r.name;
-    picker.append(icon("mdi:chevron-down", "end"));
-    return dropdown(picker, [
+  roomChoices() {
+    return [
       ...this.config.rooms.map((other, i) => [
         other.name,
         () => this.navigate(this.tab, i),
         roomIcon(this.ha, other),
       ]),
       ["Ajouter une pièce", () => this.addRoom(), "mdi:plus"],
-    ]);
+    ];
   }
-  roomHeading(r, picker, color, subtitle = null) {
+  roomHeading(r, choices, color, subtitle = null) {
+    const picker = button(r.name, null, symbol(roomIcon(this.ha, r), color));
+    picker.title = r.name;
+    picker.append(icon("mdi:chevron-down", "end"));
     return el(
       "div", "room-heading",
       this.backToList(),
-      symbol(roomIcon(this.ha, r), color),
-      el("div", "sheet-picker", picker, subtitle),
+      el("div", "sheet-picker", dropdown(picker, choices), subtitle),
     );
   }
   roomHeader(r) {
     const rooms = this.config.rooms;
-    const choose = this.roomPicker(r);
     const options = dropdown(iconButton("Options de la pièce", "dots-vertical"), [
       ["Modifier la pièce", () => this.pilot(r), "mdi:pencil-outline"],
       ["Ajouter une pièce", () => this.addRoom(), "mdi:plus"],
       [
         "Supprimer la pièce",
         () =>
-          this.dialog(
+          this.confirmDelete(
             "Retirer " + r.name + " et ses plannings ?",
             "Le thermostat conservera son réglage.",
-            "Supprimer",
-            () =>
-              this.edit(() => {
-                rooms.splice(this.index, 1);
-                this.focusRoom = false;
-                this.plan = 0;
-              }),
+            () => {
+              rooms.splice(this.index, 1);
+              this.focusRoom = false;
+              this.plan = 0;
+            },
           ),
-        "mdi:delete-outline",
+        deleteIcon,
       ],
     ]);
-    const plan = button(el("span", "plan-label", "Planning"), () => this.navigate(2, this.index));
+    const plan = button(
+      el("span", "plan-label", "Planning"),
+      () => this.navigate(2, this.index),
+      "mdi:calendar-month",
+    );
     plan.accessibleLabel = "Planning";
     plan.classList.add("plan-button");
-    plan.prepend(icon("mdi:calendar-month", "start"));
     const status = this.status[r.id];
     return el(
       "ha-card",
       "sheet-top room-settings",
       this.roomHeading(
         r,
-        choose,
+        this.roomChoices(),
         temperatureColor(r.strategy, status?.target),
         el("small", status?.enabled === false ? "paused" : "", pilotState(status)),
       ),
@@ -1766,7 +1807,7 @@ class ClimateManagerPanel extends HTMLElement {
         ? profile(r, rule.profil) + " · " + temp(r.profiles[rule.profil]?.temperature)
         : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
     const rules = r.rules.map((rule, i) =>
-      listEntry(el("span", "priority", i + 1), rule.nom, effect(rule), () => this.ruleEditor(r, i)),
+      listEntry(priority(i), rule.nom, effect(rule), () => this.ruleEditor(r, i)),
     );
     const profiles = Object.entries(r.profiles).map(([id, value]) => {
       const control = el("ha-control-number-buttons");
@@ -1779,17 +1820,22 @@ class ClimateManagerPanel extends HTMLElement {
       });
       const mark = symbol("mdi:thermometer", temperatureColor(r.strategy, value.temperature));
       control.addEventListener("value-changed", (e) => {
-        value.temperature = e.detail.value;
+        const next = e.detail.value;
+        if (this.drawer) {
+          control.value = value.temperature;
+          return this.leaveDrawer(() => this.edit(() => (value.temperature = next)));
+        }
+        value.temperature = next;
         mark.style.setProperty("--room-color", temperatureColor(r.strategy, value.temperature));
         r.rules.forEach((rule, i) => {
           if (rule.profil === id) rules[i].supportingText = effect(rule);
         });
         this.changed();
       });
-      const name = button(value.name, () => this.editProfile(r, id));
+      const name = button(value.name, () => this.editProfile(r, id), mark);
       name.classList.add("custom");
       name.append(icon("mdi:pencil-outline", "end"));
-      return el("div", "profile", mark, name, control);
+      return el("div", "profile", name, control);
     });
     const assignments = Object.entries(situations).map(([key, title]) => {
       const id = r.assignments[key];
@@ -1855,13 +1901,12 @@ class ClimateManagerPanel extends HTMLElement {
     const p = r.plans[this.plan];
     const slots = p.week[this.day];
     const intervals = dayIntervals(slots);
-    const copy = button("Copier", () => this.copyDay(p));
+    const copy = button("Copier", () => this.leaveDrawer(() => this.copyDay(p)), "mdi:content-copy");
     copy.accessibleLabel = "Copier la journée";
-    copy.prepend(icon("mdi:content-copy", "start"));
     const add = iconButton("Ajouter un créneau", "plus", () => {
       const gap = intervals.find((s) => s.target === undefined);
       if (gap) this.slotEditor(r, p, gap);
-      else this.splitFullDay(r, p);
+      else this.leaveDrawer(() => this.splitFullDay(r, p));
     });
     const list = intervals.map((s) => {
       const gap = s.target === undefined;
@@ -1894,9 +1939,8 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.plan) {
       const count = p.conditions.length;
       const summary = count === 1 ? p.conditions[0]?.alias || "1 condition" : count + " conditions";
-      const edit = button(summary + " · Modifier la variante", () => this.variant(r, p));
+      const edit = button(summary + " · Modifier la variante", () => this.variant(r, p), "mdi:tune-variant");
       edit.classList.add("plan-conditions");
-      edit.prepend(icon("mdi:tune-variant", "start"));
       planner.append(edit);
     }
     planner.append(panel);
@@ -1905,9 +1949,8 @@ class ClimateManagerPanel extends HTMLElement {
   planHeader(r, p) {
     const others = this.config.rooms.filter((o) => o !== r);
     const add = ["Ajouter une variante", () => this.variant(r), "mdi:plus"];
-    const trigger = button(p.name);
+    const trigger = button(p.name, null, "mdi:calendar-month");
     trigger.title = p.name;
-    trigger.prepend(icon("mdi:calendar-month", "start"));
     trigger.append(icon("mdi:chevron-down", "end"));
     const picker = dropdown(trigger, [
       ...r.plans.map((plan, i) => [
@@ -1922,7 +1965,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (others.length)
       options.unshift([
         "Reprendre une semaine",
-        () => this.copyWeek(r, p, others),
+        () => this.leaveDrawer(() => this.copyWeek(r, p, others)),
         "mdi:content-copy",
       ]);
     if (this.plan)
@@ -1931,23 +1974,21 @@ class ClimateManagerPanel extends HTMLElement {
         [
           "Supprimer la variante",
           () =>
-            this.dialog(
+            this.confirmDelete(
               "Supprimer la variante " + p.name + " ?",
               "Ses conditions et ses créneaux seront retirés du brouillon.",
-              "Supprimer",
-              () =>
-                this.edit(() => {
-                  r.plans.splice(this.plan, 1);
-                  this.plan = 0;
-                }),
+              () => {
+                r.plans.splice(this.plan, 1);
+                this.plan = 0;
+              },
             ),
-          "mdi:delete-outline",
+          deleteIcon,
         ],
       );
     return el(
       "ha-card",
       "sheet-top schedule-top",
-      this.roomHeading(r, this.roomPicker(r), temperatureColor(r.strategy, this.status[r.id]?.target)),
+      this.roomHeading(r, this.roomChoices(), temperatureColor(r.strategy, this.status[r.id]?.target)),
       el(
         "div",
         "sheet-actions",
@@ -1957,7 +1998,7 @@ class ClimateManagerPanel extends HTMLElement {
     );
   }
   dayButton(i, content, action, selected) {
-    const b = button(content, action);
+    const b = button(content, action, "mdi:calendar-today");
     b.accessibleLabel = days[i];
     b.variant = "neutral";
     b.ariaPressed = selected;
@@ -1986,11 +2027,10 @@ class ClimateManagerPanel extends HTMLElement {
     }
     const toggle = button("Voir la semaine", () => {
       const open = calendar.classList.toggle("expanded");
-      toggle.textContent = open ? "Réduire" : "Voir la semaine";
-      toggle.append(icon(open ? "mdi:chevron-up" : "mdi:chevron-down", "end"));
+      toggle.firstChild.icon = open ? "mdi:chevron-up" : "mdi:chevron-down";
+      toggle.lastChild.textContent = open ? "Réduire" : "Voir la semaine";
       toggle.setAttribute("aria-expanded", String(open));
-    });
-    toggle.append(icon("mdi:chevron-down", "end"));
+    }, "mdi:chevron-down");
     toggle.setAttribute("aria-expanded", "false");
     toggle.classList.add("week-toggle");
     const calendar = el(
@@ -2076,7 +2116,7 @@ class ClimateManagerPanel extends HTMLElement {
                 this.detail.title = "Diviser le créneau";
                 this.drawer.setTitle(this.detail.title);
                 this.render();
-              }),
+              }, "mdi:call-split"),
               button(
                 "Supprimer",
                 () => {
@@ -2084,7 +2124,7 @@ class ClimateManagerPanel extends HTMLElement {
                   this.closeDetail();
                   this.changed();
                 },
-                "danger",
+                deleteIcon,
               ),
             ),
       ];
@@ -2116,7 +2156,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.dialog(
       "Journée complète",
       "Choisissez un créneau à diviser.",
-      "Diviser",
+      ["Diviser", "mdi:call-split"],
       () => this.slotEditor(r, p, options[chosen], true),
       this.pick(
         "Créneau",
@@ -2159,7 +2199,7 @@ class ClimateManagerPanel extends HTMLElement {
     const ok = this.dialog(
       "Copier " + days[this.day].toLowerCase() + " vers",
       "Les créneaux des jours sélectionnés seront remplacés dans le brouillon.",
-      "Copier",
+      ["Copier", "mdi:content-copy"],
       () =>
         this.edit(() => {
           for (const i of selected) p.week[i] = structuredClone(p.week[this.day]);
@@ -2168,8 +2208,8 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "",
         row(
-          button("Lun. – ven.", () => preset(false)),
-          button("Week-end", () => preset(true)),
+          button("Lun. – ven.", () => preset(false), "mdi:briefcase-outline"),
+          button("Week-end", () => preset(true), "mdi:sofa-outline"),
         ),
         el("div", "weekdays", ...buttons),
       ),
@@ -2191,7 +2231,7 @@ class ClimateManagerPanel extends HTMLElement {
         " ». Les températures de " +
         r.name +
         " seront conservées.",
-      "Copier",
+      ["Copier", "mdi:content-copy"],
       () => {
         const week = structuredClone(source.plans[0].week);
         const byName = new Map(
@@ -2287,7 +2327,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.dialog(
         "Importer la configuration ?",
         "« Enregistrer » remplacera les réglages de la maison et de toutes les pièces.",
-        "Charger le brouillon",
+        ["Charger le brouillon", "mdi:upload"],
         () =>
           this.edit(() => {
             this.config = config;
@@ -2311,14 +2351,12 @@ class ClimateManagerPanel extends HTMLElement {
       this.importYaml(file.files[0]);
       file.value = "";
     };
-    const download = button("Exporter YAML", () => this.exportYaml(), "primary");
-    download.prepend(icon("mdi:download", "start"));
+    const download = button("Exporter YAML", () => this.exportYaml(), "mdi:download", "accent");
     const upload = button("Importer YAML", () => {
       if (this.dirty)
         return this.message("Enregistrez ou annulez vos modifications avant l’import.");
       file.click();
-    });
-    upload.prepend(icon("mdi:upload", "start"));
+    }, "mdi:upload");
     this.main.append(
       card(
         "Maison",

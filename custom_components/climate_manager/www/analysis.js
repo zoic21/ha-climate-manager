@@ -94,7 +94,8 @@ function humiditySensor(ha, room, entities) {
 
 const css = `
 .inspection .explanation>.muted{margin:0 15px 13px}
-.heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,minmax(45px,1fr))}
+.heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,minmax(68px,1fr))}
+.heat-view .weekdays ha-button::part(base){flex-direction:row;gap:6px;padding-inline:8px}
 .heat-view .compare-grid{grid-template-columns:24% minmax(0,1fr) 120px 18px}
 .heat-view .totals{display:flex;justify-content:end;align-items:center;gap:8px;white-space:nowrap}
 .heat-view .totals strong{font-weight:500}
@@ -123,13 +124,11 @@ const css = `
 .inspection .dates ha-button::part(base){padding-inline:12px;min-height:44px;--mdc-icon-size:18px}
 .inspection .dates ha-icon-button,.inspection .event-selector{color:var(--primary-color)}
 .inspection .keys{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-top:1px solid var(--divider-color)}
-.inspection .keys ha-button{--ha-button-height:44px}
-.inspection .keys ha-button::part(base){padding:0 10px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
+.inspection .keys ha-button::part(base){padding:8px 12px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
 .inspection .keys .muted-series{opacity:.55;text-decoration:line-through}
 .inspection .short-temp{display:none}
-.inspection .key{width:16px;flex:none;border-top:3px solid var(--series)}
-.inspection .key.target{border-top-style:dashed}
-.inspection .key.heat{height:7px;border-radius:2px;background:var(--series)}
+.inspection .key{color:var(--series);--mdc-icon-size:18px}
+.inspection .key.target{border-bottom:2px dashed currentColor}
 .inspection .history ha-chart-base{display:block;width:100%}
 .inspection .history .muted{margin:8px 0}
 .inspection .analysis-body{display:grid;grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:12px;margin-top:12px}
@@ -152,9 +151,9 @@ const css = `
 .inspection .checks{padding:10px 15px;border-top:1px solid var(--divider-color)}
 .inspection .checks h3{margin:2px 0 4px;color:var(--secondary-text-color);font-size:13px}
 .inspection .rule-button{width:100%;display:block}
-.inspection .rule-button::part(base){width:100%;padding:0;height:auto;min-height:44px;text-align:left}
+.inspection .rule-button::part(base){width:100%;padding:8px 10px;border-radius:12px;text-align:left}
 .inspection .rule-button::part(label){flex:1;color:var(--primary-text-color)}
-.inspection .rule-button .priority{width:23px;height:23px;color:var(--secondary-text-color);font-size:12px}
+.inspection .rule-button .priority{font-size:12px}
 .inspection .rule-button ha-icon{--mdc-icon-size:18px;color:var(--secondary-text-color)}
 .inspection .matched,.inspection .pass{color:var(--success-color)}
 .inspection .matched{background:color-mix(in srgb,var(--success-color) 10%,transparent);padding:3px 8px;border-radius:14px}
@@ -170,18 +169,16 @@ const css = `
  .inspection .journal,.inspection .detail-at{display:none}
  .inspection .event-selector{display:flex}
  .inspection .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5px}
- .inspection .keys ha-button::part(base){width:100%;justify-content:start;padding:0 6px;gap:5px}
+ .inspection .keys ha-button::part(base){width:100%;justify-content:start;padding:7px 9px;gap:5px}
  .inspection .history{padding-inline:9px}
  .inspection .dates{gap:0}
- .inspection .dates ha-icon[slot=start]{display:none}
- .inspection .room-heading .room-symbol{display:none}
  .inspection .sheet-picker ha-button::part(base){font-size:17px;min-height:44px}
 }
 @container(max-width:395px){
  .inspection .sheet-top{gap:0}
  .inspection .dates ha-button::part(base){padding-inline:6px;font-size:13px}
  .inspection .rule-info{margin-left:3px;padding-left:10px}
- .inspection .key{width:11px}
+ .inspection .key{--mdc-icon-size:16px}
  .inspection .long-temp{display:none}
  .inspection .short-temp{display:inline}
  .inspection .keys ha-button::part(base){font-size:12px}
@@ -274,7 +271,7 @@ function showHeating(panel, host, signal, ui) {
       if (hours === n) return;
       panel.historyHours = n;
       panel.render();
-    });
+    }, n === 168 ? "mdi:calendar-week" : "mdi:clock-outline");
     control.variant = "neutral";
     control.classList.toggle("selected", hours === n);
     control.ariaPressed = hours === n;
@@ -374,6 +371,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     note,
     symbol,
     roomIcon,
+    priority,
     temp,
     profile,
     temperatureColor,
@@ -418,14 +416,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
       },
       true,
     );
-    const ok = panel.dialog("Choisir une date", "", "Afficher", () => range(0, value), selector);
-  });
+    const ok = panel.dialog(
+      "Choisir une date", "", ["Afficher", "mdi:calendar-check"], () => range(0, value), selector,
+    );
+  }, "mdi:calendar-month");
   dateField.accessibleLabel = "Choisir une date";
-  dateField.prepend(icon("mdi:calendar-month", "start"));
   const next = iconButton("Jour suivant", "chevron-right", () => range(1, date));
   next.disabled = live;
-  const picker = button(room.name);
-  picker.append(icon("mdi:chevron-down", "end"));
   const rooms = panel.saved.rooms.flatMap((r) => {
     const i = panel.config.rooms.findIndex((item) => item.id === r.id);
     return i < 0 ? [] : [[r.name, () => panel.navigate(3, i), roomIcon(panel.ha, r)]];
@@ -433,7 +430,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const top = el(
     "div",
     "sheet-top",
-    panel.roomHeading(room, dropdown(picker, rooms), "var(--primary-color)"),
+    panel.roomHeading(room, rooms, "var(--primary-color)"),
     el(
       "div",
       "dates",
@@ -534,14 +531,15 @@ export function showAnalysis(panel, room, host, signal, ui) {
     }
     heating = heatWindow(activity, start, until);
     series = [
-      ["temp", "Température", "#238acf", air],
-      ["target", "Consigne", "#e58b25", target],
-      ["humidity", "Humidité", "#39aa9a", wet],
-      ["heat", "Chauffe", "#e47556", activity],
+      ["temp", "Température", "#238acf", air, "mdi:thermometer"],
+      ["target", "Consigne", "#e58b25", target, "mdi:thermostat"],
+      ["humidity", "Humidité", "#39aa9a", wet, "mdi:water-percent"],
+      ["heat", "Chauffe", "#e47556", activity, "mdi:fire"],
     ]
       .filter(([, , , points]) => points.some(([, v]) => v !== null))
-      .map(([id, name, color, points]) => ({
+      .map(([id, name, color, points, glyph]) => ({
         id,
+        glyph,
         name,
         color,
         points,
@@ -570,6 +568,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
       keys.replaceChildren(
         ...series.map((s) => {
           const value = s.points[indexAt(s.points, stamp)]?.[1];
+          const key = icon(s.glyph);
+          key.className = "key " + s.id;
+          key.style.setProperty("--series", s.color);
           const b = button(
             el(
               "span",
@@ -592,13 +593,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
               }
               renderSelection(i);
             },
+            key,
           );
           b.ariaPressed = !hidden.has(s.id);
           b.classList.toggle("muted-series", hidden.has(s.id));
-          const key = el("span", "key " + s.id);
-          key.style.setProperty("--series", s.color);
-          key.slot = "start";
-          b.prepend(key);
           return b;
         }),
       );
@@ -761,8 +759,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
       const item = el(
         "ha-list-item-button",
         i === page * pageSize + n ? "current" : "",
-        start,
         mark,
+        start,
         value,
         icon("mdi:chevron-right", "end"),
       );
@@ -886,10 +884,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
       const trigger = button(variant ? item.name : item.nom, () => {
         data.hidden = !data.hidden;
         update();
-      });
+      }, priority(j));
       trigger.className = "rule-button";
-      const order = el("span", "priority", String(j + 1));
-      order.slot = "start";
       const result = el("small", applied ? "matched" : "", label);
       result.slot = "end";
       const chevron = icon("mdi:chevron-down", "end");
@@ -898,7 +894,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
         chevron.icon = data.hidden ? "mdi:chevron-down" : "mdi:chevron-up";
       };
       update();
-      trigger.prepend(order);
       trigger.append(result, chevron);
       group.append(trigger, data);
     });
@@ -906,7 +901,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   function renderDecision(i, snapshot) {
     const active = events[i] ?? snapshot;
-    const trigger = button(active ? time(active[0]) + " · " + name(active[1]) : "Décisions");
+    const trigger = button(active ? time(active[0]) + " · " + name(active[1]) : "Décisions", null, "mdi:history");
     trigger.append(icon("mdi:chevron-down", "end"));
     const offset = Math.max(i - 25, 0);
     const mobile = el(

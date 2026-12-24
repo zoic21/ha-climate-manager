@@ -30,7 +30,7 @@ export const drawerStyle = `
 .resize{position:absolute;inset:0 auto 0 -12px;width:24px;cursor:ew-resize;touch-action:none;display:grid;place-items:center;user-select:none;z-index:1}
 .resize::after{content:"";width:6px;height:56px;background:var(--primary-color);border-radius:8px;box-shadow:0 0 0 2px var(--card-background-color)}
 .resize:focus-visible::after{outline:2px solid var(--primary-text-color);outline-offset:3px}
-.mobile-sheet{position:fixed;inset:0;z-index:6;--ha-bottom-sheet-handle-padding:0px;--ha-bottom-sheet-surface-background:var(--card-background-color)}
+.mobile-sheet{position:fixed;inset:auto 0 0;z-index:6;--ha-bottom-sheet-handle-padding:0px;--ha-bottom-sheet-surface-background:var(--card-background-color)}
 :host([narrow]) .resize{display:none}
 :host([narrow]) .drawer{inset:auto 0 0;width:100%;max-width:none;height:70dvh;border:0;border-radius:var(--ha-dialog-border-radius,16px) var(--ha-dialog-border-radius,16px) 0 0;overflow:hidden;padding-bottom:var(--safe-area-inset-bottom,0px)}
 :host([narrow]) .mobile-sheet .drawer{position:static;flex:1;height:100%;min-height:0;padding-top:20px}
@@ -52,7 +52,7 @@ export function mountDrawer(panel, { el, iconButton }) {
   const body = el("div", "detail ha-scrollbar");
   const card = el("ha-card", "drawer", handle, header, body, panel.footer);
   card.role = "dialog";
-  card.ariaModal = "true";
+  card.ariaModal = "false";
   card.ariaLabel = panel.detail.title;
   card.setAttribute("outlined", "");
   const width = () => card.getBoundingClientRect().width;
@@ -106,7 +106,6 @@ export function mountDrawer(panel, { el, iconButton }) {
     }
     requestAnimationFrame(() => { if (close.isConnected) close.focus({ preventScroll: true }); });
   }
-  panel.nav.inert = true;
   place();
   return {
     body, place,
@@ -118,7 +117,6 @@ export function mountDrawer(panel, { el, iconButton }) {
     remove() {
       (sheet || card).remove();
       panel.page.append(panel.footer);
-      panel.nav.inert = false;
     },
   };
 }
