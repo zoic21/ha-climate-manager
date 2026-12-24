@@ -53,6 +53,9 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
     )
     manager = entry.runtime_data
     rooms = setup_rooms(hass)
+    rooms[2]["name"] = "Chambre principale"
+    rooms[2]["assignments"]["vacation"] = "away"
+    rooms[2]["advance"] = 3
     window = "binary_sensor.window"
     rooms[0].update(contacts=[window], rules=[])
     hass.states.async_set(window, "off")
@@ -71,6 +74,15 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         card = panel.locator("ha-card.compact").first
         timer = card.get_by_role("timer")
         await expect(card.locator(".value strong").first).to_have_text("18 °C")
+        await expect(panel.get_by_text("Chauffage par pièce")).to_have_count(0)
+        await expect(card).to_have_class("compact auto")
+        if width >= 1200:
+            positions = await panel.locator("ha-card.compact").evaluate_all(
+                """cards => cards.slice(0, 3).map(c =>
+                    ['.values', '.timeline', '.room-actions'].map(selector =>
+                        c.querySelector(selector).getBoundingClientRect().top))"""
+            )
+            assert positions[0] == positions[1] == positions[2]
         await expect(timer).to_have_count(0)
         hass.states.async_set(window, "on")
         await expect(timer).to_be_visible()
@@ -79,10 +91,20 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await fits(panel, editing=False)
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).to_have_text("Manuel")
+        await expect(card).to_have_class("compact")
         await expect(timer).to_have_count(0)
         await expect(card.locator("ha-alert")).to_have_count(0)
         hass.states.async_set(window, "unavailable")
         await expect(card.locator("ha-alert")).to_contain_text("Contact indisponible")
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        profiles = panel.locator(".profiles-view")
+        await expect(profiles.locator(".advance")).to_have_text("(3 h)")
+        await expect(profiles.locator(".advance").locator("..")).to_have_text(
+            "16° (3 h)"
+        )
+        await expect(profiles.get_by_text("Avance", exact=True)).to_have_count(0)
+        await expect(panel.get_by_text("Profils par pièce")).to_have_count(0)
+        await fits(panel, editing=False)
         await browser.close()
 
 
@@ -319,6 +341,10 @@ async def test_create_edit_and_compare(
                 cold[2] > cold[0] && cold[1] < mild[1];
         }""")
         await click("Ajouter un créneau")
+        await expect(drawer).to_have_accessible_name("Ajouter un créneau")
+        await expect(panel.locator(".planner")).to_be_visible()
+        if mobile:
+            await expect(panel.locator("ha-snap-bottom-sheet .drawer")).to_be_visible()
         start = panel.get_by_role("textbox", name="Début")
         end = panel.get_by_role("textbox", name="Fin")
         await expect(end).to_have_value("24:00")
@@ -329,7 +355,9 @@ async def test_create_edit_and_compare(
         await end.fill("09:00")
         await click("Valider")
         await section("07:00 – 09:00")
+        await expect(drawer).to_have_accessible_name("Modifier le créneau")
         await click("Diviser")
+        await expect(drawer).to_have_accessible_name("Diviser le créneau")
         await expect(
             panel.get_by_role("textbox", name="Heure de séparation")
         ).to_have_value("08:00")

@@ -47,13 +47,33 @@ async def test_history(climate_server, monkeypatch, engine, width):
         stamp = (start + timedelta(minutes=minute)).timestamp()
         hass.states.async_set(entity, value, attrs, timestamp=stamp)
 
+    # A restart briefly loses the reported setpoint, then receives the same
+    # value again. A real adjustment and a prolonged outage must remain distinct.
+    manual = dict(idle, manual=True, target=None, actual=20.5, pending=False)
+    missing = dict(
+        manual, actual=None, error="Thermostat ou consigne indisponible", fault=True
+    )
+    record(sensor, "manual", manual, 310)
+    record(sensor, "manual", missing, 311)
+    record(sensor, "manual", manual, 312)
+    record(
+        sensor,
+        "manual",
+        dict(manual, error="En attente de stabilisation", fault=False),
+        313,
+    )
+    record(sensor, "manual", manual, 314)
+    record(sensor, "manual", dict(manual, actual=21), 315)
+    record(sensor, "manual", missing, 320)
+    record(sensor, "manual", manual, 325)
     record("input_number.limit", "60", {}, 355)
     record("sensor.humidity_0", "48", humidity, 357)
     record(sensor, "schedule", idle, 360)
     record("sensor.humidity_0", "66", humidity, 559)
     record(sensor, "rule", applied, 560)
     record("sensor.humidity_0", "50", humidity, 639)
-    record(sensor, "schedule", idle, 640)
+    record(sensor, "schedule", dict(idle, pending=True, actual=19), 640)
+    record(sensor, "schedule", dict(idle, pending=False, actual=18), 641)
     attrs = hass.states.get("climate.room_0").attributes
     for m in range(5, 1440, 5):
         record(
@@ -79,6 +99,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         )
         page = await browser.new_page(
             viewport={"width": width, "height": 920},
+            device_scale_factor=1.5 if width >= 600 else 2,
             locale="fr-FR",
             timezone_id="America/Los_Angeles",
             has_touch=width < 600,
@@ -160,6 +181,15 @@ async def test_history(climate_server, monkeypatch, engine, width):
         chart = panel.locator("ha-chart-base")
         await panel.get_by_role("button", name="Chauffe · 1 h 00").wait_for()
         await chart.locator("canvas").first.wait_for()
+        assert await chart.locator("canvas").first.evaluate(
+            "c => c.width >= c.clientWidth * 2 && c.height >= c.clientHeight * 2"
+        )
+        entries = panel.locator(".journal ha-list-item-button")
+        await expect(entries).to_have_count(7)
+        await expect(entries.filter(has_text="Manuel").locator(".amount")).to_have_text(
+            ["20,5 °C", "21 °C", "—", "20,5 °C"]
+        )
+        await expect(panel.locator(".proof")).to_contain_text("Consigne conforme")
         print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
         assert len(streams()) == 4
         query = streams()[-1]
@@ -181,6 +211,17 @@ async def test_history(climate_server, monkeypatch, engine, width):
             }""",
             (start + timedelta(minutes=560)).timestamp() * 1000,
         ) == ["09:20", "09:20"]
+        # A grouped row never replaces the raw reading under the chart cursor.
+        for minute, message in [
+            (311, "Thermostat ou consigne indisponible"),
+            (641, "Consigne conforme"),
+        ]:
+            await chart.evaluate(
+                """(el, start) => el.dispatchEvent(new CustomEvent("chart-select",
+                    {detail: {start}}))""",
+                (start + timedelta(minutes=minute)).timestamp() * 1000,
+            )
+            await expect(panel.locator(".explanation")).to_contain_text(message)
         await fits(panel, editing=False)
         if width < 600:
             await panel.get_by_role("button", name="Décision précédente").tap()

@@ -28,6 +28,57 @@ function indexAt(points, at) {
   return lo - 1;
 }
 
+// Recorder includes acknowledgements and other attribute updates. Only group
+// the journal, so the chart can still inspect the exact state at any instant.
+function journalEvents(snapshots) {
+  const events = [];
+  const fields = ["source", "plan", "profile", "profile_name", "rule", "strategy",
+    "base_target", "correction", "correction_reason", "target"];
+  const fault = (s) => s.fault === false ? null : (s.error ?? null);
+  const sameDecision = (a, b) => fields.every((key) => a[key] === b[key]);
+  for (const point of snapshots) {
+    const [t, s] = point;
+    const passive = s.manual || s.source === "disabled";
+    let previous = events.at(-1);
+    // At startup a restored thermostat may briefly lack a setpoint. Keep
+    // unresolved gaps, prolonged outages and unrelated faults visible.
+    if (passive && s.actual != null && previous && t - previous[0] <= 120000) {
+      const last = previous[1];
+      if (last.actual == null && sameDecision(s, last) &&
+          (!fault(last) || last.error === "Thermostat ou consigne indisponible")) {
+        events.pop();
+        previous = events.at(-1);
+      }
+    }
+    const prior = previous?.[1];
+    if (!prior || !sameDecision(s, prior) ||
+        (passive && s.actual !== prior.actual) || fault(s) !== fault(prior)) {
+      events.push(point);
+    }
+  }
+  return events;
+}
+
+// HA creates the ECharts canvas before applying the chart options. Refresh its
+// pixel density locally, keeping the native layout and pointer coordinates.
+function sharpenChart(element) {
+  const chart = element.chart;
+  const painter = chart?.getZr?.()?.painter;
+  const ratio = Math.max(2, Math.ceil(window.devicePixelRatio || 1));
+  if (!painter?.eachBuiltinLayer || !painter.refresh || !Number.isFinite(painter.dpr) ||
+      painter.dpr === ratio) return;
+  const layers = [];
+  painter.eachBuiltinLayer((layer) => layers.push(layer));
+  if (layers.some((layer) => !layer.resize || !layer.initContext)) return;
+  painter.dpr = ratio;
+  for (const layer of layers) {
+    layer.dpr = ratio;
+    layer.resize(chart.getWidth(), chart.getHeight());
+    layer.initContext();
+  }
+  painter.refresh(true);
+}
+
 function humiditySensor(ha, room, entities) {
   const device = ha.entities?.[room.climate]?.device_id;
   const humidity = (id) => ha.states[id]?.attributes.device_class === "humidity";
@@ -69,11 +120,11 @@ const css = `
 .inspection .sheet-picker{flex:1 0 124px}
 .inspection .dates,.inspection .event-selector,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
 .inspection .dates{margin-left:auto;--ha-icon-button-size:44px}
-.inspection .dates ha-button::part(base){padding-inline:6px;min-height:44px;--mdc-icon-size:18px}
+.inspection .dates ha-button::part(base){padding-inline:12px;min-height:44px;--mdc-icon-size:18px}
 .inspection .dates ha-icon-button,.inspection .event-selector{color:var(--primary-color)}
-.inspection .keys{display:flex;align-items:center;flex-wrap:wrap;column-gap:16px;border-top:1px solid var(--divider-color)}
+.inspection .keys{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-top:1px solid var(--divider-color)}
 .inspection .keys ha-button{--ha-button-height:44px}
-.inspection .keys ha-button::part(base){padding:0 3px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
+.inspection .keys ha-button::part(base){padding:0 10px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
 .inspection .keys .muted-series{opacity:.55;text-decoration:line-through}
 .inspection .short-temp{display:none}
 .inspection .key{width:16px;flex:none;border-top:3px solid var(--series)}
@@ -94,7 +145,7 @@ const css = `
 .inspection .detail-heading .paging{display:flex;align-items:center;--ha-icon-button-size:40px}
 .inspection .detail-heading:has(.paging){padding-block:5px}
 .inspection .event-selector{display:none;--ha-icon-button-size:44px;justify-content:space-between;background:color-mix(in srgb,var(--primary-color) 11%,transparent)}
-.inspection .event-selector ha-button::part(base){height:auto;min-height:44px;padding-inline:0}
+.inspection .event-selector ha-button::part(base){height:auto;min-height:44px;padding-inline:10px}
 .inspection .basis{padding:0 15px 13px;gap:10px}
 .inspection .basis .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
 .inspection .basis .muted{margin-top:3px}
@@ -119,7 +170,7 @@ const css = `
  .inspection .journal,.inspection .detail-at{display:none}
  .inspection .event-selector{display:flex}
  .inspection .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5px}
- .inspection .keys ha-button::part(base){width:100%;justify-content:start;padding:0;gap:5px}
+ .inspection .keys ha-button::part(base){width:100%;justify-content:start;padding:0 6px;gap:5px}
  .inspection .history{padding-inline:9px}
  .inspection .dates{gap:0}
  .inspection .dates ha-icon[slot=start]{display:none}
@@ -129,7 +180,7 @@ const css = `
 }
 @container(max-width:395px){
  .inspection .sheet-top{gap:0}
- .inspection .dates ha-button::part(base){padding:0;font-size:13px}
+ .inspection .dates ha-button::part(base){padding-inline:6px;font-size:13px}
  .inspection .rule-info{margin-left:3px;padding-left:10px}
  .inspection .key{width:11px}
  .inspection .long-temp{display:none}
@@ -415,14 +466,18 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   const ids = [...new Set([decision, room.climate, humidity, ...inputs].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
-  let readings;
+  let readings, target;
   const hidden = new Set();
   const chart = el("ha-chart-base");
-  chart.height = "225px";
+  chart.height = "240px";
   chart.selectMode = "point";
   chart.zoomSlider = "never";
+  const sharpen = () => sharpenChart(chart);
+  chart.addEventListener("chart-setup", sharpen, { signal });
+  window.addEventListener("resize", sharpen, { signal });
   const keys = el("div", "keys");
-  let events = [],
+  let snapshots = [],
+    events = [],
     series = [],
     selected = null,
     page = 0,
@@ -457,11 +512,15 @@ export function showAnalysis(panel, room, host, signal, ui) {
       ? pointsFor(humidity, (s) => numeric(s.s))
       : pointsFor(room.climate, (s) => numeric(s.a?.current_humidity));
     const activity = pointsFor(room.climate, heatingAction);
-    const decisions = pointsFor(decision, (s) =>
-      s.a?.room_id === room.id ? { ...s.a, source: s.s } : null,
-    );
-    events = decisions.filter(([, s]) => s);
-    const target = decisions.map(([t, s]) => [t, typeof s?.target === "number" ? s.target : null]);
+    // Keep decision references stable across ambient sensor updates.
+    if (!target) {
+      const decisions = pointsFor(decision, (s) =>
+        s.a?.room_id === room.id ? { ...s.a, source: s.s } : null,
+      );
+      snapshots = decisions.filter(([, s]) => s);
+      events = journalEvents(snapshots);
+      target = decisions.map(([t, s]) => [t, typeof s?.target === "number" ? s.target : null]);
+    }
     const { heatedMs } = heatWindow(activity, start, until);
     series = [
       ["temp", "Température", "#238acf", air],
@@ -487,14 +546,15 @@ export function showAnalysis(panel, room, host, signal, ui) {
       }));
     if (series.length && series.every((s) => hidden.has(s.id))) hidden.clear();
     const i = selected === null ? events.length - 1 : indexAt(events, selected);
-    if (selected === null) page = Math.floor(Math.max(i, 0) / pageSize);
+    const lastPage = Math.floor(Math.max(0, events.length - 1) / pageSize);
+    page = selected === null ? lastPage : Math.min(page, lastPage);
     if (!series.length)
       graph.replaceChildren(note("Aucune mesure enregistrée pour cette journée."));
     else if (!chart.isConnected) graph.replaceChildren(keys, chart);
     renderSelection(i);
   }
   function renderSelection(i) {
-    const stamp = selected ?? (live ? Date.now() : (events[i]?.[0] ?? end));
+    const stamp = selected ?? (live ? Date.now() : (snapshots.at(-1)?.[0] ?? end));
     if (series.length) {
       keys.replaceChildren(
         ...series.map((s) => {
@@ -534,13 +594,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
       renderChart(stamp);
     }
     // Ambient samples should not rebuild the journal or collapse an open rule.
-    const current = events[i]?.[1];
+    const current = selected === null ? snapshots.at(-1) : snapshots[indexAt(snapshots, stamp)];
     if (lastDecision === current && lastCount === events.length) return;
     lastDecision = current;
     lastCount = events.length;
     journal.hidden = !events.length;
     renderJournal(i);
-    renderDecision(i);
+    renderDecision(i, current);
   }
 
   function renderChart(stamp) {
@@ -551,7 +611,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const humidities = visible.find((s) => s.id === "humidity")?.points;
     const lower = humidities?.reduce((v, [, n]) => (n == null ? v : Math.min(v, n)), 100);
     const upper = humidities?.reduce((v, [, n]) => (n == null ? v : Math.max(v, n)), 0);
-    const labels = { hideOverlap: true };
+    const labels = { hideOverlap: true, fontSize: 13 };
     chart.options = {
       animation: false,
       useUTC: true,
@@ -560,7 +620,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         type: "time",
         min,
         max,
-        axisLabel: { formatter: time, hideOverlap: true },
+        axisLabel: { ...labels, formatter: time },
         axisPointer: { label: { formatter: ({ value }) => time(value) } },
         splitNumber: 6,
       },
@@ -641,7 +701,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         align: stamp - min > (max - min) * 0.8 ? "right" : "left",
         offset: [0, -10],
         color: ink,
-        fontSize: 12,
+        fontSize: 13,
       },
       tooltip: { show: false },
     });
@@ -832,8 +892,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
     });
     return group;
   }
-  function renderDecision(i) {
-    const active = events[i];
+  function renderDecision(i, snapshot) {
+    const active = events[i] ?? snapshot;
     const trigger = button(active ? time(active[0]) + " · " + name(active[1]) : "Décisions");
     trigger.append(icon("mdi:chevron-down", "end"));
     const offset = Math.max(i - 25, 0);
@@ -868,7 +928,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       if (events.length) details.prepend(mobile);
       return;
     }
-    const [t, s] = active;
+    const [t, s] = snapshot;
     const a = s.analysis;
     const paused = s.source === "disabled";
     const title = paused
@@ -907,7 +967,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         el(
           "span",
           "muted detail-at",
-          t === start ? "En début de journée" : "Décision de " + time(t),
+          active[0] === start ? "En début de journée" : "Décision de " + time(active[0]),
         ),
       ),
       basis,
@@ -978,6 +1038,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     for (const [id, rows] of Object.entries(states || {})) {
       const buffer = history.get(id);
       if (!buffer) continue;
+      if (id === decision) target = undefined;
       for (const row of rows) {
         const t = Math.max(start, Math.floor(row.lu * 1000));
         if (t < end) buffer.set(t, row);

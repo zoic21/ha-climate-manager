@@ -42,9 +42,9 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-Dans **Pièces**, comparer les consignes des profils et l’avance du retour de vacances. Les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce ou une avance désactivée. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
+Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Si une avance est prévue pour le retour de vacances, elle figure entre parenthèses à côté de la consigne du profil associé, par exemple **17° (2 h)**. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
 
-**Pilotage**, **Ouvertures**, les profils et les règles ouvrent un volet à droite. Faire glisser son bord gauche pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
+**Pilotage**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. Faire glisser son bord gauche pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
 
 Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
 
@@ -77,7 +77,7 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. La barre représente les créneaux du planning actif pour la journée. Le repère indique l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. Un fond teinté et une bordure de couleur indiquent les pièces en **Auto** avec le pilotage global actif. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. La barre représente les créneaux du planning actif pour la journée. Le repère indique l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
 Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
 
@@ -122,6 +122,8 @@ Le pilotage global et les profils forcés sont conservés au redémarrage. Le fo
 Dans **Analyse**, comparer les périodes de chauffe des pièces sur les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. L’orange indique la chauffe et le gris le repos. Les hachures signalent les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage.
 
 Sélectionner la ligne d’une pièce, puis choisir le jour à examiner. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+
+Le journal regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher le graphique permet de consulter les relevés d’origine, y compris pendant cette interruption.
 
 Le graphique natif superpose la température mesurée et la consigne calculée. Les bandes de chauffe et le cumul reposent exclusivement sur les périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 

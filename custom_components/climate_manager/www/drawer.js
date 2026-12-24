@@ -110,6 +110,10 @@ export function mountDrawer(panel, { el, iconButton }) {
   place();
   return {
     body, place,
+    setTitle(value) {
+      title.textContent = card.ariaLabel = value;
+      if (sheet) sheet.label = value;
+    },
     protect() { if (sheet) sheet.dismissable = false; },
     remove() {
       (sheet || card).remove();

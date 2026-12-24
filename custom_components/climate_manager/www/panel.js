@@ -293,8 +293,7 @@ const style = `
 *{box-sizing:border-box;min-width:0}
 .page{height:100%;overflow:auto;scroll-padding-bottom:85px}
 main{width:min(1080px,100%);margin:auto;padding:16px 16px 24px}
-main>h1:first-of-type{margin-top:0}
-h1,h2,h3,p{margin:0}h1{font-size:var(--ha-font-size-2xl,22px);margin:12px 0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
+h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .import-summary{display:grid;gap:12px;margin-top:12px;overflow-wrap:anywhere}
 .row>ha-selector,.row>ha-input{flex:1 1 152px}
@@ -307,12 +306,18 @@ ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
 ha-code-editor{--code-editor-max-height:50vh}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
 ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 6px #00000005;line-height:1.35}
+/* Share the header, temperatures, reason, timeline and actions within each row. */
+@supports (grid-template-rows:subgrid){
+ ha-card.compact{display:grid;grid-template-rows:subgrid;grid-row:span 5}
+}
+ha-card.compact.auto{background:color-mix(in srgb,var(--primary-color) 7%,var(--card-background-color));border-color:var(--primary-color);box-shadow:inset 0 0 0 1px var(--primary-color)}
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.values,.mode,.next,.room-actions{display:flex;align-items:center}
-.room-top{gap:10px}
+.room-top{gap:10px;align-items:flex-start}
 .mode{flex-shrink:0;min-height:44px}
 .mode::part(base){flex-direction:row-reverse;gap:7px}
-.mode::part(label){margin:0;color:color-mix(in srgb,var(--mode-color) 60%,var(--primary-text-color));background:color-mix(in srgb,var(--mode-color) 14%,transparent);padding:4px 7px;border-radius:8px;font:500 14px/1.2 var(--primary-font-family,sans-serif)}
+.mode::part(label){margin:0;color:var(--secondary-text-color);background:var(--secondary-background-color);padding:5px 8px;border-radius:8px;font:500 14px/1.2 var(--primary-font-family,sans-serif)}
+.auto .mode::part(label){color:white;background:color-mix(in srgb,var(--primary-color) 65%,black);font-weight:600}
 .room-title{flex:1}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
@@ -321,24 +326,23 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .value+.value{padding-left:22px;border-left:1px solid var(--divider-color)}
 .value strong{font-weight:500;font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
 .value+.value strong{font-weight:400}
-.reason{gap:8px;font-size:14px;font-weight:500}
+.reason{gap:8px;font-size:14px;font-weight:500;align-self:start}
 .reason>span{display:flex;align-items:center;gap:8px}
 .reason>span::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
 .reason small{margin-left:auto;font-weight:400}
-.mini-info{display:grid;gap:12px;margin:15px 0}
+.mini-info{display:grid;align-content:start;gap:12px;margin:15px 0}
 .mini-info .track{height:7px;border-radius:4px}
 .timeline{position:relative;margin:2px 0;overflow:visible}
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
 .wait{color:var(--primary-text-color);--mdc-icon-size:18px}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
-.compact>p,.compact>ha-alert{margin:0 0 12px}
 .room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
 /* Room comparisons */
 .comparison{container-type:inline-size;gap:0;padding:12px 18px;font-variant-numeric:tabular-nums}
 .comparison .tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 0 8px;--mdc-icon-size:18px}
-.comparison .tools h2{font-size:18px}
-.comparison .tools ha-dropdown ha-button::part(base){color:var(--primary-text-color);padding:0 6px}
+.comparison .tools ha-dropdown ha-button::part(base){color:var(--primary-text-color)}
+ha-dropdown>ha-button[slot=trigger]::part(base){height:auto;min-height:40px;padding:7px 12px;box-sizing:border-box}
 .comparison .tools .weekdays{width:min(360px,100%)}
 .comparison .comparison-row{width:100%;display:block;--ha-button-height:auto;border-top:1px solid var(--divider-color)}
 .comparison-row::part(base){color:var(--primary-text-color);width:100%;padding:0;height:auto;border-radius:8px}
@@ -355,6 +359,8 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .axis .profile-values>span{padding:7px 3px;border-radius:10px;background:color-mix(in srgb,var(--accent) 14%,transparent);--mdc-icon-size:16px}
 .profile-values .caption{display:none}
 .profile-values .missing{color:var(--secondary-text-color)}
+.profiles-view .axis ha-button{justify-self:start}
+.profile-values .advance{font-weight:400;white-space:nowrap}
 .comparison .track{height:32px}
 .comparison .track>span{display:grid;place-items:center;container-type:inline-size;overflow:hidden}
 .comparison .track>span>b{position:relative;z-index:1;background:inherit;padding-inline:3px;font-weight:500;color:#fff;text-shadow:0 1px 3px #0005;font-size:13px}
@@ -367,14 +373,14 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .live .scale{position:relative}
 .live time{position:absolute;left:clamp(23px,var(--now),100% - 23px);transform:translateX(-50%);background:var(--card-background-color);box-shadow:0 0 0 4px var(--card-background-color);border-radius:8px;color:var(--primary-color);font-weight:600;min-width:46px;text-align:center}
 @container(max-width:820px){
- .profiles-view .axis{display:none}
+ .profiles-view .axis .profile-values{display:none}
  .profiles-view .compare-grid{grid-template-columns:minmax(0,1fr) 18px;gap:8px}
  .profiles-view .chevron{grid-column:2;grid-row:1}
  .profiles-view .profile-values{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:5px}
  .profiles-view .profile-values>span{font-size:14px;gap:1px;flex-direction:column;justify-content:start;padding:5px 2px;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:8px}
  .profiles-view .caption{display:block;font-size:12px}
 }
-.comparison.many .axis{display:none}
+.comparison.many .axis .profile-values{display:none}
 .many .profile-values{grid-template-columns:repeat(auto-fit,minmax(86px,1fr))}
 .many .caption{display:block;font-size:12px}
 .many .profile-values>span{flex-direction:column}
@@ -385,7 +391,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
  .compare-grid>.chevron{grid-row:1;grid-column:-2}
  .compare-grid>.timeline,.compare-grid>.scale{grid-column:1/-1;grid-row:2}
  .compare-grid.axis{min-height:32px;gap:0}
- .compare-grid.axis>:not(.scale){display:none}
+ .compare-grid.axis>:not(.scale,ha-button){display:none}
  .comparison .tools .weekdays{width:100%}
  .comparison .legend{justify-content:start;padding-inline:0}
  .comparison .track{height:27px}
@@ -399,14 +405,14 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .sheet-top .room-symbol{margin-right:5px}
 .sheet-picker{flex:1}
 .sheet-picker ha-dropdown{display:block;width:fit-content;max-width:100%}
-.sheet-picker ha-button{display:block;--ha-button-height:30px;--mdc-icon-size:18px}
-.sheet-picker ha-button::part(base){padding:0;height:auto;min-height:30px;font-size:19px;color:var(--primary-text-color)}
+.sheet-picker ha-button{display:block;--mdc-icon-size:18px}
+.sheet-picker ha-button::part(base){font-size:19px;color:var(--primary-text-color)}
 .sheet-picker ha-button::part(label),.profile .custom::part(label){text-align:left;line-height:1.25}
 @media(max-width:550px){
  .plan-label{display:none}
  .plan-button::part(base){padding:0;gap:0;min-width:44px}
 }
-.sheet-picker small{display:flex;align-items:center;gap:6px}
+.sheet-picker small{display:flex;align-items:center;gap:6px;padding-inline-start:12px}
 .sheet-picker small::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--success-color)}
 .sheet-picker small.paused::before{background:var(--primary-color)}
 .sheet{gap:14px}
@@ -502,7 +508,7 @@ footer>.row{max-width:1048px;margin:auto}
  .schedule .sheet-title{min-height:48px}
 }
 @container(max-width:410px){
- .schedule-top .plan-menu ha-button::part(base){padding:0 4px}
+ .schedule-top .plan-menu ha-button::part(base){padding-inline:8px}
  .schedule-top .plan-menu ha-icon[slot=start]{display:none}
  .schedule .slot-temp{font-size:15px}
 }
@@ -948,10 +954,7 @@ class ClimateManagerPanel extends HTMLElement {
         note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
       );
     const today = this.today();
-    this.main.append(
-      el("h1", "", "Chauffage par pièce"),
-      grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))),
-    );
+    this.main.append(grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))));
     if (!this.dirty) this.startClock(today);
   }
   roomCard(r, i, today) {
@@ -959,7 +962,6 @@ class ClimateManagerPanel extends HTMLElement {
     const paused = s.enabled === false;
     const mode = el("ha-switch", "mode", s.manual ? "Manuel" : "Auto");
     mode.checked = !s.manual;
-    mode.style.setProperty("--mode-color", s.manual ? "var(--warning-color)" : "var(--primary-color)");
     mode.disabled = this.dirty || !this.status[r.id];
     mode.accessibleLabel = "Pilotage automatique · " + r.name;
     mode.addEventListener("change", async () => {
@@ -1016,12 +1018,6 @@ class ClimateManagerPanel extends HTMLElement {
     reason.classList.add("reason");
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
     const info = el("div", "mini-info");
-    if (!this.dirty && s.wait_until && !s.fault && !paused && !s.manual) {
-      const time = el("time");
-      time.dataset.until = s.wait_until;
-      time.setAttribute("role", "timer");
-      info.append(el("div", "next wait", icon("mdi:timer-outline"), el("span", "", s.error), time));
-    }
     if (plan) {
       const bar = el("div", "timeline", dayTrack(r, plan.week[today.day]));
       bar.setAttribute("role", "img");
@@ -1037,6 +1033,13 @@ class ClimateManagerPanel extends HTMLElement {
         (s.next_profile_name || profile(r, s.next_profile)) + " · " + temp(s.next_target);
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
+    if (!this.dirty && s.wait_until && !s.fault && !paused && !s.manual) {
+      const time = el("time");
+      time.dataset.until = s.wait_until;
+      time.setAttribute("role", "timer");
+      info.append(el("div", "next wait", icon("mdi:timer-outline"), el("span", "", s.error), time));
+    }
+    if (s.fault && s.error) info.append(alertBox(s.error));
     const settings = button("Réglages", () => this.navigate(1, i));
     const planning = button("Planning", () =>
       this.navigate(2, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day }),
@@ -1050,9 +1053,9 @@ class ClimateManagerPanel extends HTMLElement {
       values,
       reason,
       info,
-      s.fault && s.error ? alertBox(s.error) : null,
       el("div", "room-actions", settings, planning),
     );
+    room.classList.toggle("auto", !!s.enabled && !s.manual);
     room.style.setProperty(
       "--room-color",
       temperatureColor(r.strategy, paused || s.manual ? s.actual : s.target),
@@ -1557,10 +1560,10 @@ class ClimateManagerPanel extends HTMLElement {
     const columns = new Map();
     const profiles = rooms.map((room) => {
       const byName = new Map();
-      for (const p of Object.values(room.profiles)) {
+      for (const [id, p] of Object.entries(room.profiles)) {
         const key = p.name.toLocaleLowerCase("fr");
         if (!columns.has(key)) columns.set(key, p.name);
-        byName.set(key, p.temperature);
+        byName.set(key, { temperature: p.temperature, vacation: id === room.assignments.vacation });
       }
       return byName;
     });
@@ -1569,28 +1572,27 @@ class ClimateManagerPanel extends HTMLElement {
       nuit: ["weather-night", "#4c5ab8"], absent: ["door-open", "#657983"],
       vacances: ["palm-tree", "#008ba8"],
     };
-    const headings = [...columns, [null, "Avance"]];
+    const headings = [...columns];
     const values = (room, i) => el("span", "profile-values", ...headings.map(([key, name]) => {
-      if (room && key !== null && headings.length > 6 && !profiles[i].has(key)) return null;
-      const [mark, color] = key === null ? ["clock-start", "var(--secondary-text-color)"]
-        : Object.hasOwn(theme, key) ? theme[key] : ["thermometer", "var(--primary-color)"];
-      const degrees = room && profiles[i].get(key);
-      const value = key === null
-        ? (room?.assignments.vacation ? room.advance.toLocaleString("fr-FR") + " h" : "—")
-        : (degrees == null ? "—" : temp(degrees).replace(" °C", "°"));
+      const item = profiles[i]?.get(key);
+      if (room && headings.length > 6 && !item) return null;
+      const [mark, color] = Object.hasOwn(theme, key) ? theme[key] : ["thermometer", "var(--primary-color)"];
+      const advance = item?.vacation && room.advance > 0
+        ? room.advance.toLocaleString("fr-FR") + " h" : "";
+      const value = el("span", "", temp(item?.temperature).replace(" °C", "°"));
+      if (advance) value.append(el("small", "advance", " (" + advance + ")"));
       const cell = room
-        ? el("span", value === "—" ? "missing" : "", el("span", "caption", name), value)
+        ? el("span", item ? "" : "missing", el("span", "caption", name), value)
         : el("span", "", icon("mdi:" + mark), name);
       cell.style.setProperty("--accent", color);
-      cell.title = key === null ? "Anticipation du retour de vacances" : name;
+      cell.title = advance ? name + " · Anticipation du retour de vacances " + advance : name;
       return cell;
     }));
     const add = button("Ajouter une pièce", () => this.addRoom());
     add.prepend(icon("mdi:plus", "start"));
     const view = el(
       "ha-card", "comparison profiles-view",
-      el("div", "tools", el("h2", "", "Profils par pièce"), add),
-      el("div", "compare-grid axis", "Pièce", values()),
+      el("div", "compare-grid axis", add, values()),
       ...rooms.map((r, i) => {
         const cells = values(r, i);
         const line = this.comparisonRow(r, cells, () => this.navigate(1, i));
@@ -2034,6 +2036,7 @@ class ClimateManagerPanel extends HTMLElement {
                   return this.message("Plage trop courte pour être divisée.");
                 split = Math.floor((slot.start + slot.end) / 2);
                 this.detail.title = "Diviser le créneau";
+                this.drawer.setTitle(this.detail.title);
                 this.render();
               }),
               button(
@@ -2066,7 +2069,7 @@ class ClimateManagerPanel extends HTMLElement {
               { ...slot, start: split },
             ];
       p.week[this.day] = [...others, ...added].sort((a, b) => a.start - b.start);
-    });
+    }, true);
   }
   splitFullDay(r, p) {
     const options = p.week[this.day].filter((s) => s.end - s.start >= 2);
