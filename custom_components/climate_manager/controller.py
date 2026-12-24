@@ -174,15 +174,17 @@ class Controller:
         self._override[room_id] = manual
         await self._refresh(room_id)
 
-    def manual_command(self, key, temperature):
+    def manual_command(self, key, temperature, auto_target=None):
         """Check the current room and valve again before a manual adjustment."""
-        if (
-            not self._active
-            or not self.enabled
-            or key in self._blocked
-            or not self.memory.get(key, {}).get("manual")
-        ):
-            raise ValueError("Réglage disponible uniquement en mode Manuel actif")
+        if not self._active or not self.enabled or key in self._blocked:
+            raise ValueError("Réglage indisponible pendant la suspension du pilotage")
+        if auto_target is None:
+            if not self.memory.get(key, {}).get("manual"):
+                raise ValueError("La pièce n’est plus en mode Manuel")
+        elif self.status[key]["target"] != number(auto_target):
+            raise ValueError("La consigne automatique a changé")
+        elif temperature == auto_target:
+            raise ValueError("La consigne automatique est inchangée")
         planner = self.planners[key]
         strategy = planner.strategy
         climate = planner.room["climate"]

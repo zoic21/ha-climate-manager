@@ -399,7 +399,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 @container (min-width:450px){
  .setpoint.adjustable{justify-content:center;gap:40px}
 }
-.reason{gap:8px;font-size:14px;font-weight:500;align-self:start}
+.reason{gap:8px;min-height:20px;font-size:14px;font-weight:500;align-self:start}
 .reason>span{display:flex;align-items:center;gap:8px}
 .reason>.source::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
 .reason>.suspended{color:var(--secondary-text-color);--mdc-icon-size:17px}
@@ -613,7 +613,10 @@ class ClimateManagerPanel extends HTMLElement {
     this.jsonEditors = new WeakSet();
     this.readings = new Map();
     this.adjustments = new Map();
-    this.dirty = false;
+    this.dirtyTabs = new Set();
+  }
+  get dirty() {
+    return this.dirtyTabs.size > 0;
   }
   set hass(value) {
     // Neither ambient readings nor heating activity require a new decision.
@@ -716,7 +719,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.analysisInfo = data.analysis;
     this.config = structuredClone(data.config);
     this.status = data.status;
-    this.dirty = false;
+    this.dirtyTabs.clear();
     this.errors.clear();
   }
   message(text) {
@@ -731,7 +734,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.drawer?.protect();
       return;
     }
-    this.dirty = true;
+    this.dirtyTabs.add(this.tab);
     this.save.hidden = false;
   }
   edit(fn) {
@@ -885,7 +888,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   updateSave() {
     this.save.disabled = this.errors.size > 0;
-    this.save.hidden = !this.dirty && !this.detail;
+    this.save.hidden = !this.detail && !this.dirtyTabs.has(this.tab);
     this.save.slot = this.detail?.drawer ? "" : "fab";
     this.save.size = this.detail?.drawer ? "m" : "l";
     this.save.firstChild.icon = this.detail ? "mdi:check" : "mdi:content-save-outline";
@@ -1050,11 +1053,12 @@ class ClimateManagerPanel extends HTMLElement {
     clearTimeout(this.adjustments.get(id)?.timer);
     this.adjustments.delete(id);
   }
-  adjust(room, temperature) {
+  adjust(room, target, temperature) {
     const id = room.id;
     this.clearAdjustment(id);
-    if (temperature === this.status[id].actual) return;
-    const change = { temperature, revision: this.revision, initial: this.status[id].actual };
+    if (temperature === target) return;
+    const { actual, manual } = this.status[id];
+    const change = { temperature, revision: this.revision, actual, manual, target };
     this.adjustments.set(id, change);
     const fail = (message) => {
       if (this.adjustments.get(id) !== change) return;
@@ -1069,7 +1073,10 @@ class ClimateManagerPanel extends HTMLElement {
       this.readings.get(room.climate)?.();
       if (this.adjustments.get(id) !== change) return;
       try {
-        await this.call("manual_temperature", { room_id: id, revision: change.revision, temperature });
+        await this.call("manual_temperature", {
+          room_id: id, revision: change.revision, temperature,
+          ...(manual ? {} : { auto_target: target }),
+        });
       } catch (e) {
         fail(e.message || "Échec de la commande.");
       }
@@ -1078,10 +1085,11 @@ class ClimateManagerPanel extends HTMLElement {
   roomSetpoint(room, status, target) {
     const value = el("strong", "", temp(target));
     const label = status.manual || status.enabled === false ? "Consigne relevée" : "Consigne";
-    if (!status.manual || !status.enabled || this.dirty || !Number.isFinite(target)) {
+    if (!status.enabled || this.dirty || !Number.isFinite(target) || !Number.isFinite(status.actual)) {
       this.clearAdjustment(room.id);
+      value.title = label;
       return {
-        node: el("div", "value setpoint", el("small", "", label), value),
+        node: el("div", "value setpoint", value),
         waiting: status.pending ? el("ha-badge", "", "En attente") : null,
       };
     }
@@ -1094,23 +1102,30 @@ class ClimateManagerPanel extends HTMLElement {
     const press = (direction) => {
       const next = step(direction);
       if (next === null || this.adjustments.get(room.id)?.sent) return;
-      this.adjust(room, next);
+      this.adjust(room, target, next);
       refresh();
     };
     const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => press(-1));
     const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => press(1));
     const refresh = () => {
-      // Discard the preview on confirmation, an external adjustment or a mode change.
       const change = this.adjustments.get(room.id);
-      if (change && (change.revision !== this.revision || change.initial !== target ||
-          this.ha.states[room.climate]?.state !== "heat")) this.clearAdjustment(room.id);
+      if (change) {
+        // The switch to manual and a late echo of the Auto target can both
+        // arrive before the valve confirms the user's request.
+        const finished = change.sent && status.manual
+          ? status.actual === change.temperature ||
+            (status.actual !== change.actual && status.actual !== change.target)
+          : status.manual !== change.manual || target !== change.target;
+        if (finished || change.revision !== this.revision || this.ha.states[room.climate]?.state !== "heat")
+          this.clearAdjustment(room.id);
+      }
       const pending = this.adjustments.get(room.id);
       value.textContent = temp(pending?.temperature ?? target);
       value.title = pending ? "Consigne demandée" : label;
       minus.disabled = !!pending?.sent || step(-1) === null;
       plus.disabled = !!pending?.sent || step(1) === null;
-      waiting.hidden = !pending;
-      waiting.textContent = pending ? "En attente" : "";
+      waiting.hidden = !pending && !status.pending;
+      waiting.textContent = waiting.hidden ? "" : "En attente";
     };
     return { node: el("div", "value setpoint adjustable", minus, value, plus), waiting, refresh };
   }
@@ -1126,6 +1141,7 @@ class ClimateManagerPanel extends HTMLElement {
     mode.accessibleLabel = "Pilotage automatique · " + r.name;
     mode.addEventListener("change", async () => {
       if (this.busy || mode.disabled) return;
+      this.clearAdjustment(r.id);
       const manual = !mode.checked;
       await this.request(async () => this.load(await this.call("mode", { room_id: r.id, manual })));
       // On failure the original card is still mounted.
@@ -1184,7 +1200,7 @@ class ClimateManagerPanel extends HTMLElement {
       suspended
         ? el("span", "suspended", icon("mdi:pause-circle-outline"), paused ? "Aucune commande" : planLabel)
         : el("span", "source", caption),
-      !suspended && s.actual !== s.target
+      !suspended && s.actual != null && s.actual !== s.target
         ? el("small", "", "Relevée " + temp(s.actual))
         : null,
       control.waiting,

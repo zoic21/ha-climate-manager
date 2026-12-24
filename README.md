@@ -56,7 +56,7 @@ Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors c
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
-Dans une fiche, **Valider** ajoute les changements au brouillon. Fermer la fiche sans valider permet d’abandonner cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. Dès qu’il y a des changements à enregistrer, le bouton flottant **Enregistrer** apparaît en bas à droite. Il applique le brouillon à toutes les pièces concernées.
+Dans une fiche, **Valider** ajoute les changements au brouillon. Fermer la fiche sans valider permet d’abandonner cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Changer d’onglet conserve le brouillon. L’enregistrement applique toutes les modifications en attente, y compris celles des autres onglets.
 
 Après confirmation, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
@@ -81,9 +81,9 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. Sous la mesure, une goutte indique l’humidité relative du thermostat (`current_humidity`) ou, à défaut, celle de l’unique sonde d’humidité du même appareil Home Assistant. La ligne disparaît en l’absence de valeur valide.
 
-En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. Si le thermostat communique une consigne différente de la consigne calculée, elle apparaît sous **Relevée**. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
-En **Manuel**, les boutons **−** et **+** règlent directement la consigne du thermostat en mode chauffage. Les profils et le planning restent inchangés. Les boutons suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. Plusieurs appuis rapides envoient une seule consigne. **En attente** apparaît jusqu’au retour du thermostat. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.
+Les boutons **−** et **+** règlent directement la consigne affichée sur la carte. En **Auto**, l’envoi d’une nouvelle consigne passe uniquement cette pièce en **Manuel**. Les profils et le planning restent inchangés. Les boutons suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. Plusieurs appuis rapides envoient une seule consigne. Revenir à la valeur de départ avant l’envoi conserve le mode en cours. **En attente** apparaît jusqu’au retour du thermostat. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.
 
 En **Auto**, l’icône de la pièce est verte au repos et orange pendant la chauffe ou le préchauffage. Elle est grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
 
@@ -129,7 +129,7 @@ Le pilotage global et les profils forcés sont conservés au redémarrage. Le fo
 
 Dans **Analyse**, comparer les périodes de chauffe des pièces sur les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. L’orange indique la chauffe et le gris le repos. Les hachures signalent les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage.
 
-Sélectionner la ligne d’une pièce, puis choisir le jour à examiner. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+Sélectionner la ligne d’une pièce, puis toucher la date pour ouvrir le calendrier de Home Assistant. Valider le jour choisi avec **OK**. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
 
 Le journal regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher le graphique permet de consulter les relevés d’origine, y compris pendant cette interruption.
 

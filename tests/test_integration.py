@@ -61,7 +61,7 @@ async def test_manual_temperature_guards(climate_server):
     hass.states.async_set(climate, "heat", attrs)
     await manager.replace(0, {**manager.config, "rooms": [office]})
 
-    async def reject(reason, target=19, revision=1):
+    async def reject(reason, target=19, revision=1, **options):
         with pytest.raises(ValueError, match=reason):
             await request(
                 hass,
@@ -69,10 +69,19 @@ async def test_manual_temperature_guards(climate_server):
                 room_id=office["id"],
                 revision=revision,
                 temperature=target,
+                **options,
             )
 
     await reject("Manuel")
+    await reject("Configuration modifiée", revision=0, auto_target=18)
+    await reject("automatique a changé", auto_target=17)
+    await reject("inchangée", 18, auto_target=18)
+    await reject("réservé", 5, auto_target=18)
+    await reject("hors limites", 26, auto_target=18)
+    await reject("Pas de consigne", 18.2, auto_target=18)
+    assert not manager.ctrl.status[office["id"]]["manual"]
     await manager.ctrl.async_mode(office["id"], True)
+    await reject("automatique a changé", auto_target=18)
     await reject("Configuration modifiée", revision=0)
     await reject("réservé", 5)
     await reject("hors limites", 26)
@@ -81,7 +90,8 @@ async def test_manual_temperature_guards(climate_server):
     await reject("chauffage")
     hass.states.async_set(climate, "heat", attrs)
     await manager.ctrl.async_enable(False)
-    await reject("Manuel")
+    await reject("suspension du pilotage")
+    await reject("suspension du pilotage", auto_target=18)
     assert manager.revision == 1
 
 
