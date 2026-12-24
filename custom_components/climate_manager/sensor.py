@@ -1,69 +1,84 @@
-"""One read-only decision sensor per room."""
+"""Room decisions and house totals."""
 
-from homeassistant.components.sensor import SensorEntity
-from homeassistant.core import callback
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from datetime import datetime
 
-from .const import DOMAIN
+from homeassistant.components.sensor import DOMAIN, SensorDeviceClass, SensorEntity
+from homeassistant.const import UnitOfTemperature
+
+from .entity import ManagerEntity, setup_entities
+
+TOTALS = {
+    "active": "Pièces pilotées",
+    "manual": "Pièces en manuel",
+    "fault": "Pièces en erreur",
+}
+FIELDS = {
+    "target": "Consigne calculée",
+    "profile": "Profil actif",
+    "source": "Origine de la consigne",
+    "plan": "Planning actif",
+    "next_target": "Prochaine consigne",
+    "next": "Prochain changement",
+}
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    manager = entry.runtime_data
-    registry = er.async_get(hass)
-    sensors = {}
-
-    @callback
-    def sync():
-        rooms = {r["id"]: r for r in manager.config["rooms"]}
-        for key in sensors.keys() - rooms.keys():
-            sensor = sensors.pop(key)
-            entity_id = registry.async_get_entity_id("sensor", DOMAIN, sensor.unique_id)
-            if entity_id:
-                registry.async_remove(entity_id)
-        new = []
-        for key, room in rooms.items():
-            if key not in sensors:
-                sensors[key] = DecisionSensor(entry, room)
-                new.append(sensors[key])
-            else:
-                sensors[key].refresh(room)
-        if new:
-            async_add_entities(new)
-
-    entry.async_on_unload(async_dispatcher_connect(hass, DOMAIN, sync))
-    sync()
+    setup_entities(hass, entry, async_add_entities, DOMAIN, sensors)
 
 
-class DecisionSensor(SensorEntity):
-    """Report only decisions, not all room configuration or telemetry."""
+def sensors(entry, room):
+    fields = FIELDS if room else TOTALS
+    for field, name in fields.items():
+        yield DecisionSensor(entry, room, field, name)
 
-    _attr_should_poll = False
-    _attr_icon = "mdi:home-thermometer-outline"
 
-    def __init__(self, entry, room):
-        self.manager = entry.runtime_data
-        self.key = room["id"]
-        self._attr_name = None
-        self._attr_extra_state_attributes = {}
+class DecisionSensor(ManagerEntity, SensorEntity):
+    def __init__(self, entry, room, field, name):
+        super().__init__(entry, room, field, name)
         self._last_status = None
-        self._attr_unique_id = f"{entry.entry_id}_{self.key}"
-        self.refresh(room)
+        if field in ("target", "next_target"):
+            self._attr_device_class = SensorDeviceClass.TEMPERATURE
+            self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+        elif field == "next":
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        else:
+            self._attr_icon = "mdi:home-thermometer-outline"
 
-    @callback
-    def refresh(self, room):
-        status = self.manager.ctrl.status.get(self.key, {})
-        name = f"Climate Manager {room['name']}"
-        if name == self._attr_name and status is self._last_status:
-            return
-        self._last_status = status
-        attributes = {**status, "simulation": room["simulation"], "room_id": self.key}
-        if status:
-            attributes["analysis"] = self.manager.ctrl.planners[self.key].explain()
-        if name == self._attr_name and attributes == self._attr_extra_state_attributes:
-            return
-        self._attr_name = name
-        self._attr_native_value = status.get("source") or "pending"
-        self._attr_extra_state_attributes = attributes
-        if self.hass and self.entity_id:
-            self.async_write_ha_state()
+    def read(self, ctrl, status):
+        attrs = None
+        if self.field == "active":
+            value = sum(ctrl.enabled and not s["manual"] for s in ctrl.status.values())
+        elif self.key is None:
+            value = sum(bool(s[self.field]) for s in ctrl.status.values())
+        else:
+            value = status.get(self.field)
+            if self.field == "next" and value:
+                value = datetime.fromisoformat(value)
+            elif self.field == "target" and value == "off":
+                value = None
+            elif self.field == "source" and status:
+                # A single Recorder stream keeps each decision and its explanation
+                # together, even when only a rule or the reported setpoint changes.
+                if status is self._last_status:
+                    return self._last
+                self._last_status = status
+                attrs = {
+                    k: status[k]
+                    for k in (
+                        "plan",
+                        "rule",
+                        "profile",
+                        "target",
+                        "actual",
+                        "manual",
+                        "pending",
+                        "error",
+                    )
+                }
+                attrs["room_id"] = self.key
+                attrs["analysis"] = ctrl.planners[self.key].explain()
+            elif self.field == "next_target":
+                attrs = {"next_profile": status.get("next_profile")}
+        self._attr_native_value = value
+        self._attr_extra_state_attributes = attrs
+        return value, attrs

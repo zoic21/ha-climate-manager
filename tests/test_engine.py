@@ -27,7 +27,6 @@ def room():
         "id": "test",
         "name": "Bureau",
         "climate": "climate.test",
-        "simulation": True,
         "contacts": [],
         "delay": 2,
         "profiles": {

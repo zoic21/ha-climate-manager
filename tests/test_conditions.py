@@ -35,7 +35,6 @@ def make_room(key, conditions, target="idle"):
         "id": key,
         "name": key,
         "climate": f"climate.{key}",
-        "simulation": True,
         "delay": 0,
         "advance": 0,
         "contacts": [],
@@ -82,11 +81,10 @@ async def test_one_sensor_pass_per_burst(climate_server, monkeypatch):
     seen = []
     refresh = DecisionSensor.refresh
 
-    def track(sensor, room):
-        refresh(sensor, room)
-        seen.append(
-            (sensor.key, hass.states.get(sensor.entity_id).attributes["target"])
-        )
+    def track(sensor):
+        refresh(sensor)
+        if sensor.field == "target":
+            seen.append((sensor.key, sensor.native_value))
 
     monkeypatch.setattr(DecisionSensor, "refresh", track)
     for state, target in (("on", 22), ("off", 18)):
@@ -105,7 +103,10 @@ async def test_one_sensor_pass_per_burst(climate_server, monkeypatch):
     ctrl._queue("room_1")
     await hass.async_block_till_done()
     assert len(seen) == len(rooms)
-    assert hass.states.get("sensor.climate_manager_room_0").attributes["actual"] == 20
+    assert (
+        hass.states.get("switch.climate_manager_room_0_suivi_automatique").state
+        == "off"
+    )
 
 
 @pytest.mark.asyncio
@@ -115,10 +116,6 @@ async def test_batch_across_journal_writes(manager, slow, monkeypatch):
     hass.states.async_set("switch.shared", "off")
     rooms = shared_rooms(2)
     await install(manager, *rooms)
-    await manager.replace(
-        manager.revision,
-        {**manager.config, "rooms": [{**r, "simulation": False} for r in rooms]},
-    )
     await hass.async_block_till_done()
     snapshots, commands = [], []
     published = asyncio.Event()

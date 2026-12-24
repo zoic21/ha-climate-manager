@@ -1,10 +1,13 @@
-"""Exercise an isolated HA Core entry, admin commands and a real HA schedule."""
+"""Exercise an isolated HA Core entry, admin commands and YAML backups."""
 
 import asyncio
 from types import SimpleNamespace
 
 import aiohttp
 import pytest
+import yaml
+
+from custom_components.climate_manager.config_yaml import MAX_BYTES, _parse
 
 
 async def request(hass, action, **kwargs):
@@ -23,7 +26,7 @@ async def request(hass, action, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_entry_and_calendar(climate_server):
+async def test_entry_and_yaml(climate_server):
     hass, entry, url = climate_server
     async with aiohttp.ClientSession() as session:
         async with session.get(f"{url}/climate_manager/panel.js") as response:
@@ -42,50 +45,77 @@ async def test_entry_and_calendar(climate_server):
         },
     )
     hass.states.async_set("input_select.mode_maison", "Présent")
-    hass.states.async_set(
-        "input_text.profiles", '{"home":21,"vacances":16,"avance_h":3}'
-    )
-    data = await request(
-        hass,
-        "import",
-        yaml="""use_blueprint:
-  path: loic/thermostat.yaml
-  input:
-    thermostat: climate.test
-    profiles_entity: input_text.profiles
-    schedule: schedule.test
-    mode_maison: input_select.mode_maison
-    regles_piece:
-      - nom: Congés
-        conditions:
-          - condition: state
-            entity_id: schedule.test
-            attribute: target
-            state: idle
-        profil: Confort
-""",
-    )
-    assert not data["warnings"]
+    source = """version: 1
+config:
+  mode_entity: input_select.mode_maison
+  return_entity: input_datetime.retour
+  rooms:
+    - id: test
+      name: Test
+      climate: climate.test
+      profiles: {home: 21, idle: 18, night: 17, away: 16, vacances: 15, Lecture: 20.5}
+      advance: 3
+      contacts: []
+      delay: 2
+      plans:
+        - name: Standard
+          conditions: []
+          week: [[{start: 540, end: 1440, target: home}], [], [], [], [], [], []]
+        - name: Congés
+          conditions: [{condition: state, entity_id: binary_sensor.holiday, state: 'on'}]
+          week: [[], [], [], [], [], [], [{start: 0, end: 1440, target: 18.5}]]
+      rules:
+        - nom: Lecture
+          conditions:
+            - condition: state
+              entity_id: schedule.internal
+              attribute: target
+              state: idle
+          profil: Lecture
+    - id: salon
+      name: Séjour
+      climate: climate.salon
+      profiles: {home: 20.5, idle: 19, night: 18, away: 16}
+      advance: 0
+      contacts: [binary_sensor.fenetre]
+      delay: 5
+      plans:
+        - name: Standard
+          conditions: []
+          week: [[], [], [], [], [], [], []]
+      rules: []
+"""
+    data = await request(hass, "import", yaml=source)
+    assert data["revision"] == 0
     draft = data["config"]
-    room = draft["rooms"][0]
-    assert (
-        room["simulation"] and room["advance"] == 3 and room["profiles"]["home"] == 21
-    )
-    assert room["plans"][0]["week"][0] == [
-        {"start": 540, "end": 1440, "target": "home"}
-    ]
-    assert room["rules"][0]["conditions"][0]["entity_id"] == "schedule.internal"
+    expected = yaml.safe_load(source)
+    assert draft == expected["config"]
     assert not (await request(hass, "get"))["config"]["rooms"]
-    room["simulation"] = False
-    with pytest.raises(ValueError, match="simulation"):
-        await request(hass, "save", revision=0, config=draft)
-    room["simulation"] = True
     saved = await request(hass, "save", revision=0, config=draft)
     await hass.async_block_till_done()
     assert saved["revision"] == 1 and not saved["status"]["test"]["error"]
-    sensor = "sensor.climate_manager_test"
-    assert hass.states.get(sensor).attributes["simulation"]
+    sensor = "sensor.climate_manager_test_origine_de_la_consigne"
+    assert hass.states.get(sensor).state == saved["status"]["test"]["source"], (
+        hass.states.async_entity_ids()
+    )
+    assert not hass.states.get("sensor.climate_manager_test")
     await request(hass, "mode", room_id="test", manual=True)
+    backup = (await request(hass, "export"))["yaml"]
+    assert "Séjour" in backup
+    assert yaml.safe_load(backup) == expected
+    restored = await request(hass, "import", yaml=backup)
+    assert restored == {"revision": 1, "config": draft}
+    with pytest.raises(ValueError, match="condition invalide"):
+        await request(
+            hass,
+            "import",
+            yaml=backup.replace("condition: state", "condition: trigger"),
+        )
+    with pytest.raises(ValueError, match="déjà"):
+        await request(
+            hass, "import", yaml=backup.replace("climate.salon", "climate.test")
+        )
+    assert (await request(hass, "get"))["revision"] == 1
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert (await request(hass, "get"))["status"]["test"]["manual"]
@@ -93,7 +123,30 @@ async def test_entry_and_calendar(climate_server):
     await request(hass, "save", revision=1, config={**draft, "rooms": []})
     await hass.async_block_till_done()
     assert not hass.states.get(sensor)
-    assert hass.states.get("schedule.test")
+    with pytest.raises(ValueError, match="modifiée ailleurs"):
+        await request(hass, "save", **restored)
+    restored = await request(hass, "import", yaml=backup)
+    assert (await request(hass, "save", **restored))["config"] == draft
     assert await hass.config_entries.async_unload(entry.entry_id)
     with pytest.raises(ValueError, match="not_loaded"):
         await request(hass, "get")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "rooms: []",
+        "version: 2\nconfig: {}",
+        "version: true\nconfig: {}",
+        "version: 1\nconfig: [",
+        "version: 1\nconfig: !include settings.yaml",
+        "version: 1\nconfig: &ref [*ref]",
+        "version: 1\nconfig: {mode_entity: '', return_entity: '', rooms: [1], rooms: []}",
+        "version: 1\nconfig: {mode_entity: '', return_entity: '', rooms: []}\n"
+        + "#" * MAX_BYTES,
+    ],
+)
+def test_invalid_yaml(text):
+    with pytest.raises(ValueError):
+        _parse(text)

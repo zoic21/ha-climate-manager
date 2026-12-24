@@ -5,6 +5,7 @@ import os
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
 
@@ -45,7 +46,9 @@ async def fits(panel, *, editing=True):
     ("engine", "width"),
     [("chromium", 375), ("chromium", 1280), ("webkit", 390), ("webkit", 1440)],
 )
-async def test_create_edit_and_compare(climate_server, monkeypatch, engine, width):
+async def test_create_edit_and_compare(
+    climate_server, monkeypatch, tmp_path, engine, width
+):
     hass, entry, url = climate_server
     # The unrelated service catalogue imports optional camera and voice libraries.
     monkeypatch.setattr(
@@ -259,9 +262,10 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Enregistrer")
+        await dialog.get_by_role("button", name="Enregistrer").click()
         await button("Réglages").wait_for()
         card = panel.locator("ha-card.compact")
-        await expect(card.get_by_text("Simulation", exact=True)).to_be_visible()
+        await expect(card.get_by_text("Pilotage actif", exact=True)).to_be_visible()
         await expect(card.locator(".timeline")).to_be_visible()
         measured = card.locator(".value strong").last
         await expect(measured).to_have_text("19 °C")
@@ -286,7 +290,7 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await expect(mode).to_be_checked()
         manager = entry.runtime_data
         room = manager.config["rooms"][0]
-        assert room["simulation"] and room["name"] == "Bureau"
+        assert room["name"] == "Bureau"
         assert room["profiles"]["home"] == 21
         assert room["profiles"]["vacances"] == 16 and room["advance"] == 3
         assert room["climate"] == "climate.office" and room["contacts"] == [
@@ -325,6 +329,18 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
             "Télétravail"
         )
         await fits(panel, editing=False)
+        await panel.get_by_role("tab", name="Configuration").click()
+        await fits(panel, editing=False)
+        async with page.expect_download() as downloaded:
+            await click("Exporter YAML")
+        download = await downloaded.value
+        backup = tmp_path / download.suggested_filename
+        await download.save_as(backup)
+        assert backup.suffix == ".yaml"
+        assert yaml.safe_load(backup.read_text()) == {
+            "version": 1,
+            "config": manager.config,
+        }
         await panel.get_by_role("tab", name="Pièces").click()
         await click("Options de la pièce")
         await activate(
@@ -353,33 +369,40 @@ async def test_create_edit_and_compare(climate_server, monkeypatch, engine, widt
         await click("Annuler")
         await dialog.get_by_role("button", name="Abandonner").click()
         await panel.get_by_text("Configurer le chauffage").wait_for()
-        # Restoring a blueprint only prepares a draft. Reassignment always resets simulation.
+        # Selecting a file, cancelling, and loading a draft must leave the controller alone.
         await click("Importer")
-        editor = panel.locator("ha-code-editor .cm-content")
-        await editor.click()
-        await page.keyboard.insert_text(
-            "use_blueprint:\n  path: loic/thermostat.yaml\n  input:\n"
-            "    thermostat: climate.office\n    schedule: schedule.test\n"
-            "    mode_maison: input_select.mode_maison"
-        )
-        await click("Prévisualiser")
-        await click("Ajouter au brouillon")
+
+        async def upload():
+            async with page.expect_file_chooser() as picker:
+                await click("Importer YAML")
+            await (await picker.value).set_files(backup)
+            await expect(dialog).to_contain_text("climate.office")
+
+        await upload()
+        await dialog.get_by_role("button", name="Annuler").click()
+        await dialog.wait_for(state="detached")
+        await expect(panel.locator("footer")).to_be_hidden()
+        await upload()
+        await click("Charger le brouillon")
+        await dialog.wait_for(state="detached")
+        await fits(panel)
         assert manager.config["rooms"] == []
+        assert await panel.evaluate("el => el.config.rooms") == [room]
+        # Reassignment requires explicit confirmation.
         await section("Pilotage")
-        await panel.locator("ha-form ha-switch").first.click()
-        await expect(panel.get_by_role("switch", name="Simulation")).not_to_be_checked()
+        await expect(panel.locator("ha-form ha-switch")).to_have_count(0)
         await click("Valider")
         await click("Enregistrer")
         await dialog.get_by_role("button", name="Annuler").click()
         await dialog.wait_for(state="detached")
         await section("Pilotage")
         await entity(panel.locator("ha-form").first, "Chambre")
-        await expect(panel.get_by_role("switch", name="Simulation")).to_be_checked()
         await click("Valider")
         await click("Enregistrer")
+        await dialog.get_by_role("button", name="Enregistrer").click()
         await button("Réglages").wait_for()
         assert manager.config["rooms"][0]["climate"] == "climate.bedroom"
-        assert manager.config["rooms"][0]["simulation"]
+        assert not manager.ctrl.status[manager.config["rooms"][0]["id"]]["manual"]
         # Sunday in the browser, Monday at 00:30 in Home Assistant.
         await page.clock.set_fixed_time("2026-12-20T23:30:00Z")
         await panel.get_by_role("tab", name="Pièces").click()

@@ -29,7 +29,7 @@ Une condition peut dépendre d’un état maintenu pendant une durée fixe, du s
 
 1. Dans **Plannings**, sélectionner la semaine à utiliser comme point de départ. Dans le menu du planning, choisir **Ajouter une variante** et lui donner le nom « Télétravail ».
 2. Cliquer sur **Éditeur JSON**, puis coller la liste suivante en adaptant l’identifiant du sélecteur.
-3. Cliquer sur **Valider** pour créer la variante. Ajouter ou modifier un créneau Confort aux heures de travail, puis valider et enregistrer. Laisser la simulation activée pour vérifier le changement de planning dans **Analyse**.
+3. Cliquer sur **Valider** pour créer la variante. Ajouter ou modifier un créneau Confort aux heures de travail, puis valider et enregistrer. Vérifier le changement de planning dans **Analyse**.
 
 ```json
 [

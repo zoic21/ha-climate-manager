@@ -10,7 +10,6 @@ ROOM = {
     "climate",
     "contacts",
     "delay",
-    "simulation",
     "profiles",
     "advance",
     "plans",
@@ -43,7 +42,6 @@ def _validate_room(room):
     )
     require(_name(room["name"]), "Nom de pièce invalide")
     require(entity_id(room["climate"], "climate"), "Thermostat invalide")
-    require(isinstance(room["simulation"], bool), "Simulation doit être un booléen")
     contacts = _list(room["contacts"])
     require(
         all(entity_id(c, "binary_sensor") for c in contacts)

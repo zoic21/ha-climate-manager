@@ -8,8 +8,8 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
+from .config_yaml import MAX_BYTES, export_yaml, preview
 from .const import DOMAIN
-from .migration import preview
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,8 +19,9 @@ def register(hass):
         "get": {},
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
         "mode": {probatio.Required("room_id"): str, probatio.Required("manual"): bool},
+        "export": {},
         "import": {
-            probatio.Required("yaml"): probatio.All(str, probatio.Length(max=262144))
+            probatio.Required("yaml"): probatio.All(str, probatio.Length(max=MAX_BYTES))
         },
     }.items():
         handler = ws.require_admin(ws.async_response(handle))
@@ -68,8 +69,15 @@ async def handle(hass, connection, msg):
             elif action == "mode":
                 await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
             result = manager.snapshot()
-        if action == "import":
-            result = await preview(hass, result["config"], msg["yaml"])
+        if action == "export":
+            result = {
+                "yaml": await hass.async_add_executor_job(export_yaml, result["config"])
+            }
+        elif action == "import":
+            result = {
+                "revision": result["revision"],
+                "config": await preview(hass, msg["yaml"]),
+            }
         connection.send_result(msg["id"], result)
     except (ValueError, KeyError, TypeError) as err:
         connection.send_error(msg["id"], "invalid_config", str(err))

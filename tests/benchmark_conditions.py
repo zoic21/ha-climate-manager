@@ -7,6 +7,7 @@ from time import perf_counter_ns
 
 import aiohttp
 import pytest
+from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from custom_components.climate_manager.controller import Controller
@@ -17,7 +18,6 @@ def room(index):
         "id": f"room_{index}",
         "name": f"Bureau {index}",
         "climate": f"climate.room_{index}",
-        "simulation": True,
         "contacts": [],
         "delay": 2,
         "profiles": {"home": 21, "idle": 18, "night": 17, "away": 16},
@@ -66,6 +66,12 @@ def room(index):
 
 
 def setup_rooms(hass):
+    @callback
+    def accept_order(call):
+        # Exercise the normal dispatch path without injecting extra sensor events.
+        assert call.data["temperature"] in (18, 19, 21)
+
+    hass.services.async_register("climate", "set_temperature", accept_order)
     rooms = [room(i) for i in range(7)]
     for i, item in enumerate(rooms):
         hass.states.async_set(
@@ -155,7 +161,7 @@ async def test_notifications(climate_server, with_history):
                     "id": 2,
                     "start_time": (dt_util.utcnow() - timedelta(days=1)).isoformat(),
                     "entity_ids": [
-                        "sensor.climate_manager_bureau_0",
+                        manager.snapshot()["analysis"]["room_0"]["sensor"],
                         "climate.room_0",
                         "sensor.humidity_0",
                         "input_number.limit",
@@ -182,7 +188,9 @@ async def test_notifications(climate_server, with_history):
                     gaps.append((now - last) / 1e6)
                     last = now
 
-                # Delimit each burst without assuming a specific event count.
+                # Finish the asynchronous command journal writes before the ping.
+                # A pong can otherwise overtake the corresponding notification.
+                await hass.async_block_till_done()
                 ping += 1
                 await ws.send_json({"id": ping, "type": "ping"})
                 count = 0

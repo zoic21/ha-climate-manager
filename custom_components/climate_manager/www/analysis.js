@@ -269,7 +269,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       s.a?.hvac_action == null ? null : Number(s.a.hvac_action === "heating"),
     );
     const decisions = pointsFor(decision, (s) =>
-      s.a?.room_id === room.id && s.a.source ? s.a : null,
+      s.a?.room_id === room.id ? { ...s.a, source: s.s } : null,
     );
     events = decisions.filter(([, s]) => s);
     const target = decisions.map(([t, s]) => [t, typeof s?.target === "number" ? s.target : null]);
@@ -462,6 +462,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
     });
   }
   function name(s) {
+    if (s.source === "disabled") return sources.disabled;
+    if (s.source === "forced") return sources.forced + " · " + profile(s.profile);
     if (s.manual) return "Manuel";
     if (s.rule) return s.rule;
     if (s.source === "schedule") return profile(s.profile);
@@ -496,7 +498,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         trackColor(s.profile),
       );
       mark.slot = "start";
-      const value = el("span", "amount", temp(s.manual ? s.actual : s.target));
+      const value = el("span", "amount", temp(s.manual || s.source === "disabled" ? s.actual : s.target));
       value.slot = "end";
       const item = el(
         "ha-list-item-button",
@@ -682,17 +684,20 @@ export function showAnalysis(panel, room, host, signal, ui) {
     }
     const [t, s] = active;
     const a = s.analysis;
-    const title = s.manual
-      ? "Pilotage manuel"
-      : s.target == null
-        ? "Décision en attente"
-        : "Pourquoi " + temp(s.target) + " ?";
+    const paused = s.source === "disabled";
+    const title = paused
+      ? sources.disabled
+      : s.manual
+        ? "Pilotage manuel"
+        : s.target == null
+          ? "Décision en attente"
+          : "Pourquoi " + temp(s.target) + " ?";
     const key = a?.slot == null ? "idle" : typeof a.slot === "number" ? "fixed" : a.slot;
     const context = [
       a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null,
       a?.closed ? "Fenêtre fermée" : null,
       s.source === "window" ? "Fenêtre ouverte" : null,
-      s.simulation ? "Simulation" : null,
+      s.source === "forced" ? name(s) : null,
     ].filter(Boolean);
     const basis = el(
       "div",
@@ -721,14 +726,18 @@ export function showAnalysis(panel, room, host, signal, ui) {
       ),
       basis,
     ];
-    if (a?.definition === info.definition && !s.manual) {
+    if (paused || s.manual) {
+      body.push(note("Le thermostat conserve sa propre consigne."));
+    } else if (s.source === "forced") {
+      body.push(note("Le profil forcé est prioritaire sur le planning, le mode maison et les règles."));
+    } else if (a?.definition === info.definition) {
       if (room.plans.length > 1)
         body.push(checks("Variantes", room.plans.slice(1), a.variants, t, a.standard, s, true));
       if (a.base && room.rules.length)
         body.push(checks("Règles par ordre de priorité", room.rules, a.rules, t, a.slot, s, false));
       if (a.base && !room.rules.length)
         body.push(el("div", "checks", note(sources[s.source] || name(s))));
-    } else if (!s.manual)
+    } else
       body.push(
         el(
           "div",
@@ -743,10 +752,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
         ),
       );
     const ok = s.actual != null && s.actual === s.target;
-    const verdict = s.manual
-      ? "Suivi suspendu"
-      : s.simulation
-        ? "Simulation · aucun ordre transmis"
+    const verdict = paused
+      ? "Aucun ordre transmis"
+      : s.manual
+        ? "Suivi suspendu"
         : s.pending
           ? "Confirmation en attente"
           : ok
@@ -758,7 +767,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         "div",
         "proof",
         icon(
-          s.manual || s.simulation
+          s.manual || paused
             ? "mdi:information-outline"
             : s.pending
               ? "mdi:clock-outline"

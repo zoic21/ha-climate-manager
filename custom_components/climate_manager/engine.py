@@ -9,6 +9,7 @@ from homeassistant.helpers.json import json_bytes
 from .conditions import MISSING, Conditions, number
 
 CHECKS = (30, 90, 120)
+CONTACT_WAIT = "Contact en cours de stabilisation"
 
 
 class Week:
@@ -158,7 +159,6 @@ class Planner:
         self.present = False
         self.base = None
         status = {
-            "simulation": room["simulation"],
             "plan": plan["name"],
             "next": change.isoformat() if change else None,
             "next_profile": next_profile,
@@ -177,7 +177,7 @@ class Planner:
             ready = sensor.last_changed.timestamp() + room["delay"] * 60
             if ready > stamp:
                 deadlines.append(ready)
-                status["error"] = status["error"] or "Contact en cours de stabilisation"
+                status["error"] = status["error"] or CONTACT_WAIT
             elif sensor.state == "on":
                 status.update(source="window", profile="off", target="off", error=None)
                 return status, slot, min(deadlines)
@@ -227,8 +227,6 @@ def control(memory, actual, status, now, resume=False):
     target = status["target"]
     if memory.get("manual") and not resume:
         return memory, None, None
-    if status["simulation"]:
-        return {}, None, None
 
     old = memory.get("order")
     pending = "sent" in memory
