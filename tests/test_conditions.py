@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 import pytest_asyncio
-from homeassistant.core import callback
+from homeassistant.core import Context, callback
 from homeassistant.helpers import condition
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
@@ -38,7 +38,13 @@ def make_room(key, conditions, target="idle"):
         "delay": 0,
         "advance": 0,
         "contacts": [],
-        "profiles": {"home": 21, "idle": 18, "night": 17, "away": 16},
+        "strategy": "heating",
+        "profiles": {
+            "home": {"temperature": 21, "tolerance": 0},
+            "idle": {"temperature": 18, "tolerance": 0},
+            "night": {"temperature": 17, "tolerance": 0},
+            "away": {"temperature": 16, "tolerance": 0},
+        },
         "plans": [
             {
                 "name": "Normal",
@@ -78,6 +84,13 @@ async def test_one_sensor_pass_per_burst(climate_server, monkeypatch):
     hass.states.async_set("switch.shared", "off")
     rooms = shared_rooms(7)
     ctrl = await install(entry.runtime_data, *rooms)
+
+    # Exercise the fast path deterministically. Actual disk writes can take
+    # longer than MAX_BATCH_WAIT on CI. The slow path is covered below.
+    async def immediate_save():
+        pass
+
+    monkeypatch.setattr(ctrl, "save", immediate_save)
     seen = []
     refresh = DecisionSensor.refresh
 
@@ -119,6 +132,7 @@ async def test_batch_across_journal_writes(manager, slow, monkeypatch):
     await hass.async_block_till_done()
     snapshots, commands = [], []
     published = asyncio.Event()
+    writes = 0
 
     @callback
     def record():
@@ -131,9 +145,10 @@ async def test_batch_across_journal_writes(manager, slow, monkeypatch):
 
     async def save():
         # A slow second write must not hold the first decision indefinitely.
-        if slow and commands:
+        nonlocal writes
+        writes += 1
+        if slow and writes == 2:
             await asyncio.wait_for(published.wait(), 2)
-        await asyncio.sleep(0)
 
     hass.services.async_register("climate", "set_temperature", send)
     monkeypatch.setattr(manager.ctrl, "save", save)
@@ -468,3 +483,37 @@ async def test_time_helper_reschedules_at_the_exact_second(manager, monkeypatch)
     now += timedelta(seconds=74)
     await ctrl._refresh("time")
     assert ctrl.status["time"]["target"] == 22
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user", [False, True])
+async def test_cancelled_order_after_reload(manager, user):
+    """A rule ends before a slow valve replies. A real user still has priority."""
+    hass = manager.hass
+    commands = []
+
+    @callback
+    def send(call):
+        commands.append((call.data["hvac_mode"], call.data["temperature"]))
+
+    hass.services.async_register("climate", "set_temperature", send)
+    hass.states.async_set("switch.shared", "off")
+    await install(manager, *shared_rooms(1))
+    for value in ("on", "off"):
+        hass.states.async_set("switch.shared", value)
+        await hass.async_block_till_done()
+    assert commands == [("heat", 22)]
+    assert not manager.ctrl.status["room_0"]["pending"]
+    await manager.stop()
+    await manager.load()
+    await manager.start()
+    state = hass.states.get("climate.room_0")
+    hass.states.async_set(
+        state.entity_id,
+        "heat",
+        {**state.attributes, "temperature": 22},
+        context=Context(user_id="user") if user else None,
+    )
+    await hass.async_block_till_done()
+    assert manager.ctrl.status["room_0"]["manual"] is user
+    assert commands == ([("heat", 22)] if user else [("heat", 22), ("heat", 18)])

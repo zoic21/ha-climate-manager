@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from custom_components.climate_manager.config_yaml import MAX_BYTES, _parse
+from custom_components.climate_manager.formats import STORAGE, YAML, DocumentFormat
 
 
 async def request(hass, action, **kwargs):
@@ -45,7 +46,7 @@ async def test_entry_and_yaml(climate_server):
         },
     )
     hass.states.async_set("input_select.mode_maison", "Présent")
-    source = """version: 1
+    source = """version: 2
 config:
   mode_entity: input_select.mode_maison
   return_entity: input_datetime.retour
@@ -53,7 +54,14 @@ config:
     - id: test
       name: Test
       climate: climate.test
-      profiles: {home: 21, idle: 18, night: 17, away: 16, vacances: 15, Lecture: 20.5}
+      strategy: heating
+      profiles:
+        home: {temperature: 21, tolerance: 0}
+        idle: {temperature: 18, tolerance: 0}
+        night: {temperature: 17, tolerance: 0}
+        away: {temperature: 16, tolerance: 0}
+        vacances: {temperature: 15, tolerance: 0}
+        Lecture: {temperature: 20.5, tolerance: 0}
       advance: 3
       contacts: []
       delay: 2
@@ -75,7 +83,12 @@ config:
     - id: salon
       name: Séjour
       climate: climate.salon
-      profiles: {home: 20.5, idle: 19, night: 18, away: 16}
+      strategy: heating
+      profiles:
+        home: {temperature: 20.5, tolerance: 0}
+        idle: {temperature: 19, tolerance: 0}
+        night: {temperature: 18, tolerance: 0}
+        away: {temperature: 16, tolerance: 0}
       advance: 0
       contacts: [binary_sensor.fenetre]
       delay: 5
@@ -87,6 +100,15 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
+    assert (await request(hass, "get"))["version"] == 3
+    with pytest.raises(ValueError, match="Version"):
+        await request(hass, "import", yaml=source.replace("version: 2", "version: 1"))
+    with pytest.raises(ValueError, match="Stratégie"):
+        await request(
+            hass,
+            "import",
+            yaml=source.replace("strategy: heating", "strategy: cooling"),
+        )
     draft = data["config"]
     expected = yaml.safe_load(source)
     assert draft == expected["config"]
@@ -137,16 +159,36 @@ config:
     [
         "",
         "rooms: []",
-        "version: 2\nconfig: {}",
+        "version: 3\nconfig: {}",
         "version: true\nconfig: {}",
-        "version: 1\nconfig: [",
-        "version: 1\nconfig: !include settings.yaml",
-        "version: 1\nconfig: &ref [*ref]",
-        "version: 1\nconfig: {mode_entity: '', return_entity: '', rooms: [1], rooms: []}",
-        "version: 1\nconfig: {mode_entity: '', return_entity: '', rooms: []}\n"
+        "version: 2\nconfig: [",
+        "version: 2\nconfig: !include settings.yaml",
+        "version: 2\nconfig: &ref [*ref]",
+        "version: 2\nconfig: {mode_entity: '', return_entity: '', rooms: [1], rooms: []}",
+        "version: 2\nconfig: {mode_entity: '', return_entity: '', rooms: []}\n"
         + "#" * MAX_BYTES,
     ],
 )
 def test_invalid_yaml(text):
     with pytest.raises(ValueError):
         _parse(text)
+
+
+def test_document_versions_are_independent():
+    sample = DocumentFormat(
+        "test",
+        4,
+        {
+            2: lambda doc: {**doc, "first": doc["version"]},
+            3: lambda doc: {**doc, "second": doc["version"]},
+        },
+    )
+    raw = {"version": 2}
+    assert sample.read(raw) == {"version": 4, "first": 2, "second": 3}
+    assert raw == {"version": 2}
+    for invalid in (1, 5, True, 4.0, "4"):
+        with pytest.raises(ValueError, match="Version"):
+            sample.read({"version": invalid})
+    for schema in (YAML, STORAGE):
+        with pytest.raises(ValueError, match="Version"):
+            schema.read({"version": schema.version - 1})

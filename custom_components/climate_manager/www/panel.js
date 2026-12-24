@@ -46,6 +46,7 @@ const profileIcons = new Map([
   ["night", "weather-night"],
   ["away", "home-outline"],
 ]);
+const heatingProfile = (temperature, settings) => ({ tolerance: 0, ...settings, temperature });
 const climateRange = { min: 10, max: 25, step: 0.5 };
 const profile = (key) => labels.get(key) || key || "—";
 const temp = (n) =>
@@ -499,6 +500,8 @@ class ClimateManagerPanel extends HTMLElement {
     }
   }
   load(data) {
+    if (data.version !== 3)
+      throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
     this.detail = null;
     this.revision = data.revision;
     this.saved = data.config;
@@ -1004,7 +1007,13 @@ class ClimateManagerPanel extends HTMLElement {
         climate: "",
         contacts: [],
         delay: 2,
-        profiles: { home: 20.5, idle: 19, night: 19, away: 18.5 },
+        strategy: "heating",
+        profiles: {
+          home: heatingProfile(20.5),
+          idle: heatingProfile(19),
+          night: heatingProfile(19),
+          away: heatingProfile(18.5),
+        },
         advance: 0,
         plans: [{ name: "Standard", conditions: [], week: newWeek() }],
         rules: [],
@@ -1114,7 +1123,7 @@ class ClimateManagerPanel extends HTMLElement {
     const fixed = typeof value === "number";
     const choices = Object.entries(room.profiles).map(([id, t]) => [
       id,
-      profile(id) + " · " + temp(t),
+      profile(id) + " · " + temp(t.temperature),
     ]);
     if (!fixed && !Object.hasOwn(room.profiles, value))
       choices.push([value, "Profil absent · " + value]);
@@ -1145,7 +1154,7 @@ class ClimateManagerPanel extends HTMLElement {
           },
         ),
         alertBox(
-          "Arrêtez l’ancien pilotage de cette pièce avant d’enregistrer.",
+          "Chauffage uniquement. Un appareil réversible peut démarrer en mode chaud. Arrêtez l’ancien pilotage avant d’enregistrer.",
           "info",
         ),
       ],
@@ -1217,7 +1226,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   vacation(r) {
     let enabled = Object.hasOwn(r.profiles, "vacances"),
-      value = r.profiles.vacances ?? 16,
+      value = r.profiles.vacances?.temperature ?? 16,
       advance = r.advance;
     this.openDetail(
       "Vacances",
@@ -1241,7 +1250,7 @@ class ClimateManagerPanel extends HTMLElement {
       ],
       () => {
         if (enabled) {
-          r.profiles.vacances = value;
+          r.profiles.vacances = heatingProfile(value, r.profiles.vacances);
           r.advance = advance;
         } else if (this.profileUsed(r, "vacances"))
           return "Le profil Vacances est encore utilisé par une règle ou un planning.";
@@ -1251,7 +1260,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   customProfile(r, id) {
     let name = id || "",
-      value = id ? r.profiles[id] : 20;
+      value = id ? r.profiles[id].temperature : 20;
     const used = () => id && this.profileUsed(r, id);
     this.openDetail(
       id ? "Modifier le profil" : "Créer un profil",
@@ -1274,13 +1283,14 @@ class ClimateManagerPanel extends HTMLElement {
       ],
       () => {
         const key = name.trim();
+        const settings = heatingProfile(value, r.profiles[id]);
         if (key !== id) {
           if (!key || key in r.profiles || labels.has(key) || key === "prototype")
             return "Nom manquant, déjà utilisé ou réservé.";
           if (used()) return "Ce profil est encore utilisé par une règle ou un planning.";
           if (id) delete r.profiles[id];
         }
-        r.profiles[key] = value;
+        r.profiles[key] = settings;
       },
     );
   }
@@ -1401,7 +1411,7 @@ class ClimateManagerPanel extends HTMLElement {
       el("div", "sheet-title", el("h2", "", name), iconButton(action, "plus", add));
     const effect = (rule) =>
       (rule.profil
-        ? profile(rule.profil) + " · " + temp(r.profiles[rule.profil])
+        ? profile(rule.profil) + " · " + temp(r.profiles[rule.profil]?.temperature)
         : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
     const rules = r.rules.map((rule, i) =>
       listEntry(el("span", "priority", i + 1), rule.nom, effect(rule), () => this.ruleEditor(r, i)),
@@ -1411,14 +1421,14 @@ class ClimateManagerPanel extends HTMLElement {
       .map(([id, value]) => {
         const control = el("ha-control-number-buttons");
         Object.assign(control, {
-          value,
+          value: value.temperature,
           label: profile(id),
           locale: this.ha.locale,
           unit: "°C",
           ...climateRange,
         });
         control.addEventListener("value-changed", (e) => {
-          r.profiles[id] = e.detail.value;
+          r.profiles[id].temperature = e.detail.value;
           r.rules.forEach((rule, i) => {
             if (rule.profil === id) rules[i].supportingText = effect(rule);
           });
@@ -1439,7 +1449,7 @@ class ClimateManagerPanel extends HTMLElement {
           control,
         );
       });
-    const trip = r.profiles.vacances;
+    const trip = r.profiles.vacances?.temperature;
     const n = r.contacts.length;
     const device = this.ha.states[r.climate]?.attributes.friendly_name || r.climate;
     const sheet = grid(
@@ -1513,7 +1523,7 @@ class ClimateManagerPanel extends HTMLElement {
       const gap = s.target === undefined;
       const key = gap ? "idle" : typeof s.target === "number" ? "fixed" : s.target;
       const label = gap ? "Éco par défaut" : profile(key);
-      const degrees = temp(key === "fixed" ? s.target : r.profiles[key]);
+      const degrees = temp(key === "fixed" ? s.target : r.profiles[key]?.temperature);
       const mark = symbol("mdi:" + (profileIcons.get(key) || "thermometer"), trackColor(key));
       const entry = listEntry(
         mark,

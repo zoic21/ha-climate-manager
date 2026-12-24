@@ -12,11 +12,11 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - Composant personnalisé installable manuellement ou via un dépôt HACS personnalisé. Une entrée unique configurée dans Home Assistant et un panneau administrateur en français.
 - Paramètres communs facultatifs pour le mode maison et la date de retour. Une pièce possède un identifiant stable, un nom, un thermostat unique, des contacts et un délai d’ouverture (deux minutes par défaut).
-- Stockage local versionné. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
+- Stockage local et sauvegardes YAML versionnés séparément. Prévoir des migrations successives à partir de la première bêta. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
 
 ### J2 · Profils et planning interne
 
-- Profils Confort, Éco, Nuit, Absent et Vacances facultatif. Accepter des profils personnalisés, des températures fixes et une avance vacances de 0 à 24 h. Les températures de profil vont de 10 à 25 °C par demi-degré.
+- Chaque zone utilise la stratégie chauffage en V1. Profils Confort, Éco, Nuit, Absent et Vacances facultatif. Accepter des profils personnalisés, des températures fixes et une avance vacances de 0 à 24 h. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
 - Semaines par pièce, heure locale HA, début inclus, fin exclue, sans chevauchement. Hors créneau, appliquer Éco. Gérer minuit et le changement de semaine. Présenter le prochain changement. Éditer, diviser, copier et supprimer les plages. Copier un jour ou une semaine entre pièces sans modifier la source.
 - Un planning de base et des variantes conditionnelles prioritaires. Un profil désigne une consigne et non une température dupliquée. En V1, l’heure correspond au début d’application. Le calcul d’une heure de démarrage anticipée relève de la V1.3.
 
@@ -30,7 +30,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 ### J4 · Pilotage et dérogations
 
 - Confirmer l’enregistrement avant le premier pilotage. Le pilotage global suspend les commandes et les renvois dans toutes les pièces. Un profil forcé reste soumis au contrôle des ouvertures.
-- Ne pas renvoyer une consigne conforme. Vérifier les capacités du thermostat. Mémoriser l’intention avant l’envoi. Contrôler à 30, 90 et 120 secondes, renvoyer au plus à 30 et 90 s, sans décaler le terme sur un retour intermédiaire. Signaler l’absence de confirmation. Réévaluation périodique à 30 minutes.
+- Ne pas renvoyer une consigne conforme. Si une règle temporaire prend fin avant confirmation, reconnaître son éventuel retour tardif jusqu’à l’échéance initiale et rétablir la cible courante. Une action utilisateur explicite garde la priorité. Vérifier les capacités du thermostat. Mémoriser l’intention avant l’envoi. Contrôler à 30, 90 et 120 secondes, renvoyer au plus à 30 et 90 s, sans décaler le terme sur un retour intermédiaire. Signaler l’absence de confirmation. Réévaluation périodique à 30 minutes.
 - Un réglage utilisateur suspend l’automatisme, y compris pendant une confirmation. Reprise explicite, à 5 °C en chauffage, à un changement effectif de plage ou après un changement de mode maison stable une minute. Modifier un profil, une règle ou la date de retour ne lève pas le Manuel. Conserver une reprise demandée pendant une indisponibilité.
 - Traiter les événements et les échéances utiles, sans boucle rapide ni requête réseau périodique. Aucune commande après déchargement. Comparer les ordres dans les cas de réponse tardive, d’erreur et de redémarrage.
 
@@ -44,6 +44,10 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 Tests du moteur et de ses transitions, import représentatif, interface sur mobile et ordinateur, démarrage et arrêt sous HA si disponible, revue indépendante puis relecture finale. Documenter les tests exécutés et les limites. Avant déploiement général, valider une zone pilote avec son thermostat réel et son retour d’état. La publication stable est une décision distincte.
 
+## Architecture de pilotage
+
+Le planificateur sélectionne le créneau, le mode maison et la première règle applicable. Une ouverture confirmée reste prioritaire en Auto. La stratégie de la zone produit une décision qui distingue le profil, l’origine, la consigne de base, la correction et sa justification, puis la commande complète. Le contrôleur vérifie les capacités de l’appareil, journalise la commande et la compare au retour d’état. L’API et l’historique partagent la même décision.
+
 ## Jalons suivants
 
 | Version | Livraison | Critère de passage |
@@ -51,6 +55,7 @@ Tests du moteur et de ses transitions, import représentatif, interface sur mobi
 | 1.1 | Plage par profil et correction bornée selon extérieur, soleil, orientation, volets, tendance et humidité | Tolérance nulle identique à la V1. Pas de cumul injustifié des effets solaires. Repli, lissage et pas matériel vérifiés par des tests. |
 | 1.2 | Apprentissage local des vitesses de chauffe, pertes et inertie par pièce | Données insuffisantes signalées, apprentissage réinitialisable, erreurs comparées sur des périodes distinctes. |
 | 1.3 | Heure de confort et anticipation du retour, prévisions facultatives | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
-| 2.0 | Coordination des zones et analyse de la consommation | Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
+| 1.4 | Climatisation par zone. Sonde d’ambiance indépendante, seuils de démarrage et de maintien selon la météo et la présence, ventilation et oscillation selon les capacités de l’appareil. | Tester une zone couvrant plusieurs pièces, les ouvertures temporisées, la canicule, le démarrage au passage en Nuit et les dérogations manuelles. Distinguer une commande infrarouge supposée reçue d’une activité mesurée. |
+| 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
 
 Les exceptions datées et le raccordement des cartes seront évalués séparément de la reprise du planning hebdomadaire. Aucune version ne doit contourner les protections des équipements.

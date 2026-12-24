@@ -29,13 +29,14 @@ def room():
         "climate": "climate.test",
         "contacts": [],
         "delay": 2,
+        "strategy": "heating",
         "profiles": {
-            "home": 20.5,
-            "idle": 18,
-            "night": 17,
-            "away": 16,
-            "vacances": 15,
-            "Lecture": 21,
+            "home": {"temperature": 20.5, "tolerance": 0},
+            "idle": {"temperature": 18, "tolerance": 0},
+            "night": {"temperature": 17, "tolerance": 0},
+            "away": {"temperature": 16, "tolerance": 0},
+            "vacances": {"temperature": 15, "tolerance": 0},
+            "Lecture": {"temperature": 21, "tolerance": 0},
         },
         "advance": 3.5,
         "plans": [
@@ -358,3 +359,22 @@ async def test_explanation_respects_short_circuit_and_cache(
     hass.states.async_set("sensor.humidity", "65")
     planner.evaluate(MONDAY, get)
     assert planner.explain()["rules"] == [-1]
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        20,
+        {"temperature": 20},
+        {"temperature": 20, "tolerance": True},
+        {"temperature": 20, "tolerance": 1},
+        {"temperature": True, "tolerance": 0},
+        {"temperature": 20.25, "tolerance": 0},
+        {"temperature": 26, "tolerance": 0},
+        {"temperature": 20, "tolerance": 0, "fan_mode": "auto"},
+    ],
+)
+def test_reject_unsupported_profile(room, invalid):
+    room["profiles"]["home"] = invalid
+    with pytest.raises(ValueError, match="Profil invalide"):
+        validate({"mode_entity": "", "return_entity": "", "rooms": [room]})

@@ -10,7 +10,7 @@ Climate Manager programme le chauffage pièce par pièce dans Home Assistant. Ch
 
 Climate Manager prend en charge uniquement la dernière version stable de Home Assistant, actuellement **2026.12.3**. Le panneau utilise les composants fournis par cette version de Home Assistant.
 
-Prévoir un compte administrateur et un thermostat de chauffage en degrés Celsius. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
+Prévoir un compte administrateur et un thermostat de chauffage en degrés Celsius. La V1 commande exclusivement le chauffage. Enregistrer un appareil réversible peut le démarrer en mode chaud, même s’il est à l’arrêt. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
 
 ### Depuis HACS
 
@@ -67,7 +67,7 @@ Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la temp
 
 Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
 
-Si la consigne tarde à changer, examiner le mode, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
+Si la consigne tarde à changer, examiner le mode, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les changements de mode maison et le retour d’un thermostat indisponible peuvent entraîner un délai de stabilisation. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Si une règle cesse de s’appliquer avant le retour du thermostat, Climate Manager reconnaît la réponse tardive pendant les 120 secondes suivant l’ordre initial et rétablit la consigne courante. Une action explicite dans Home Assistant garde la priorité. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
 
 ## Appareils et entités Home Assistant
 
@@ -109,6 +109,8 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 ## Sauvegarde YAML
 
+Les sauvegardes de la première bêta utilisent le format YAML version 2. Les fichiers de développement antérieurs ne sont pas importables.
+
 Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais et l’anticipation du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer ou annuler les modifications en cours. Exporter la configuration actuelle pour pouvoir la rétablir.
@@ -124,7 +126,7 @@ Consulter une décision passée ne rejoue aucune règle et n’envoie aucune com
 
 Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
 
-La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. L’adaptation au soleil, aux volets et à l’humidité, ainsi que l’apprentissage thermique, figurent dans les [jalons suivants](docs/cahier-des-charges.md). L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
+La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient l’adaptation thermique en 1.1, l’apprentissage en 1.2, l’anticipation en 1.3, la climatisation en 1.4 et la coordination du chaud et du froid en 2.0. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 
 ## Vérifier le code
 
@@ -143,6 +145,6 @@ Le test d’intégration initialise Home Assistant Core dans un dossier temporai
 
 ### Mesurer le coût des conditions
 
-Exécuter `python -m pytest -qs tests/benchmark_conditions.py` dans le même environnement sur les deux versions à comparer. Si la version de référence ne contient pas encore ce test, copier `tests/benchmark_conditions.py` et `tests/conftest.py` depuis la branche à tester dans une copie de travail de cette version.
+Exécuter `python -m pytest -qs tests/benchmark_conditions.py` dans le même environnement sur les deux versions à comparer. Utiliser sur chaque branche les données de test correspondant à sa version du format de configuration.
 
 La mesure utilise le bus Home Assistant et sept pièces simulées. Elle donne la médiane de neuf séries pour un recalcul sans modification, un changement d’humidité local et une modification du seuil partagé par les sept pièces. Cette première mesure exclut le démarrage, le matériel et l’historisation. Une deuxième mesure suit les notifications et le délai entre deux passages dans la boucle de Home Assistant avec Recorder et le panneau, avec puis sans abonnement à l’historique. Utiliser aussi `python -m pytest -qs tests/test_analysis.py` pour mesurer le délai entre la sélection de la veille et l’apparition du graphique dans Chromium et WebKit. Les temps dépendent de la machine. Les tests fonctionnels contrôlent séparément le nombre de recalculs et la libération des abonnements.

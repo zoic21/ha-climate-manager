@@ -291,8 +291,11 @@ async def test_create_edit_and_compare(
         manager = entry.runtime_data
         room = manager.config["rooms"][0]
         assert room["name"] == "Bureau"
-        assert room["profiles"]["home"] == 21
-        assert room["profiles"]["vacances"] == 16 and room["advance"] == 3
+        assert room["strategy"] == "heating"
+        assert room["profiles"]["home"] == {"temperature": 21, "tolerance": 0}
+        assert (
+            room["profiles"]["vacances"]["temperature"] == 16 and room["advance"] == 3
+        )
         assert room["climate"] == "climate.office" and room["contacts"] == [
             "binary_sensor.window"
         ]
@@ -338,7 +341,7 @@ async def test_create_edit_and_compare(
         await download.save_as(backup)
         assert backup.suffix == ".yaml"
         assert yaml.safe_load(backup.read_text()) == {
-            "version": 1,
+            "version": 2,
             "config": manager.config,
         }
         await panel.get_by_role("tab", name="Pièces").click()

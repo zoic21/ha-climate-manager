@@ -1,4 +1,4 @@
-# API WebSocket de Climate Manager · version 2
+# API WebSocket de Climate Manager · version 3
 
 Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les commandes ci-dessous demandent une session administrateur. Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
 
@@ -17,7 +17,7 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 
 ```js
 const snapshot = await hass.callWS({ type: "climate_manager/get" });
-if (snapshot.version !== 2) throw new Error("Version d’API inconnue");
+if (snapshot.version !== 3) throw new Error("Version d’API inconnue");
 
 for (const room of snapshot.config.rooms) {
   const decision = snapshot.status[room.id];
@@ -49,7 +49,7 @@ const current = await hass.callWS({ type: "climate_manager/get" });
 const config = structuredClone(current.config);
 const room = config.rooms.find(item => item.id === "atelier");
 if (!room) throw new Error("Pièce absente");
-room.profiles.home = 21;
+room.profiles.home.temperature = 21;
 const updated = await hass.callWS({
   type: "climate_manager/save",
   revision: current.revision,
@@ -61,9 +61,13 @@ const updated = await hass.callWS({
 
 En cas d’erreur `invalid_config`, lire le message et vérifier la configuration ou sa révision. Si l’intégration est indisponible (`not_loaded`), vérifier son chargement. Pour `operation_failed`, consulter les journaux Home Assistant et relire l’état avant toute nouvelle action.
 
+### Versions et évolutions
+
+L’API WebSocket (v3), le fichier YAML (v2) et le stockage local (v3) évoluent indépendamment. Les formats antérieurs à cette première bêta sont refusés. À chaque changement de format, enregistrer dans `formats.py` une transformation par version de départ pour le document concerné. Le lecteur les enchaîne avant validation et refuse une version future ou une étape manquante. Les transformations du YAML s’appliquent au brouillon seul. Le journal des commandes reste local.
+
 ### Exporter et restaurer la configuration
 
-Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `1` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
+Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `2` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
 
 ```js
 const { yaml } = await hass.callWS({ type: "climate_manager/export" });
@@ -85,13 +89,14 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
       "climate": "climate.atelier",
       "contacts": ["binary_sensor.atelier_fenetre"],
       "delay": 2,
+      "strategy": "heating",
       "profiles": {
-        "home": 20.5,
-        "idle": 18,
-        "night": 17,
-        "away": 16,
-        "vacances": 15,
-        "Lecture": 21
+        "home": {"temperature": 20.5, "tolerance": 0},
+        "idle": {"temperature": 18, "tolerance": 0},
+        "night": {"temperature": 17, "tolerance": 0},
+        "away": {"temperature": 16, "tolerance": 0},
+        "vacances": {"temperature": 15, "tolerance": 0},
+        "Lecture": {"temperature": 21, "tolerance": 0}
       },
       "advance": 3.5,
       "plans": [
@@ -126,6 +131,8 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 
 - Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
+- Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
+- Chaque profil contient `temperature` et `tolerance` en °C. La V1 exige une tolérance de zéro. Pour modifier la température, conserver les autres champs du profil.
 - Les profils de base sont `home`, `idle`, `night` et `away`. Le profil `vacances` est facultatif. Définir les températures de profil de 10 à 25 °C par pas de 0,5 °C.
 - `plans[0]` est la semaine de base. La première variante valide parmi les suivantes la remplace. Une semaine contient sept tableaux, du lundi au dimanche.
 - Les limites de créneaux sont des minutes locales de 0 à 1 440. Trier les créneaux par début croissant, sans chevauchement. Le début est inclus et la fin exclue. Dans l’exemple, le lundi de 7 h à 9 h suit Confort. Le samedi de 10 h à midi vise 19,5 °C. Le dimanche de 14 h à 18 h suit un créneau Éco explicite. Les intervalles vides suivent aussi la température Éco.
@@ -172,6 +179,9 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 |---|---|
 | `plan`, `next` | Planning choisi et date du prochain changement de créneau au format ISO 8601, si elle existe. |
 | `next_profile`, `next_target` | Profil et consigne du prochain créneau. Le mode, les contacts et les règles pourront modifier la décision à cette heure. |
+| `strategy` | Stratégie de la zone, `heating` en V1. |
+| `base_target`, `correction`, `correction_reason` | Consigne retenue après règles ou forçage, écart en °C et motif éventuel. En V1, l’écart vaut zéro. Sans consigne numérique, ces champs valent `null`. |
+| `command` | Cible de la stratégie, par exemple `{"hvac_mode":"heat","temperature":21}` ou `{"hvac_mode":"off"}`. Vaut `null` en Manuel, en pause ou sans cible. L’envoi dépend des contrôles du thermostat et de son état. |
 | `source`, `profile`, `rule` | Origine de la cible, profil et nom de règle le cas échéant. |
 | `target`, `actual` | Consigne calculée et consigne rapportée par le thermostat. Une valeur peut être numérique, `"off"` ou `null`. |
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
@@ -184,7 +194,7 @@ Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipati
 
 Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Le champ `sensor` est l’identifiant du capteur **Origine de la consigne** issu du registre, `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
 
-Le capteur porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue et `base` donne le couple origine et consigne avant les règles, ou `null` si le calcul s’est interrompu plus tôt.
+Le capteur conserve la stratégie, la consigne de base, la correction, son motif et la commande. Il porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue et `base` donne le couple origine et consigne avant les règles, ou `null` si le calcul s’est interrompu plus tôt.
 
 Les listes `variants` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance. Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
 

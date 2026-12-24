@@ -25,9 +25,6 @@ def numbers(entry, room):
 class ProfileTemperature(ManagerEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_native_min_value = 10
-    _attr_native_max_value = 25
-    _attr_native_step = 0.5
     _attr_mode = NumberMode.BOX
 
     def __init__(self, entry, room, profile):
@@ -40,7 +37,11 @@ class ProfileTemperature(ManagerEntity, NumberEntity):
         self.profile = profile
 
     def read(self, ctrl, status):
-        self._attr_native_value = ctrl.planners[self.key].room["profiles"][self.profile]
+        planner = ctrl.planners[self.key]
+        self._attr_native_min_value = planner.strategy.minimum
+        self._attr_native_max_value = planner.strategy.maximum
+        self._attr_native_step = planner.strategy.step
+        self._attr_native_value = planner.room["profiles"][self.profile]["temperature"]
         return self._attr_native_value
 
     async def async_set_native_value(self, value):
