@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.0.0-dev.5
+
+### Comparer les pièces et suivre les décisions
+
+- **Vue d’ensemble** — Les consignes, les mesures et les barres de planning restent alignées, même quand un nom occupe deux lignes. Une bordure, un fond teinté et un badge plein distinguent les pièces en Auto avec le pilotage actif.
+- **Pièces** — L’avance du retour de vacances apparaît entre parenthèses à côté de la consigne concernée, par exemple **17° (2 h)**. Les titres « Chauffage par pièce » et « Profils par pièce » ont été retirés. Les sélecteurs laissent plus d’espace autour du texte au survol.
+- **Plannings** — Ajoutez, modifiez ou divisez un créneau dans le même volet que les réglages des pièces. Sur ordinateur, le volet redimensionnable se superpose à droite sans décaler la page. Sur mobile, il s’ouvre depuis le bas.
+- **Analyse** — Le graphique gagne en netteté et ses graduations sont plus lisibles. Le journal regroupe les décisions identiques. En manuel ou en pause, une consigne manquante qui revient dans les deux minutes ne crée plus de ligne intermédiaire. Les relevés d’origine restent accessibles sur le graphique.
+
+La mise à jour conserve votre configuration et votre historique Home Assistant. Après l’installation, redémarrez Home Assistant puis actualisez les onglets restés ouverts.
+
 ## 1.0.0-dev.4
 
 ### Démarrage du chauffage et suivi des ouvertures
