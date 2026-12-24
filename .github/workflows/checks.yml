@@ -18,19 +18,23 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    container:
+      # Match the Python client in requirements-test.txt. This image also provides Node.js.
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --shm-size=1g
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: requirements-test.txt
-      - run: uv pip install --system -r requirements-test.txt
+      - name: Installer Python 3.14 et les dépendances
+        run: |
+          uv venv --python 3.14
+          uv pip install -r requirements-test.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: ruff check . && ruff format --check .
       - run: for file in custom_components/climate_manager/www/*.js; do node --check "$file"; done
-      - run: python -m playwright install --with-deps --only-shell chromium webkit
       # Each test has its own HA instance. Spread the slow browser cases across workers.
       - run: python -m pytest -q -n 4 --maxschedchunk=1 --durations=10
 

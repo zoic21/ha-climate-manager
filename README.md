@@ -179,6 +179,8 @@ python -m pytest -q -n 4 --maxschedchunk=1 --durations=10
 
 La CI répartit les tests sur quatre processus. Pour les exécuter en série, utiliser `python -m pytest -q`.
 
+Sur GitHub, l’image Docker officielle de Playwright fournit les navigateurs, leurs bibliothèques système et Node.js. Lors d’une mise à jour de Playwright, utiliser la même version dans `requirements-test.txt` et dans le nom de l’image de `.github/workflows/checks.yml`.
+
 Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’export et la restauration YAML de plusieurs pièces, les commandes WebSocket, les actions natives, la persistance et le retrait des appareils et des entités. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, les chevauchements, la copie de journée, les variantes, les conflits de révision, le téléchargement et la réouverture du fichier YAML. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
 
 ### Mesurer le coût des conditions
