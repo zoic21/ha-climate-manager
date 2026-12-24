@@ -1,5 +1,6 @@
 """Drive the actual HA frontend and Climate Manager WebSocket API on loopback."""
 
+import asyncio
 import json
 import os
 from unittest.mock import AsyncMock
@@ -9,6 +10,8 @@ import yaml
 from benchmark_conditions import setup_rooms
 from homeassistant.components import frontend
 from homeassistant.components.websocket_api import commands
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from playwright.async_api import async_playwright, expect
 
 
@@ -49,6 +52,135 @@ async def fits(panel, *, editing=True):
     assert not missing
     if editing:
         await expect(panel.locator("footer")).to_be_in_viewport()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 320)])
+async def test_manual_temperature_and_humidity(
+    climate_server, monkeypatch, engine, width
+):
+    """Use a real HA device registry, service call and delayed valve feedback."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "valve")}
+    )
+    registry = er.async_get(hass)
+    climate, sensor = (
+        registry.async_get_or_create(
+            domain, "test", "valve", device_id=device.id
+        ).entity_id
+        for domain in ("climate", "sensor")
+    )
+    probe = {"device_class": "humidity", "unit_of_measurement": "%"}
+    hass.states.async_set(sensor, "42", probe)
+    attrs = {
+        "temperature": 18,
+        "current_temperature": 21.9,
+        "current_humidity": 48,
+        "min_temp": 5,
+        "max_temp": 19,
+        "target_temp_step": 0.5,
+        "hvac_modes": ["heat", "off"],
+        "supported_features": 1,
+    }
+    hass.states.async_set(climate, "heat", attrs)
+    rooms = setup_rooms(hass)[:3]
+    rooms[0].update(name="Séjour", climate=climate, rules=[])
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await manager.ctrl.async_mode(rooms[0]["id"], True)
+    calls = asyncio.Queue()
+    hass.services.async_register("climate", "set_temperature", calls.put)
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+            color_scheme="dark" if width < 600 else "light",
+        )
+        panel = await open_panel(page, hass, url)
+        cards = panel.locator("ha-card.compact")
+        card = cards.first
+        plus = card.get_by_role("button", name="Augmenter la consigne · Séjour")
+        minus = card.get_by_role("button", name="Diminuer la consigne · Séjour")
+        value = card.locator(".setpoint strong")
+        wet = card.locator(".humidity")
+        await expect(cards.nth(1).locator(".adjustable")).to_have_count(0)
+        await expect(wet).to_have_text("48 %")
+        await expect(plus).to_be_enabled()
+        await fits(panel, editing=False)
+        height = (await card.bounding_box())["height"]
+        measured = await card.locator(".measurements strong").bounding_box()
+        percent = await wet.bounding_box()
+        assert percent["y"] >= measured["y"] + measured["height"] - 1
+        assert percent["height"] < measured["height"]
+        # Fall back to the same device's probe and update it independently.
+        attrs.pop("current_humidity")
+        hass.states.async_set(climate, "heat", attrs)
+        await expect(wet).to_have_text("42 %")
+        hass.states.async_set(sensor, "0", probe)
+        await expect(wet).to_have_text("0 %")
+        hass.states.async_set(sensor, "unavailable", probe)
+        await expect(wet).to_be_hidden()
+        assert (await card.bounding_box())["height"] == height
+
+        await plus.dblclick()
+        await expect(value).to_have_text("19 °C")
+        await expect(plus).to_be_disabled()
+        await expect(minus).to_be_disabled()
+        call = await asyncio.wait_for(calls.get(), 5)
+        assert call.context.user_id and call.data == {
+            "entity_id": climate,
+            "temperature": 19,
+        }
+        await expect(card.locator(".reason")).to_contain_text("En attente")
+        assert (await card.bounding_box())["height"] == height
+        hass.states.async_set(
+            climate, "heat", dict(attrs, temperature=19), context=call.context
+        )
+        await expect(minus).to_be_enabled()
+        await expect(plus).to_be_disabled()
+        await expect(card.locator(".reason")).to_have_text("Planning en pause")
+        if width < 600:
+            await minus.tap()
+        else:
+            await minus.click()
+        await expect(value).to_have_text("18,5 °C")
+        await expect(plus).to_be_disabled()
+        assert (await asyncio.wait_for(calls.get(), 5)).data["temperature"] == 18.5
+        hass.states.async_set(climate, "heat", dict(attrs, temperature=18.5))
+        await expect(plus).to_be_enabled()
+        assert manager.revision == 1 and manager.ctrl.status[rooms[0]["id"]]["manual"]
+        hass.states.async_set(
+            climate, "heat", dict(attrs, temperature=18, target_temp_step=1)
+        )
+        await expect(value).to_have_text("18 °C")
+        # A change in the other direction before dispatch cancels the order.
+        assert (
+            await card.locator(".adjustable").evaluate("""el => {
+            const [minus, plus] = el.querySelectorAll("ha-icon-button");
+            plus.click();
+            const raised = el.querySelector("strong").textContent;
+            minus.click();
+            return raised;
+        }""")
+            == "19 °C"
+        )
+        await expect(value).to_have_text("18 °C")
+        hass.states.async_set(climate, "heat", dict(attrs, temperature=5.5))
+        await expect(minus).to_be_disabled()
+        await expect(plus).to_be_enabled()
+        await manager.ctrl.async_enable(False)
+        await expect(card.locator(".adjustable")).to_have_count(0)
+        assert calls.empty()
+        await browser.close()
 
 
 @pytest.mark.asyncio

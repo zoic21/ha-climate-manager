@@ -108,6 +108,26 @@ function slotInfo(room, target) {
 
 const temp = (n) =>
   n === "off" ? "Arrêt" : typeof n === "number" ? n.toLocaleString("fr-FR") + " °C" : "—";
+const humidity = (value) => {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+};
+
+// Use the thermostat's own grid. The 5 °C shortcut releases a manual hold.
+function nextTemperature(device, current, direction) {
+  if (device?.state !== "heat" || !Number.isFinite(current)) return null;
+  const a = device.attributes;
+  const singleTarget = a.supported_features & 1; // ClimateEntityFeature.TARGET_TEMPERATURE
+  const step = a.target_temp_step ?? climateRange.step;
+  const min = a.min_temp ?? climateRange.min;
+  const max = a.max_temp ?? climateRange.max;
+  if (!singleTarget || ![min, max, step].every(Number.isFinite) || step <= 0) return null;
+  const index = (current - min) / step;
+  const next = direction > 0 ? Math.floor(index + 1e-6) + 1 : Math.ceil(index - 1e-6) - 1;
+  const target = Number((min + next * step).toFixed(6));
+  return target >= min && target <= max && target !== 5 ? target : null;
+}
+
 const clock = (n) => [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, "0")).join(":");
 const newWeek = () => Array.from({ length: 7 }, () => []);
 
@@ -356,11 +376,29 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .room-title{flex:1 1 min-content;overflow-wrap:break-word;max-width:calc(100% - 54px)}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
-.values{gap:12px;margin:18px 0 10px}
-.value{flex:1;display:grid;line-height:1.3;gap:2px}
-.value+.value{padding-left:22px;border-left:1px solid var(--divider-color)}
-.value strong{font-weight:500;font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
-.value+.value strong{font-weight:400}
+.values{container-type:inline-size;margin:18px 0 10px;min-height:50px;line-height:1.2;font-variant-numeric:tabular-nums}
+.value{display:grid;align-content:center;gap:2px;white-space:nowrap}
+.setpoint{flex:1}
+.setpoint strong{font-size:clamp(20px,7.6cqi,26px);font-weight:600;letter-spacing:-.4px}
+.setpoint.adjustable{display:flex;align-items:center;justify-content:space-between;margin-inline-end:clamp(4px,3cqi,16px)}
+.adjustable ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:28px;flex:none;touch-action:manipulation}
+.adjustable ha-icon-button:first-child{--adjust-color:var(--blue-color,#2196f3)}
+.adjustable ha-icon-button:last-child{--adjust-color:var(--red-color,#f44336)}
+.adjustable ha-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--adjust-color) 24%,transparent);color:color-mix(in srgb,var(--adjust-color) 85%,var(--primary-text-color))}
+.adjustable ha-icon-button[disabled]{opacity:.4}
+.measurements{flex:0 0 max(34%,100px);border-inline-start:1px solid var(--divider-color);min-height:42px;padding-inline-start:clamp(8px,4cqi,22px);color:color-mix(in srgb,var(--primary-text-color) 68%,var(--secondary-text-color))}
+.measurements>span,.humidity{display:flex;align-items:center;gap:5px;--mdc-icon-size:20px}
+.measurements strong{font-size:clamp(17px,5.8cqi,21px);font-weight:400}
+.measurements ha-icon{flex:none}
+.humidity{font-size:13px;line-height:1.25;--mdc-icon-size:16px;padding-inline-start:2px;gap:7px}
+@container (max-width:295px){
+ .setpoint.adjustable{margin-inline-end:4px}
+ .setpoint strong{font-size:19px}
+ .measurements{padding-inline-start:7px}
+}
+@container (min-width:450px){
+ .setpoint.adjustable{justify-content:center;gap:40px}
+}
 .reason{gap:8px;font-size:14px;font-weight:500;align-self:start}
 .reason>span{display:flex;align-items:center;gap:8px}
 .reason>.source::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
@@ -575,15 +613,21 @@ class ClimateManagerPanel extends HTMLElement {
     this.errors = new Set();
     this.jsonEditors = new WeakSet();
     this.readings = new Map();
+    this.adjustments = new Map();
     this.dirty = false;
   }
   set hass(value) {
     // Neither ambient readings nor heating activity require a new decision.
-    for (const [id, update] of this.readings) {
-      const current = value.states[id];
-      if (current !== this.ha?.states[id]) update(current);
-    }
+    const registryChanged = value.entities !== this.ha?.entities;
+    if (registryChanged) this.humidityByDevice = null;
+    const previous = this.ha;
     this.ha = value;
+    for (const [id, update] of this.readings) {
+      const sensor = this.humiditySensor(id);
+      if (registryChanged || value.states[id] !== previous?.states[id] ||
+          (sensor && value.states[sensor] !== previous?.states[sensor]))
+        update(sensor);
+    }
     if (this.narrow) this.prepareSheet();
     for (const input of this.shadowRoot.querySelectorAll(
       "ha-form, ha-selector, ha-code-editor, hass-tabs-subpage",
@@ -617,6 +661,7 @@ class ClimateManagerPanel extends HTMLElement {
   disconnectedCallback() {
     this.analysis?.abort();
     clearTimeout(this.clockTimer);
+    for (const id of this.adjustments.keys()) this.clearAdjustment(id);
     this.session = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
@@ -1000,6 +1045,87 @@ class ClimateManagerPanel extends HTMLElement {
     this.main.append(grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))));
     if (!this.dirty) this.startClock(today);
   }
+  humiditySensor(climate) {
+    const device = this.ha.entities?.[climate]?.device_id;
+    if (!device) return;
+    // Index once for all cards. Never guess between two probes on one device.
+    if (!this.humidityByDevice) {
+      const byDevice = (this.humidityByDevice = new Map());
+      for (const [id, entry] of Object.entries(this.ha.entities)) {
+        if (!entry.device_id || this.ha.states[id]?.attributes.device_class !== "humidity") continue;
+        byDevice.set(entry.device_id, byDevice.has(entry.device_id) ? null : id);
+      }
+    }
+    return this.humidityByDevice.get(device);
+  }
+  clearAdjustment(id) {
+    clearTimeout(this.adjustments.get(id)?.timer);
+    this.adjustments.delete(id);
+  }
+  adjust(room, temperature) {
+    const id = room.id;
+    this.clearAdjustment(id);
+    if (temperature === this.status[id].actual) return;
+    const change = { temperature, revision: this.revision, initial: this.status[id].actual };
+    this.adjustments.set(id, change);
+    const fail = (message) => {
+      if (this.adjustments.get(id) !== change) return;
+      this.clearAdjustment(id);
+      this.readings.get(room.climate)?.();
+      if (this.tab === 0) this.message(room.name + " · " + message);
+    };
+    // Group quick taps into one order. A successful call is not a valve echo.
+    change.timer = setTimeout(async () => {
+      change.sent = true;
+      change.timer = setTimeout(() => fail("Consigne non confirmée par le thermostat."), 30000);
+      this.readings.get(room.climate)?.();
+      if (this.adjustments.get(id) !== change) return;
+      try {
+        await this.call("manual_temperature", { room_id: id, revision: change.revision, temperature });
+      } catch (e) {
+        fail(e.message || "Échec de la commande.");
+      }
+    }, 350);
+  }
+  roomSetpoint(room, status, target) {
+    const value = el("strong", "", temp(target));
+    const label = status.manual || status.enabled === false ? "Consigne relevée" : "Consigne";
+    if (!status.manual || !status.enabled || this.dirty || !Number.isFinite(target)) {
+      this.clearAdjustment(room.id);
+      return {
+        node: el("div", "value setpoint", el("small", "", label), value),
+        waiting: status.pending ? el("ha-badge", "", "En attente") : null,
+      };
+    }
+    const waiting = el("small");
+    waiting.role = "status";
+    const step = (direction) => {
+      const current = this.adjustments.get(room.id)?.temperature ?? target;
+      return nextTemperature(this.ha.states[room.climate], current, direction);
+    };
+    const press = (direction) => {
+      const next = step(direction);
+      if (next === null || this.adjustments.get(room.id)?.sent) return;
+      this.adjust(room, next);
+      refresh();
+    };
+    const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => press(-1));
+    const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => press(1));
+    const refresh = () => {
+      // Discard the preview on confirmation, an external adjustment or a mode change.
+      const change = this.adjustments.get(room.id);
+      if (change && (change.revision !== this.revision || change.initial !== target ||
+          this.ha.states[room.climate]?.state !== "heat")) this.clearAdjustment(room.id);
+      const pending = this.adjustments.get(room.id);
+      value.textContent = temp(pending?.temperature ?? target);
+      value.title = pending ? "Consigne demandée" : label;
+      minus.disabled = !!pending?.sent || step(-1) === null;
+      plus.disabled = !!pending?.sent || step(1) === null;
+      waiting.hidden = !pending;
+      waiting.textContent = pending ? "En attente" : "";
+    };
+    return { node: el("div", "value setpoint adjustable", minus, value, plus), waiting, refresh };
+  }
   roomCard(r, i, today) {
     const s = this.status[r.id] || {};
     const paused = s.enabled === false;
@@ -1032,9 +1158,22 @@ class ClimateManagerPanel extends HTMLElement {
       ),
       mode,
     );
+    const control = this.roomSetpoint(r, s, setpoint);
     const measured = el("strong");
-    const update = (device) => {
+    const percent = el("span");
+    const wet = el("small", "humidity", icon("mdi:water-outline"), percent);
+    wet.title = "Humidité relative";
+    const air = el("span", "", icon("mdi:thermometer"), measured);
+    air.title = "Température mesurée";
+    const update = (sensor = this.humiditySensor(r.climate)) => {
+      const device = this.ha.states[r.climate];
+      control.refresh?.();
       measured.textContent = temp(device?.attributes.current_temperature);
+      const available = device && !["unknown", "unavailable"].includes(device.state);
+      const rh = (available ? humidity(device.attributes.current_humidity) : null) ??
+        humidity(this.ha.states[sensor]?.state);
+      wet.hidden = rh === null;
+      percent.textContent = rh === null ? "" : Math.round(rh) + " %";
       const heat = s.enabled && !s.manual
         ? heatingAction(device?.state, device?.attributes.hvac_action)
         : null;
@@ -1042,18 +1181,13 @@ class ClimateManagerPanel extends HTMLElement {
       mark.ariaLabel = mark.title = heat === 1 ? "En chauffe" : heat === 0 ? "Au repos"
         : suspended ? planLabel : "État de chauffe inconnu";
     };
-    update(this.ha.states[r.climate]);
+    update();
     this.readings.set(r.climate, update);
     const values = el(
       "div",
       "values",
-      el(
-        "div",
-        "value",
-        el("small", "", suspended ? "Consigne relevée" : "Consigne"),
-        el("strong", "", temp(setpoint)),
-      ),
-      el("div", "value", el("small", "", "Mesurée"), measured),
+      control.node,
+      el("div", "value measurements", air, wet),
     );
     const source = s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile_name || (s.profile && profile(r, s.profile));
@@ -1065,7 +1199,7 @@ class ClimateManagerPanel extends HTMLElement {
       !suspended && s.actual !== s.target
         ? el("small", "", "Relevée " + temp(s.actual))
         : null,
-      s.pending ? el("ha-badge", "", "En attente") : null,
+      control.waiting,
     );
     reason.classList.add("reason");
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);

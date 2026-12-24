@@ -174,6 +174,31 @@ class Controller:
         self._override[room_id] = manual
         await self._refresh(room_id)
 
+    def manual_command(self, key, temperature):
+        """Check the current room and valve again before a manual adjustment."""
+        if (
+            not self._active
+            or not self.enabled
+            or key in self._blocked
+            or not self.memory.get(key, {}).get("manual")
+        ):
+            raise ValueError("Réglage disponible uniquement en mode Manuel actif")
+        planner = self.planners[key]
+        strategy = planner.strategy
+        climate = planner.room["climate"]
+        device = self.hass.states.get(climate)
+        if not device or device.state != strategy.mode:
+            raise ValueError("Le thermostat doit être en mode chauffage")
+        command = strategy.command(number(temperature))
+        if strategy.is_resume(command):
+            raise ValueError("5 °C est réservé à la reprise automatique")
+        if error := _check_device(
+            self.hass, device, strategy, strategy.reported(device), command
+        ):
+            raise ValueError(error)
+        # A manual adjustment must never switch HVAC mode or turn on the valve.
+        return {"entity_id": climate, "temperature": command["temperature"]}
+
     async def async_recalculate(self, room_id=None):
         """Re-evaluate without clearing holds or restarting pending retries."""
         for key in self.planners if room_id is None else (room_id,):

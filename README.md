@@ -56,7 +56,7 @@ Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors c
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
-**Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Les boutons − et + des températures modifient directement le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
+**Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
 
 Après confirmation, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
@@ -79,7 +79,11 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. Sous la mesure, une goutte indique l’humidité relative du thermostat (`current_humidity`) ou, à défaut, celle de l’unique sonde d’humidité du même appareil Home Assistant. La ligne disparaît en l’absence de valeur valide.
+
+En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+
+En **Manuel**, les boutons **−** et **+** règlent directement la consigne du thermostat en mode chauffage. Les profils et le planning restent inchangés. Les boutons suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. Plusieurs appuis rapides envoient une seule consigne. **En attente** apparaît jusqu’au retour du thermostat. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.
 
 En **Auto**, l’icône de la pièce est verte au repos et orange pendant la chauffe ou le préchauffage. Elle est grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
 

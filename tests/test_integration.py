@@ -7,6 +7,7 @@ from urllib.parse import urljoin
 import aiohttp
 import pytest
 import yaml
+from benchmark_conditions import room
 from homeassistant.components import frontend
 from homeassistant.loader import async_get_integration
 
@@ -40,6 +41,48 @@ def test_panel_identity(tmp_path, script):
     assert name != _panel_name(tmp_path, "1.0.0-dev.4")
     (tmp_path / script).write_text("modified")
     assert name != _panel_name(tmp_path, "1.0.0-dev.3")
+
+
+@pytest.mark.asyncio
+async def test_manual_temperature_guards(climate_server):
+    """A stale or invalid panel command must never re-enable or retarget a valve."""
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    office = dict(room(0), rules=[])
+    climate = office["climate"]
+    attrs = {
+        "temperature": 18,
+        "min_temp": 5,
+        "max_temp": 25,
+        "target_temp_step": 0.5,
+        "hvac_modes": ["heat", "off"],
+        "supported_features": 1,
+    }
+    hass.states.async_set(climate, "heat", attrs)
+    await manager.replace(0, {**manager.config, "rooms": [office]})
+
+    async def reject(reason, target=19, revision=1):
+        with pytest.raises(ValueError, match=reason):
+            await request(
+                hass,
+                "manual_temperature",
+                room_id=office["id"],
+                revision=revision,
+                temperature=target,
+            )
+
+    await reject("Manuel")
+    await manager.ctrl.async_mode(office["id"], True)
+    await reject("Configuration modifiée", revision=0)
+    await reject("réservé", 5)
+    await reject("hors limites", 26)
+    await reject("Pas de consigne", 18.2)
+    hass.states.async_set(climate, "off", attrs)
+    await reject("chauffage")
+    hass.states.async_set(climate, "heat", attrs)
+    await manager.ctrl.async_enable(False)
+    await reject("Manuel")
+    assert manager.revision == 1
 
 
 @pytest.mark.asyncio

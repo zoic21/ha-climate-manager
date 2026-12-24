@@ -80,18 +80,6 @@ function sharpenChart(element) {
   painter.refresh(true);
 }
 
-function humiditySensor(ha, room, entities) {
-  const device = ha.entities?.[room.climate]?.device_id;
-  const humidity = (id) => ha.states[id]?.attributes.device_class === "humidity";
-  const watched = entities.filter(humidity);
-  if (watched.length === 1) return watched[0];
-  if (!device) return;
-  const attached = Object.keys(ha.entities).filter(
-    (id) => ha.entities[id].device_id === device && humidity(id),
-  );
-  if (attached.length === 1) return attached[0];
-}
-
 const css = `
 .inspection .explanation>.muted{margin:0 15px 13px}
 .heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,minmax(68px,1fr))}
@@ -453,7 +441,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
         s.attributes.room_id === room.id &&
         panel.ha.entities?.[s.entity_id]?.platform === "climate_manager",
     )?.entity_id;
-  const humidity = humiditySensor(panel.ha, room, info.entities);
+  const watched = info.entities.filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
+  const humidity = watched.length === 1 ? watched[0] : panel.humiditySensor(room.climate);
   const inputs = new Set();
   for (const item of [...room.rules, ...room.plans.slice(1)]) {
     for (const c of [item.conditions].flat()) {

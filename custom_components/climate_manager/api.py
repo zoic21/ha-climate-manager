@@ -19,6 +19,11 @@ def register(hass):
         "get": {},
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
         "mode": {probatio.Required("room_id"): str, probatio.Required("manual"): bool},
+        "manual_temperature": {
+            probatio.Required("room_id"): str,
+            probatio.Required("revision"): int,
+            probatio.Required("temperature"): probatio.Any(int, float),
+        },
         "export": {},
         "import": {
             probatio.Required("yaml"): probatio.All(str, probatio.Length(max=MAX_BYTES))
@@ -68,8 +73,26 @@ async def handle(hass, connection, msg):
                 await manager.replace(msg["revision"], msg["config"])
             elif action == "mode":
                 await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
-            result = manager.snapshot()
-        if action == "export":
+            if action == "manual_temperature":
+                if msg["revision"] != manager.revision:
+                    raise ValueError("Configuration modifiée. Actualisez le panneau.")
+                command = manager.ctrl.manual_command(
+                    msg["room_id"], msg["temperature"]
+                )
+            else:
+                result = manager.snapshot()
+        if action == "manual_temperature":
+            # Keep the user's context without holding the configuration lock
+            # while the device responds. Only its state confirms the new target.
+            await hass.services.async_call(
+                "climate",
+                "set_temperature",
+                command,
+                blocking=True,
+                context=connection.context(msg),
+            )
+            result = None
+        elif action == "export":
             result = {
                 "yaml": await hass.async_add_executor_job(export_yaml, result["config"])
             }
