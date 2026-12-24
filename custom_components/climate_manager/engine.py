@@ -97,14 +97,21 @@ class Planner:
             self.return_entity,
         } - {""}
 
+    def scheduled(self, slot):
+        """Keep gaps empty for conditions, but give them a configurable setpoint."""
+        key = self.room["assignments"]["idle"] if slot is None else slot
+        return resolve(self.room["profiles"], key)
+
     def explain(self):
         """Snapshot native outcomes only when publishing a changed decision."""
 
+        key, target = self.scheduled(self.selected)
         return {
             "definition": self.definition,
             "standard": self.standard,
             "slot": self.selected,
-            "planned": resolve(self.room["profiles"], self.selected)[1],
+            "planned": target,
+            "planned_name": self.room["profiles"].get(key, {}).get("name"),
             "present": self.present,
             "closed": bool(self.room["contacts"] and self.base),
             "base": self.base,
@@ -115,6 +122,7 @@ class Planner:
     def evaluate(self, now, get_state, forced=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
         room, profiles = self.room, self.room["profiles"]
+        assignments = room["assignments"]
         stamp = now.timestamp()
         # The half-hour fallback also re-anchors the clock after a DST transition.
         deadlines = [(int(stamp) // 1800 + 1) * 1800]
@@ -149,7 +157,7 @@ class Planner:
                 break
 
         next_profile, next_target = (
-            resolve(profiles, following) if change else (None, None)
+            self.scheduled(following) if change else (None, None)
         )
         self.selected = slot
         self.present = False
@@ -188,20 +196,20 @@ class Planner:
         self.present = bool(mode and mode.state == "Présent")
         key, source = slot, "schedule"
         if mode and mode.state == "Nuit":
-            key, source = "night", "night"
+            key, source = assignments["night"], "night"
         elif mode and mode.state == "Absent":
-            key, source = "away", "away"
+            key, source = assignments["away"], "away"
             end = _return(get_state(self.return_entity)) if self.return_entity else 0
-            if "vacances" in profiles and end > stamp:
+            if assignments["vacation"] is not None and end > stamp:
                 start = end - room["advance"] * 3600
                 if stamp < start:
                     deadlines.append(start)
-                    key, source = "vacances", "vacation"
+                    key, source = assignments["vacation"], "vacation"
                 else:
                     deadlines.append(end)
                     key, source = slot, "anticipation"
 
-        profile, target = resolve(profiles, key)
+        profile, target = self.scheduled(key)
         self.base = (source, target)
         match = None
         for rule, test in self.conditions.rules:

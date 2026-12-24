@@ -58,11 +58,17 @@ async def house(climate_server):
                 "advance": 0,
                 "rules": [],
                 "strategy": "heating",
+                "assignments": {
+                    "idle": "idle",
+                    "night": "night",
+                    "away": "away",
+                    "vacation": None,
+                },
                 "profiles": {
-                    "home": {"temperature": 21, "tolerance": 0},
-                    "idle": {"temperature": 18, "tolerance": 0},
-                    "night": {"temperature": 17, "tolerance": 0},
-                    "away": {"temperature": 16, "tolerance": 0},
+                    "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
+                    "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
+                    "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
+                    "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
                 },
                 "plans": [
                     {
@@ -108,8 +114,8 @@ async def test_devices_and_profile_lifecycle(house):
     room = cfg["rooms"][0]
     room["profiles"].update(
         {
-            "Lecture": {"temperature": 19, "tolerance": 0},
-            "Auto": {"temperature": 18.5, "tolerance": 0},
+            "Lecture": {"name": "Lecture", "temperature": 19, "tolerance": 0},
+            "Auto": {"name": "Auto", "temperature": 18.5, "tolerance": 0},
         }
     )
     room["plans"][0]["week"][0] = [{"start": 60, "end": 90, "target": "idle"}]
@@ -302,3 +308,25 @@ async def test_paused_reassignment_clears_old_force_without_false_fault(house):
     assert not orders
     await call(GLOBAL, "turn_on")
     assert orders == [("climate.new", 18)]
+
+
+@pytest.mark.asyncio
+async def test_rename_keeps_entity_and_override(house):
+    hass, entry, _, call = house
+    manager = entry.runtime_data
+    registry = er.async_get(hass)
+    uid = registry.async_get(TEMP).unique_id
+    await call(FORCE, "select_option", option="Confort")
+    config = deepcopy(manager.config)
+    config["rooms"][0]["profiles"]["home"]["name"] = "Télétravail"
+    await manager.replace(manager.revision, config)
+    await hass.async_block_till_done()
+    assert registry.async_get(TEMP).unique_id == uid
+    assert registry.async_get(TEMP).original_name == "Température Télétravail"
+    assert hass.states.get(TEMP).name.endswith("Température Télétravail")
+    assert hass.states.get(FORCE).state == "Télétravail"
+    assert "Confort" not in hass.states.get(FORCE).attributes["options"]
+    assert hass.states.get(SOURCE).attributes["profile_name"] == "Télétravail"
+    assert hass.states.get(SOURCE).attributes["profile"] == "home"
+    await call(TEMP, "set_value", value=22)
+    assert manager.config["rooms"][0]["profiles"]["home"]["temperature"] == 22

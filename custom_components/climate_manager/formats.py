@@ -28,6 +28,6 @@ class DocumentFormat:
         return document
 
 
-STORAGE = DocumentFormat("stockage", 3)
-YAML = DocumentFormat("fichier Climate Manager", 2)
-API_VERSION = 3
+STORAGE = DocumentFormat("stockage", 4)
+YAML = DocumentFormat("fichier Climate Manager", 3)
+API_VERSION = 4

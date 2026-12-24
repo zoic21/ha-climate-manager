@@ -38,7 +38,13 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-Sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Ouvrir **Vacances** pour régler sa consigne et l’anticipation du retour. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
+Sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
+
+Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. Toucher le nom d’un profil pour le renommer ou le retirer. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Avant de retirer un profil, remplacer ses références dans les situations, les plannings et les règles.
+
+Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors créneau, la nuit, en absence et en vacances. Par exemple, dans le bureau, un seul profil **Repos** à 17 °C peut servir la nuit et en absence. Régler ici l’anticipation du retour ou désactiver l’association **Vacances** pour suivre **Absent** pendant tout le séjour.
+
+La couleur suit la consigne. Plus le chauffage est réglé haut, plus la couleur passe du jaune au rouge. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
 **Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Les boutons − et + des températures modifient directement le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
 
@@ -50,9 +56,9 @@ Après confirmation, vérifier la mention **Pilotage actif** et la consigne rele
 |---|---|
 | Fenêtre ouverte après le délai | Arrêt du chauffage dans la pièce. Au retour à la normale, la consigne est recalculée. |
 | Profil forcé | Le profil choisi remplace la cible du planning, du mode maison et des règles. Une ouverture confirmée reste prioritaire. |
-| Maison en Présent | Première variante dont les conditions sont réunies, sinon planning standard. Les intervalles vides suivent Éco. |
-| Maison en Nuit | Profil Nuit. |
-| Maison en Absent | Profil Absent, ou Vacances si ce profil est réglé et que le retour est futur. Pendant l’avance de retour, le planning reprend. |
+| Maison en Présent | Première variante dont les conditions sont réunies, sinon planning standard. Les intervalles vides suivent le profil **Hors créneau**. |
+| Maison en Nuit | Profil associé à **Nuit**. |
+| Maison en Absent | Profil associé à **Absent**, ou à **Vacances** si cette association est active et que le retour est futur. Pendant l’avance de retour, le planning reprend. |
 | Une ou plusieurs règles s’appliquent | La première règle applicable peut remplacer la consigne ou la relever jusqu’à un minimum. Une ouverture confirmée reste prioritaire. |
 
 Les variantes et les règles utilisent l’éditeur et le moteur de conditions de Home Assistant. **Ajouter le planning de la pièce** permet de tester un créneau ou un profil sans créer d’entité supplémentaire.
@@ -85,10 +91,10 @@ Dans **Paramètres → Appareils et services → Climate Manager**, l’appareil
 | Appareil de la pièce | Type | Rôle |
 |---|---|---|
 | Consigne calculée | `sensor` | Cible en °C. Sans cible numérique, le capteur vaut `unknown`. |
-| Profil actif | `sensor` | Clé du profil, `fixed` pour une valeur fixe ou `off` pour un arrêt sur ouverture. |
+| Profil actif | `sensor` | Clé stable du profil et nom dans l’attribut `profile_name`, `fixed` pour une valeur fixe ou `off` pour un arrêt sur ouverture. |
 | Origine de la consigne | `sensor` | Origine de la décision et détails utilisés dans Analyse. |
 | Planning actif | `sensor` | Nom de la semaine retenue. |
-| Prochaine consigne | `sensor` | Cible du prochain créneau en °C, avec le profil dans `next_profile`. |
+| Prochaine consigne | `sensor` | Cible du prochain créneau en °C, avec sa clé dans `next_profile` et son nom dans `next_profile_name`. |
 | Prochain changement | `sensor` | Date et heure de la prochaine transition du planning. |
 | Confirmation en attente | `binary_sensor` | Ordre en attente du retour du thermostat. |
 | Défaut de pilotage | `binary_sensor` | Diagnostic dans l’attribut `error`. Les délais de stabilisation normaux ne déclenchent pas de défaut. |
@@ -109,7 +115,7 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 ## Sauvegarde YAML
 
-Les sauvegardes de la première bêta utilisent le format YAML version 2. Les fichiers de développement antérieurs ne sont pas importables.
+Les sauvegardes de la première bêta utilisent le format YAML version 3. Les fichiers de développement antérieurs ne sont pas importables.
 
 Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais et l’anticipation du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 

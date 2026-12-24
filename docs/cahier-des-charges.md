@@ -16,14 +16,14 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 ### J2 · Profils et planning interne
 
-- Chaque zone utilise la stratégie chauffage en V1. Profils Confort, Éco, Nuit, Absent et Vacances facultatif. Accepter des profils personnalisés, des températures fixes et une avance vacances de 0 à 24 h. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
-- Semaines par pièce, heure locale HA, début inclus, fin exclue, sans chevauchement. Hors créneau, appliquer Éco. Gérer minuit et le changement de semaine. Présenter le prochain changement. Éditer, diviser, copier et supprimer les plages. Copier un jour ou une semaine entre pièces sans modifier la source.
+- Chaque zone utilise la stratégie chauffage en V1. Proposer Confort, Éco, Nuit, Absent et Vacances à la création. Tous les profils sont libres et identifiés par une clé stable. Associer un profil par situation, avec partage possible et vacances facultatives. Accepter des températures fixes et une avance vacances de 0 à 24 h. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
+- Semaines par pièce, heure locale HA, début inclus, fin exclue, sans chevauchement. Hors créneau, appliquer le profil associé sans créer de créneau. Gérer minuit et le changement de semaine. Présenter le prochain changement. Éditer, diviser, copier et supprimer les plages. Copier un jour ou une semaine entre pièces sans modifier la source.
 - Un planning de base et des variantes conditionnelles prioritaires. Un profil désigne une consigne et non une température dupliquée. En V1, l’heure correspond au début d’application. Le calcul d’une heure de démarrage anticipée relève de la V1.3.
 
 ### J3 · Décisions et règles
 
 - En Auto, une ouverture confirmée impose l’arrêt. À la fermeture stable, recalculer la consigne. Suspendre les commandes si une donnée indispensable manque. Préserver la priorité d’une autre ouverture déjà confirmée.
-- Base selon le mode maison. Nuit suit Nuit. Absent suit Absent ou Vacances si activé avec retour futur. Pendant l’avance, suivre le planning courant jusqu’au retour. En Présent, suivre la semaine active.
+- Base selon le mode maison. Appliquer les associations Nuit et Absent de la pièce. L’association Vacances prend le relais en absence avec retour futur si elle est activée. Pendant l’avance, suivre le planning courant jusqu’au retour. En Présent, suivre la semaine active.
 - Première règle applicable, dans l’ordre, avec remplacement ou minimum. Conditions sur états, attributs, seuils stricts, heures, jours et groupes ET, OU, NON. Une règle de minimum déjà atteint conserve l’origine initiale. Un capteur manquant ne doit pas déclencher une règle par erreur.
 - Recette sur sept zones types, dont quatre ouvrants dans une pièce, un seuil de séchage partagé par deux pièces, une prise, le calendrier scolaire et une condition sur le profil du planning interne.
 
@@ -37,7 +37,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 ### J5 · Sauvegarde et interface
 
 - Exporter les réglages communs et toutes les pièces dans un seul fichier YAML. Vérifier le document entier à l’import et signaler les pièces retirées. Charger un brouillon avant le remplacement explicite de la configuration.
-- Panneau autonome avec vue d’ensemble, pièces, plannings, analyse des décisions et configuration. Par pièce, exposer au minimum l’état, le profil ou la cible fixe, l’origine, la cible calculée, le mode et la confirmation. Exposer un appareil global et un appareil par pièce. Permettre Auto, Manuel, le forçage de profil, le réglage de chaque température et le recalcul.
+- Panneau autonome avec vue d’ensemble, pièces, plannings, analyse des décisions et configuration. Colorer les consignes selon une échelle commune par stratégie. Renforcer le rouge quand la consigne de chauffage monte et le bleu quand la consigne de climatisation baisse en 1.4. Par pièce, exposer au minimum l’état, le profil ou la cible fixe, l’origine, la cible calculée, le mode et la confirmation. Exposer un appareil global et un appareil par pièce. Permettre Auto, Manuel, le forçage de profil, le réglage de chaque température et le recalcul.
 - Publier un contrat d’API versionné pour la lecture et l’édition. L’adaptation du dépôt Signature Cards est une livraison distincte.
 
 ### J6 · Validation de la V1

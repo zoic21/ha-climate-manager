@@ -21,11 +21,17 @@ def room(index):
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
+        "assignments": {
+            "idle": "idle",
+            "night": "night",
+            "away": "away",
+            "vacation": None,
+        },
         "profiles": {
-            "home": {"temperature": 21, "tolerance": 0},
-            "idle": {"temperature": 18, "tolerance": 0},
-            "night": {"temperature": 17, "tolerance": 0},
-            "away": {"temperature": 16, "tolerance": 0},
+            "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
+            "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
+            "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
+            "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
         },
         "advance": 0,
         "plans": [

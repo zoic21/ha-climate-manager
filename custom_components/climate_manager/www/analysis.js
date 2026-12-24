@@ -129,8 +129,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     roomIcon,
     temp,
     profile,
-    profileIcons,
-    trackColor,
+    temperatureColor,
     sources,
     alertBox,
     localTime,
@@ -463,10 +462,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   function name(s) {
     if (s.source === "disabled") return sources.disabled;
-    if (s.source === "forced") return sources.forced + " · " + profile(s.profile);
+    if (s.source === "forced") return sources.forced + " · " + (s.profile_name || profile(s.profile));
     if (s.manual) return "Manuel";
     if (s.rule) return s.rule;
-    if (s.source === "schedule") return profile(s.profile);
+    if (s.source === "schedule") return s.profile_name || profile(s.profile);
     return sources[s.source] || "Décision";
   }
   function arrow(label, prev, action, disabled) {
@@ -493,12 +492,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const entries = events.slice(page * pageSize, page * pageSize + pageSize).map(([t, s], n) => {
       const start = el("time", "", time(t));
       start.slot = "start";
+      const degrees = s.manual || s.source === "disabled" ? s.actual : s.target;
       const mark = symbol(
-        "mdi:" + (s.rule ? "tune-variant" : profileIcons.get(s.profile) || "thermometer"),
-        trackColor(s.profile),
+        s.rule ? "mdi:tune-variant" : "mdi:thermometer",
+        temperatureColor(s.strategy ?? room.strategy, degrees),
       );
       mark.slot = "start";
-      const value = el("span", "amount", temp(s.manual || s.source === "disabled" ? s.actual : s.target));
+      const value = el("span", "amount", temp(degrees));
       value.slot = "end";
       const item = el(
         "ha-list-item-button",
@@ -592,7 +592,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       const data = el("div", "rule-info");
       if (code === -3)
         data.append(
-          note("Aucun créneau explicite. Le profil de repli Éco ne valide pas cette condition."),
+          note("Aucun créneau explicite. Le profil de repli ne valide pas cette condition."),
         );
       else if (code === -2) data.append(note("Entrée indisponible ou condition en erreur."));
       else if (code == null) data.append(note("Évaluation arrêtée à la première correspondance."));
@@ -692,7 +692,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         : s.target == null
           ? "Décision en attente"
           : "Pourquoi " + temp(s.target) + " ?";
-    const key = a?.slot == null ? "idle" : typeof a.slot === "number" ? "fixed" : a.slot;
+    const planned = a?.planned_name || (typeof a?.slot === "number" ? "Fixe" : profile(a?.slot ?? room.assignments.idle));
     const context = [
       a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null,
       a?.closed ? "Fenêtre fermée" : null,
@@ -702,12 +702,12 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const basis = el(
       "div",
       "basis",
-      symbol("mdi:" + (profileIcons.get(key) || "calendar-clock"), trackColor(key)),
+      symbol("mdi:calendar-clock", temperatureColor(s.strategy ?? room.strategy, a?.planned)),
       el(
         "div",
         "spacer",
         s.plan || "Planning",
-        a ? " · " + (a.slot == null ? "Éco par défaut" : profile(key)) : "",
+        a ? " · " + planned + (a.slot == null ? " par défaut" : "") : "",
         context.length ? note(context.join(" · ")) : null,
       ),
       a ? el("span", "amount", temp(a.planned)) : null,

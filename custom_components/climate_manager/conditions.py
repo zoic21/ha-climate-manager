@@ -61,7 +61,7 @@ def _list(value):
     return value if isinstance(value, list) else [value]
 
 
-def _normalize(item, depth=0):
+def _normalize(item, profiles, depth=0):
     """Adapt older domain conditions without editing saved JSON."""
     require(depth < 12, "Groupe de conditions trop profond")
     if not isinstance(item, dict):
@@ -70,7 +70,7 @@ def _normalize(item, depth=0):
     for key in ("conditions", "and", "or", "not"):
         if key in item:
             for child in _list(item[key]):
-                _normalize(child, depth + 1)
+                _normalize(child, profiles, depth + 1)
     if not isinstance(kind, str):
         return
     if (
@@ -104,6 +104,12 @@ def _normalize(item, depth=0):
     # HA's multi-entity checker resolves all IDs in hass.states. Split a mixed
     # list into a native group so the internal member stays private.
     ids = item.get("entity_id")
+    if kind == "state" and INTERNAL in _list(ids) and item.get("attribute") == "target":
+        for key in _list(item.get("state")):
+            if isinstance(key, str) and not key.startswith(
+                ("input_select.", "input_text.")
+            ):
+                require(key in profiles, f"Profil de planning inconnu : {key}")
     if isinstance(ids, list) and INTERNAL in ids and len(ids) > 1:
         group = "or" if item.pop("match", "all") == "any" else "and"
         meta = {key: item.pop(key) for key in ("alias", "enabled") if key in item}
@@ -244,7 +250,7 @@ class Conditions:
                 for item in items:
                     raw = deepcopy(_list(item["conditions"]))
                     for entry in raw:
-                        _normalize(entry)
+                        _normalize(entry, room["profiles"])
                     configs = await condition.async_validate_conditions_config(
                         hass, cv.CONDITIONS_SCHEMA(raw)
                     )

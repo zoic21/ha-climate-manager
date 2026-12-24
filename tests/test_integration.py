@@ -46,7 +46,7 @@ async def test_entry_and_yaml(climate_server):
         },
     )
     hass.states.async_set("input_select.mode_maison", "Présent")
-    source = """version: 2
+    source = """version: 3
 config:
   mode_entity: input_select.mode_maison
   return_entity: input_datetime.retour
@@ -55,13 +55,14 @@ config:
       name: Test
       climate: climate.test
       strategy: heating
+      assignments: {idle: idle, night: night, away: away, vacation: vacances}
       profiles:
-        home: {temperature: 21, tolerance: 0}
-        idle: {temperature: 18, tolerance: 0}
-        night: {temperature: 17, tolerance: 0}
-        away: {temperature: 16, tolerance: 0}
-        vacances: {temperature: 15, tolerance: 0}
-        Lecture: {temperature: 20.5, tolerance: 0}
+        home: {name: Confort, temperature: 21, tolerance: 0}
+        idle: {name: Éco, temperature: 18, tolerance: 0}
+        night: {name: Nuit, temperature: 17, tolerance: 0}
+        away: {name: Absent, temperature: 16, tolerance: 0}
+        vacances: {name: Vacances, temperature: 15, tolerance: 0}
+        Lecture: {name: Lecture, temperature: 20.5, tolerance: 0}
       advance: 3
       contacts: []
       delay: 2
@@ -84,11 +85,12 @@ config:
       name: Séjour
       climate: climate.salon
       strategy: heating
+      assignments: {idle: idle, night: night, away: away, vacation: null}
       profiles:
-        home: {temperature: 20.5, tolerance: 0}
-        idle: {temperature: 19, tolerance: 0}
-        night: {temperature: 18, tolerance: 0}
-        away: {temperature: 16, tolerance: 0}
+        home: {name: Confort, temperature: 20.5, tolerance: 0}
+        idle: {name: Éco, temperature: 19, tolerance: 0}
+        night: {name: Nuit, temperature: 18, tolerance: 0}
+        away: {name: Absent, temperature: 16, tolerance: 0}
       advance: 0
       contacts: [binary_sensor.fenetre]
       delay: 5
@@ -100,9 +102,9 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
-    assert (await request(hass, "get"))["version"] == 3
+    assert (await request(hass, "get"))["version"] == 4
     with pytest.raises(ValueError, match="Version"):
-        await request(hass, "import", yaml=source.replace("version: 2", "version: 1"))
+        await request(hass, "import", yaml=source.replace("version: 3", "version: 2"))
     with pytest.raises(ValueError, match="Stratégie"):
         await request(
             hass,
@@ -159,13 +161,13 @@ config:
     [
         "",
         "rooms: []",
-        "version: 3\nconfig: {}",
+        "version: 4\nconfig: {}",
         "version: true\nconfig: {}",
-        "version: 2\nconfig: [",
-        "version: 2\nconfig: !include settings.yaml",
-        "version: 2\nconfig: &ref [*ref]",
-        "version: 2\nconfig: {mode_entity: '', return_entity: '', rooms: [1], rooms: []}",
-        "version: 2\nconfig: {mode_entity: '', return_entity: '', rooms: []}\n"
+        "version: 3\nconfig: [",
+        "version: 3\nconfig: !include settings.yaml",
+        "version: 3\nconfig: &ref [*ref]",
+        "version: 3\nconfig: {mode_entity: '', return_entity: '', rooms: [1], rooms: []}",
+        "version: 3\nconfig: {mode_entity: '', return_entity: '', rooms: []}\n"
         + "#" * MAX_BYTES,
     ],
 )

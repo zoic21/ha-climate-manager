@@ -13,11 +13,12 @@ ROOM = {
     "contacts",
     "delay",
     "profiles",
+    "assignments",
     "advance",
     "plans",
     "rules",
 }
-PROFILES = {"home", "idle", "night", "away"}
+SITUATIONS = {"idle", "night", "away", "vacation"}
 
 
 def _name(value):
@@ -63,15 +64,34 @@ def _validate_room(room):
     strategy = STRATEGIES[room["strategy"]]
     profiles = room["profiles"]
     require(
-        isinstance(profiles, dict) and PROFILES <= profiles.keys(),
-        "Profils de base manquants",
+        isinstance(profiles, dict) and profiles,
+        "Au moins un profil est nécessaire",
     )
+    names = set()
     for key, value in profiles.items():
         require(
             _name(key)
             and key not in {"fixed", "off", "__proto__", "constructor", "prototype"}
-            and strategy.valid_profile(value),
+            and strategy.valid_profile(value)
+            and _name(value["name"]),
             f"Profil invalide : {key}",
+        )
+
+        name = value["name"].casefold()
+        require(name not in names, "Nom de profil déjà utilisé")
+        names.add(name)
+
+    assignments = room["assignments"]
+    require(
+        isinstance(assignments, dict) and assignments.keys() == SITUATIONS,
+        "Situations manquantes ou inconnues",
+    )
+    for situation, key in assignments.items():
+        if situation == "vacation" and key is None:
+            continue
+        require(
+            isinstance(key, str) and key in profiles,
+            f"Profil inconnu pour la situation {situation}",
         )
 
     require(_list(room["plans"]), "Planning principal manquant")

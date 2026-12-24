@@ -1,17 +1,12 @@
 // Standalone HA panel. No remote dependencies or HTML interpolation.
 const tabs = ["Vue d’ensemble", "Pièces", "Plannings", "Analyse", "Configuration"];
 const days = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
-const labels = new Map(
-  Object.entries({
-    home: "Confort",
-    idle: "Éco",
-    night: "Nuit",
-    away: "Absent",
-    vacances: "Vacances",
-    fixed: "Fixe",
-    off: "Arrêt",
-  }),
-);
+const situations = {
+  idle: "Hors créneau",
+  night: "Nuit",
+  away: "Absent",
+  vacation: "Vacances",
+};
 const sources = {
   schedule: "Planning",
   night: "Mode nuit",
@@ -30,25 +25,47 @@ const pilotState = (status) => {
   if (!status.enabled) return sources.disabled;
   return status.manual ? "Suivi suspendu" : "Pilotage actif";
 };
-const colors = new Map(
-  Object.entries({
-    home: "#e9964c",
-    idle: "#53aa92",
-    night: "#849de0",
-    away: "#8b96a5",
-    vacances: "#bc87c7",
-    fixed: "#4994a8",
-  }),
-);
-const profileIcons = new Map([
-  ["home", "weather-sunny"],
-  ["idle", "leaf"],
-  ["night", "weather-night"],
-  ["away", "home-outline"],
-]);
-const heatingProfile = (temperature, settings) => ({ tolerance: 0, ...settings, temperature });
+const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0 });
 const climateRange = { min: 10, max: 25, step: 0.5 };
-const profile = (key) => labels.get(key) || key || "—";
+const profile = (room, key) =>
+  room.profiles[key]?.name ?? (key === "fixed" ? "Fixe" : key === "off" ? "Arrêt" : key || "—");
+const profileChoices = (room) =>
+  Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
+const firstProfile = (room) => Object.keys(room.profiles)[0];
+
+// Keep a readable key when possible. Only the display name changes on rename.
+function newProfileId(room, name) {
+  const base = name
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 90) || "profil";
+  let id = base;
+  for (let i = 2; id in room.profiles || ["fixed", "off", "prototype"].includes(id); i++)
+    id = base + "_" + i;
+  return id;
+}
+
+// Absolute scales stay comparable between rooms. The strongest demand is red or deep blue.
+function temperatureColor(strategy, degrees) {
+  if (!Number.isFinite(degrees)) return "#849da8";
+  const cool = strategy === "cooling";
+  const demand = Math.max(0, Math.min(1, cool ? (30 - degrees) / 12 : (degrees - 10) / 15));
+  const hue = cool ? 176 + 52 * demand : 54 - 54 * demand;
+  return "hsl(" + Math.round(hue) + " 78% " + Math.round(63 - 13 * demand) + "%)";
+}
+
+function slotInfo(room, target) {
+  const gap = target === undefined;
+  const key = gap ? room.assignments.idle : target;
+  const fixed = typeof key === "number";
+  const degrees = fixed ? key : room.profiles[key].temperature;
+  const label = fixed ? "Fixe" : profile(room, key) + (gap ? " par défaut" : "");
+  return { label, degrees, color: temperatureColor(room.strategy, degrees) };
+}
+
 const temp = (n) =>
   n === "off" ? "Arrêt" : typeof n === "number" ? n.toLocaleString("fr-FR") + " °C" : "—";
 const clock = (n) => [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, "0")).join(":");
@@ -95,9 +112,7 @@ const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
 const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
 const intervalLabel = (s) => clock(s.start) + " – " + clock(s.end);
-const trackColor = (key) => colors.get(key) || "#ad81cc";
-
-// Missing targets exist only in the display. They must never become explicit Éco slots.
+// Visual gaps must never become explicit slots for schedule.internal.
 function dayIntervals(slots) {
   const result = [];
   let start = 0;
@@ -127,16 +142,17 @@ function timeField(label, minutes, set, end = false) {
   );
 }
 
-function dayTrack(slots) {
+function dayTrack(room, slots) {
   const track = el("div", "track");
+  track.style.setProperty("--room-color", slotInfo(room).color);
   for (const s of slots) {
     const segment = el("span");
-    const caption = typeof s.target === "number" ? temp(s.target) : profile(s.target);
-    segment.title = intervalLabel(s) + " · " + caption;
+    const { label, degrees, color } = slotInfo(room, s.target);
+    segment.title = intervalLabel(s) + " · " + label + " · " + temp(degrees);
     Object.assign(segment.style, {
       left: s.start / 14.4 + "%",
       width: (s.end - s.start) / 14.4 + "%",
-      background: trackColor(typeof s.target === "number" ? "fixed" : s.target),
+      background: color,
     });
     track.append(segment);
   }
@@ -320,7 +336,8 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .sheet .muted{margin:6px 16px 12px}
 .profile{padding:9px 16px;font-weight:500}
 .profile ha-control-number-buttons{width:148px;height:44px;flex:none;margin-left:auto;font-size:16px;--control-number-buttons-background-color:var(--primary-color);--control-number-buttons-background-opacity:.09;--control-number-buttons-border-radius:22px}
-.profile .custom{flex:1}
+.profile .custom{flex:1;min-width:0}
+.profile .custom::part(label){white-space:normal;overflow-wrap:anywhere;min-width:0}
 .profile .custom::part(base){padding:0;justify-content:start;height:auto;min-height:44px;--mdc-icon-size:16px}
 .priority{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:var(--secondary-background-color);color:var(--secondary-text-color);font-weight:500}
 .detail{max-width:720px;margin:14px auto;gap:14px}
@@ -344,7 +361,7 @@ main:has(.detail)+footer>.row{max-width:680px}
 .spacer{flex:1}
 footer{position:sticky;bottom:0;padding:12px 16px;background:var(--card-background-color);box-shadow:0 -4px 20px #0001;z-index:3}
 footer>.row{max-width:1048px;margin:auto}
-.track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:#53aa9238;flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
+.track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:var(--free);flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
 /* Weekly schedule */
 .planner{container-type:inline-size}
 .schedule{margin-top:14px;align-items:stretch}
@@ -360,7 +377,7 @@ footer>.row{max-width:1048px;margin:auto}
 .schedule .sheet-title h2{flex:1}
 .schedule .slot-temp{font-size:16px;white-space:nowrap;font-weight:500;align-self:center}
 .schedule ha-list-item-button{--ha-row-item-padding-block:12px}
-.planner,.slot-preview{--free:repeating-linear-gradient(130deg,color-mix(in srgb,#53aa92 15%,var(--card-background-color)) 0 4px,color-mix(in srgb,#53aa92 37%,var(--card-background-color)) 4px 6px)}
+.track,.free{--free:repeating-linear-gradient(130deg,color-mix(in srgb,var(--room-color) 15%,var(--card-background-color)) 0 4px,color-mix(in srgb,var(--room-color) 37%,var(--card-background-color)) 4px 6px)}
 .planner .track,.slot-preview .track{height:18px;border-radius:5px;background:var(--free)}
 .planner .track::after,.slot-preview .track::after{content:"";position:absolute;inset:0;background:linear-gradient(to right,transparent calc(100% - 1px),var(--card-background-color) 0) 0 0/25% 100%;opacity:.6;pointer-events:none}
 .schedule .free{background:var(--free)}
@@ -380,7 +397,7 @@ footer>.row{max-width:1048px;margin:auto}
 .week ha-button,.weekdays ha-button{color:var(--primary-text-color)}
 .week ha-button.selected::part(base),.weekdays ha-button.selected::part(base){color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
 .legend{display:flex;gap:7px 13px;flex-wrap:wrap;margin:12px 8px 2px}
-.legend small{display:flex;align-items:center;gap:5px}
+.legend small{overflow-wrap:anywhere;display:flex;align-items:center;gap:5px}
 .legend span{width:11px;height:11px;flex:none;border-radius:3px}
 .short-week,.week-toggle{display:none}
 .slot-preview .scale,.short-week .scale{margin-top:4px}
@@ -405,7 +422,7 @@ footer>.row{max-width:1048px;margin:auto}
 @container(max-width:340px){.schedule-top>.room-symbol{display:none}}
 .times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:550px){ha-card.compact{padding:14px 14px 4px}.values{margin-top:14px}.room-title h2{font-size:17px}}
-@media(max-width:375px){.profile:has(.custom) .room-symbol{display:none}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
+@media(max-width:375px){.profile .room-symbol{width:24px;height:24px;--mdc-icon-size:16px}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
 [hidden]{display:none!important}
 @media(max-width:550px){main{padding:0 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}header{font-size:18px;padding:4px}footer{padding:8px 10px}footer p{display:none}}
 `;
@@ -500,7 +517,7 @@ class ClimateManagerPanel extends HTMLElement {
     }
   }
   load(data) {
-    if (data.version !== 3)
+    if (data.version !== 4)
       throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
     this.detail = null;
     this.revision = data.revision;
@@ -736,9 +753,8 @@ class ClimateManagerPanel extends HTMLElement {
               symbol,
               roomIcon,
               temp,
-              profile,
-              profileIcons,
-              trackColor,
+              profile: (key) => profile(current, key),
+              temperatureColor,
               sources,
               alertBox,
               localTime,
@@ -841,7 +857,7 @@ class ClimateManagerPanel extends HTMLElement {
       el("div", "value", el("small", "", "Mesurée"), measured),
     );
     const source = paused ? "Aucune commande" : s.rule || sources[s.source] || "À enregistrer";
-    const name = s.profile && profile(s.profile);
+    const name = s.profile_name || (s.profile && profile(r, s.profile));
     const caption = name && name !== source ? name + " · " + source : source;
     const reason = row(
       el("span", "", caption),
@@ -854,7 +870,7 @@ class ClimateManagerPanel extends HTMLElement {
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
     const info = el("div", "mini-info");
     if (plan) {
-      const bar = el("div", "timeline", dayTrack(plan.week[today.day]));
+      const bar = el("div", "timeline", dayTrack(r, plan.week[today.day]));
       bar.setAttribute("role", "img");
       bar.setAttribute("aria-label", "Planning du jour · " + s.plan + " · " + days[today.day]);
       info.append(bar);
@@ -864,7 +880,8 @@ class ClimateManagerPanel extends HTMLElement {
       const when = localTime(this.formatter, new Date(s.next));
       const day = when.date === today.date ? "" : days[when.day].slice(0, 3).toLowerCase() + ". ";
       next =
-        day + clock(when.minute) + " · " + profile(s.next_profile) + " · " + temp(s.next_target);
+        day + clock(when.minute) + " · " +
+        (s.next_profile_name || profile(r, s.next_profile)) + " · " + temp(s.next_target);
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
     const settings = button("Réglages", () => this.navigate(1, i));
@@ -883,7 +900,7 @@ class ClimateManagerPanel extends HTMLElement {
     );
     room.style.setProperty(
       "--room-color",
-      colors.get(s.profile) || (s.profile && s.profile !== "off" ? "#ad81cc" : "#849da8"),
+      temperatureColor(r.strategy, paused || s.manual ? s.actual : s.target),
     );
     return room;
   }
@@ -1009,11 +1026,13 @@ class ClimateManagerPanel extends HTMLElement {
         delay: 2,
         strategy: "heating",
         profiles: {
-          home: heatingProfile(20.5),
-          idle: heatingProfile(19),
-          night: heatingProfile(19),
-          away: heatingProfile(18.5),
+          home: heatingProfile("Confort", 20.5),
+          idle: heatingProfile("Éco", 19),
+          night: heatingProfile("Nuit", 19),
+          away: heatingProfile("Absent", 18.5),
+          vacances: heatingProfile("Vacances", 16),
         },
+        assignments: { idle: "idle", night: "night", away: "away", vacation: "vacances" },
         advance: 0,
         plans: [{ name: "Standard", conditions: [], week: newWeek() }],
         rules: [],
@@ -1095,8 +1114,8 @@ class ClimateManagerPanel extends HTMLElement {
   }
   addScheduleCondition(item) {
     const room = this.config.rooms[this.index];
-    const profiles = Object.keys(room.profiles).map((id) => ["profile:" + id, profile(id)]);
-    let value = "profile:home";
+    const profiles = Object.keys(room.profiles).map((id) => ["profile:" + id, profile(room, id)]);
+    let value = profiles[0][0];
     const choice = this.pick(
       "Profil ou état du planning",
       value,
@@ -1105,7 +1124,7 @@ class ClimateManagerPanel extends HTMLElement {
     );
     this.dialog(
       "Planning de la pièce",
-      "Le profil correspond au créneau explicite. Hors créneau, la consigne de repli Éco ne constitue pas un créneau Éco.",
+      "Le profil correspond au créneau explicite. Hors créneau, aucun profil n’est actif sur le planning interne.",
       "Ajouter",
       () =>
         this.edit(() => {
@@ -1121,10 +1140,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   target(room, value, set) {
     const fixed = typeof value === "number";
-    const choices = Object.entries(room.profiles).map(([id, t]) => [
-      id,
-      profile(id) + " · " + temp(t.temperature),
-    ]);
+    const choices = profileChoices(room);
     if (!fixed && !Object.hasOwn(room.profiles, value))
       choices.push([value, "Profil absent · " + value]);
     return row(
@@ -1218,50 +1234,50 @@ class ClimateManagerPanel extends HTMLElement {
       return Object.values(item).some(uses);
     };
     return (
+      Object.values(r.assignments).includes(id) ||
       r.rules.some((rule) => rule.profil === id || uses(rule.conditions)) ||
       r.plans.some(
         (p) => uses(p.conditions) || p.week.some((day) => day.some((slot) => slot.target === id)),
       )
     );
   }
-  vacation(r) {
-    let enabled = Object.hasOwn(r.profiles, "vacances"),
-      value = r.profiles.vacances?.temperature ?? 16,
-      advance = r.advance;
+  situations(r) {
+    const draft = { ...r.assignments };
+    const choices = profileChoices(r);
+    let advance = r.advance;
     this.openDetail(
-      "Vacances",
+      "Profils par situation",
       () => [
-        this.selector("Activer le profil Vacances", { boolean: {} }, enabled, (v) => {
-          enabled = v;
-          this.render();
-        }),
-        ...(enabled
+        note("Un même profil peut servir dans plusieurs situations."),
+        ...Object.entries(situations).map(([key, title]) =>
+          this.pick(
+            title,
+            draft[key] ?? "off",
+            key === "vacation" ? [...choices, ["off", "Désactivé · suivre Absent"]] : choices,
+            (value) => {
+              draft[key] = value === "off" ? null : value;
+              if (key === "vacation") this.render();
+            },
+          ),
+        ),
+        ...(draft.vacation
           ? [
-              this.temperature("Consigne (°C)", value, (v) => (value = v)),
               field("Anticipation du retour (h)", advance, (v) => (advance = v), {
-                type: "number",
-                step: 0.5,
-                min: 0,
-                max: 24,
-                required: true,
+                type: "number", step: 0.5, min: 0, max: 24, required: true,
               }),
+              note("En mode Absent avec un retour futur, le planning reprend ce nombre d’heures avant le retour."),
             ]
           : []),
       ],
       () => {
-        if (enabled) {
-          r.profiles.vacances = heatingProfile(value, r.profiles.vacances);
-          r.advance = advance;
-        } else if (this.profileUsed(r, "vacances"))
-          return "Le profil Vacances est encore utilisé par une règle ou un planning.";
-        else delete r.profiles.vacances;
+        r.assignments = draft;
+        r.advance = draft.vacation ? advance : 0;
       },
     );
   }
-  customProfile(r, id) {
-    let name = id || "",
+  editProfile(r, id) {
+    let name = id ? r.profiles[id].name : "",
       value = id ? r.profiles[id].temperature : 20;
-    const used = () => id && this.profileUsed(r, id);
     this.openDetail(
       id ? "Modifier le profil" : "Créer un profil",
       () => [
@@ -1271,8 +1287,10 @@ class ClimateManagerPanel extends HTMLElement {
           ? button(
               "Retirer le profil",
               () => {
-                if (used())
-                  return this.message("Ce profil est encore utilisé par une règle ou un planning.");
+                if (this.profileUsed(r, id))
+                  return this.message(
+                    "Remplacez d’abord ce profil dans les situations, règles ou plannings qui l’utilisent.",
+                  );
                 delete r.profiles[id];
                 this.closeDetail();
                 this.changed();
@@ -1282,22 +1300,20 @@ class ClimateManagerPanel extends HTMLElement {
           : null,
       ],
       () => {
-        const key = name.trim();
-        const settings = heatingProfile(value, r.profiles[id]);
-        if (key !== id) {
-          if (!key || key in r.profiles || labels.has(key) || key === "prototype")
-            return "Nom manquant, déjà utilisé ou réservé.";
-          if (used()) return "Ce profil est encore utilisé par une règle ou un planning.";
-          if (id) delete r.profiles[id];
-        }
-        r.profiles[key] = settings;
+        name = name.trim();
+        const duplicate = Object.entries(r.profiles).some(
+          ([key, p]) => key !== id && p.name.toLowerCase() === name.toLowerCase(),
+        );
+        if (!name || duplicate) return "Nom manquant ou déjà utilisé.";
+        if (id) Object.assign(r.profiles[id], { name, temperature: value });
+        else r.profiles[newProfileId(r, name)] = heatingProfile(name, value);
       },
     );
   }
   ruleEditor(r, i = r.rules.length) {
     const creating = i === r.rules.length;
     const rule = creating
-      ? { nom: "Nouvelle règle", conditions: [], profil: "home", minimum: false }
+      ? { nom: "Nouvelle règle", conditions: [], profil: firstProfile(r), minimum: false }
       : structuredClone(r.rules[i]);
     let priority = i;
     const order = Array.from({ length: r.rules.length + Number(creating) }, (_, n) => [
@@ -1395,7 +1411,7 @@ class ClimateManagerPanel extends HTMLElement {
     return el(
       "ha-card",
       "sheet-top",
-      symbol(roomIcon(this.ha, r), colors.get("home")),
+      symbol(roomIcon(this.ha, r), temperatureColor(r.strategy, this.status[r.id]?.target)),
       el(
         "div",
         "sheet-picker",
@@ -1411,63 +1427,55 @@ class ClimateManagerPanel extends HTMLElement {
       el("div", "sheet-title", el("h2", "", name), iconButton(action, "plus", add));
     const effect = (rule) =>
       (rule.profil
-        ? profile(rule.profil) + " · " + temp(r.profiles[rule.profil]?.temperature)
+        ? profile(r, rule.profil) + " · " + temp(r.profiles[rule.profil]?.temperature)
         : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
     const rules = r.rules.map((rule, i) =>
       listEntry(el("span", "priority", i + 1), rule.nom, effect(rule), () => this.ruleEditor(r, i)),
     );
-    const profiles = Object.entries(r.profiles)
-      .filter(([id]) => id !== "vacances")
-      .map(([id, value]) => {
-        const control = el("ha-control-number-buttons");
-        Object.assign(control, {
-          value: value.temperature,
-          label: profile(id),
-          locale: this.ha.locale,
-          unit: "°C",
-          ...climateRange,
-        });
-        control.addEventListener("value-changed", (e) => {
-          r.profiles[id].temperature = e.detail.value;
-          r.rules.forEach((rule, i) => {
-            if (rule.profil === id) rules[i].supportingText = effect(rule);
-          });
-          this.changed();
-        });
-        const name = profileIcons.has(id)
-          ? el("span", "", profile(id))
-          : button(profile(id), () => this.customProfile(r, id));
-        if (!profileIcons.has(id)) {
-          name.classList.add("custom");
-          name.append(icon("mdi:pencil-outline", "end"));
-        }
-        return el(
-          "div",
-          "profile",
-          symbol("mdi:" + (profileIcons.get(id) || "thermometer"), colors.get(id) || "#ad81cc"),
-          name,
-          control,
-        );
+    const profiles = Object.entries(r.profiles).map(([id, value]) => {
+      const control = el("ha-control-number-buttons");
+      Object.assign(control, {
+        value: value.temperature,
+        label: value.name,
+        locale: this.ha.locale,
+        unit: "°C",
+        ...climateRange,
       });
-    const trip = r.profiles.vacances?.temperature;
+      const mark = symbol("mdi:thermometer", temperatureColor(r.strategy, value.temperature));
+      control.addEventListener("value-changed", (e) => {
+        value.temperature = e.detail.value;
+        mark.style.setProperty("--room-color", temperatureColor(r.strategy, value.temperature));
+        r.rules.forEach((rule, i) => {
+          if (rule.profil === id) rules[i].supportingText = effect(rule);
+        });
+        this.changed();
+      });
+      const name = button(value.name, () => this.editProfile(r, id));
+      name.classList.add("custom");
+      name.append(icon("mdi:pencil-outline", "end"));
+      return el("div", "profile", mark, name, control);
+    });
+    const assignments = Object.entries(situations).map(([key, title]) => {
+      const id = r.assignments[key];
+      const name = id ? profile(r, id) : "désactivées";
+      return name === title ? title : title + " → " + name;
+    });
     const n = r.contacts.length;
     const device = this.ha.states[r.climate]?.attributes.friendly_name || r.climate;
     const sheet = grid(
       el(
         "ha-card",
         "",
-        heading("Profils", "Créer un profil", () => this.customProfile(r)),
+        heading("Profils", "Créer un profil", () => this.editProfile(r)),
         ...profiles,
         el(
           "ha-list-nav",
           "",
           listEntry(
-            symbol("mdi:briefcase-outline", colors.get("vacances")),
-            "Vacances",
-            trip === undefined
-              ? "Désactivé"
-              : temp(trip) + " · Retour anticipé de " + r.advance.toLocaleString("fr-FR") + " h",
-            () => this.vacation(r),
+            symbol("mdi:format-list-bulleted"),
+            "Profils par situation",
+            assignments.join(" · "),
+            () => this.situations(r),
           ),
         ),
       ),
@@ -1521,16 +1529,14 @@ class ClimateManagerPanel extends HTMLElement {
     });
     const list = intervals.map((s) => {
       const gap = s.target === undefined;
-      const key = gap ? "idle" : typeof s.target === "number" ? "fixed" : s.target;
-      const label = gap ? "Éco par défaut" : profile(key);
-      const degrees = temp(key === "fixed" ? s.target : r.profiles[key]?.temperature);
-      const mark = symbol("mdi:" + (profileIcons.get(key) || "thermometer"), trackColor(key));
+      const { label, degrees, color } = slotInfo(r, s.target);
+      const mark = symbol("mdi:thermometer", color);
       const entry = listEntry(
         mark,
         intervalLabel(s),
         label,
         () => this.slotEditor(r, p, s),
-        el("span", "slot-temp", degrees),
+        el("span", "slot-temp", temp(degrees)),
       );
       if (gap) {
         mark.classList.add("free");
@@ -1539,7 +1545,7 @@ class ClimateManagerPanel extends HTMLElement {
       return entry;
     });
     const panel = grid(
-      this.calendar(p),
+      this.calendar(r, p),
       el(
         "ha-card",
         "",
@@ -1605,7 +1611,7 @@ class ClimateManagerPanel extends HTMLElement {
     return el(
       "ha-card",
       "sheet-top schedule-top",
-      symbol(roomIcon(this.ha, r), colors.get("home")),
+      symbol(roomIcon(this.ha, r), temperatureColor(r.strategy, this.status[r.id]?.target)),
       el("div", "sheet-picker", this.roomPicker(r)),
       el(
         "div",
@@ -1623,25 +1629,25 @@ class ClimateManagerPanel extends HTMLElement {
     b.classList.toggle("selected", selected);
     return b;
   }
-  calendar(p) {
+  calendar(r, p) {
     const select = (i) => this.navigate(2, this.index, { day: i });
     const buttons = days.map((name, i) =>
       this.dayButton(i, name.slice(0, 3), () => select(i), i === this.day),
     );
     const used = new Set();
     const rows = p.week.map((slots, i) => {
-      const track = dayTrack(slots);
-      for (const s of dayIntervals(slots))
-        used.add(typeof s.target === "number" ? "fixed" : s.target);
+      const track = dayTrack(r, slots);
+      for (const s of dayIntervals(slots)) used.add(s.target);
       const content = el("span", "day", el("span", "", days[i].slice(0, 3) + "."), track);
       return this.dayButton(i, content, () => select(i), i === this.day);
     });
     const legend = el("div", "legend");
-    for (const id of [...Object.keys(this.config.rooms[this.index].profiles), "fixed", undefined]) {
-      if (!used.has(id)) continue;
-      const swatch = el("span");
-      swatch.style.background = id === undefined ? "var(--free)" : trackColor(id);
-      legend.append(el("small", "", swatch, id === undefined ? "Éco par défaut" : profile(id)));
+    for (const target of used) {
+      const { label, degrees, color } = slotInfo(r, target);
+      const swatch = el("span", target === undefined ? "free" : "");
+      swatch.style.setProperty("--room-color", color);
+      if (target !== undefined) swatch.style.background = color;
+      legend.append(el("small", "", swatch, label + " · " + temp(degrees)));
     }
     const toggle = button("Voir la semaine", () => {
       const open = calendar.classList.toggle("expanded");
@@ -1660,7 +1666,7 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "short-week",
         el("div", "weekdays", ...buttons),
-        dayTrack(p.week[this.day]),
+        dayTrack(r, p.week[this.day]),
         scale(),
       ),
       toggle,
@@ -1671,7 +1677,7 @@ class ClimateManagerPanel extends HTMLElement {
   slotEditor(r, p, original, divide = false) {
     const slots = p.week[this.day];
     const creating = original.target === undefined;
-    const slot = { target: "home", ...original };
+    const slot = { target: firstProfile(r), ...original };
     const others = slots.filter((s) => s !== original);
     let split = divide ? Math.floor((slot.start + slot.end) / 2) : null;
     const problem = () => {
@@ -1685,7 +1691,7 @@ class ClimateManagerPanel extends HTMLElement {
       const preview = el("div", "slot-preview");
       const update = () => {
         const rows = problem() ? slots : [...others, slot];
-        preview.replaceChildren(dayTrack(rows), scale());
+        preview.replaceChildren(dayTrack(r, rows), scale());
       };
       update();
       const context = note(r.name + " · " + p.name + " · " + days[this.day]);
@@ -1716,10 +1722,13 @@ class ClimateManagerPanel extends HTMLElement {
             true,
           ),
         ),
-        this.target(r, slot.target, (v) => (slot.target = v)),
+        this.target(r, slot.target, (v) => {
+          slot.target = v;
+          update();
+        }),
         creating
           ? note(
-              "Hors créneau, la consigne suit Éco par défaut. Une condition sur le profil Éco demande un créneau explicite.",
+              "Hors créneau, le profil « " + profile(r, r.assignments.idle) + " » s’applique sans activer de créneau.",
             )
           : row(
               button("Diviser", () => {
@@ -1848,15 +1857,19 @@ class ClimateManagerPanel extends HTMLElement {
         " seront conservées.",
       "Copier",
       () => {
-        const week = source.plans[0].week;
-        const missing = week
-          .flat()
-          .find((s) => typeof s.target === "string" && !Object.hasOwn(r.profiles, s.target));
-        if (missing)
-          return this.message(
-            "Créez d’abord le profil « " + profile(missing.target) + " » dans " + r.name + ".",
-          );
-        this.edit(() => (p.week = structuredClone(week)));
+        const week = structuredClone(source.plans[0].week);
+        const byName = new Map(
+          Object.entries(r.profiles).map(([id, p]) => [p.name.toLowerCase(), id]),
+        );
+        for (const slot of week.flat()) {
+          if (typeof slot.target !== "string") continue;
+          const name = profile(source, slot.target);
+          const id = byName.get(name.toLowerCase());
+          if (!id)
+            return this.message("Créez d’abord le profil « " + name + " » dans " + r.name + ".");
+          slot.target = id;
+        }
+        this.edit(() => (p.week = week));
       },
       choice,
     );
