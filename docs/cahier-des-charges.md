@@ -52,11 +52,11 @@ Le planificateur sélectionne le créneau, le mode maison et la première règle
 
 | Version | Livraison | Critère de passage |
 |---|---|---|
-| 1.1 | Plage par profil et correction bornée selon l’extérieur, le soleil, l’orientation, les volets, la tendance et l’humidité. Régulation facultative par zone avec sonde indépendante, hystérésis et décalage de consigne. | Retrouver la V1 sans sonde avec tolérance et décalage nuls. Tester les seuils, le repli, le lissage et le pas matériel. Éviter de compter deux fois les apports solaires. |
-| 1.2 | Apprentissage local des vitesses de chauffe, des pertes et de l’inertie par pièce | Données insuffisantes signalées, apprentissage réinitialisable, erreurs comparées sur des périodes distinctes. |
-| 1.3 | Heure de confort et anticipation du retour, prévisions facultatives | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
-| 1.4 | Climatisation par zone avec la régulation commune de la 1.1, le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
-| 1.5 | Détection des anomalies de chauffage par zone, à partir de la demande de chauffe et de la réponse thermique observée, avec réutilisation de l’apprentissage de la 1.2. | Détecter un défaut persistant sans fausse alerte lors des ouvertures, des changements de consigne, des arrêts volontaires ou des données insuffisantes. Exposer un diagnostic exploitable dans Home Assistant et vérifier son retour à la normale. |
+| 1.1 | Vue d’ensemble pour les non-administrateurs et apprentissage thermique local par pièce. | Vérifier les droits et l’absence d’effet de l’apprentissage sur les commandes. Signaler les données insuffisantes, mesurer l’erreur sur des périodes ultérieures et permettre une réinitialisation par pièce. |
+| 1.2 | Adaptation facultative de la cible de confort dans la plage autorisée par chaque profil, à partir de l’apprentissage de la 1.1. | Respecter la tolérance, les règles et le pas de l’appareil. Retrouver le comportement de la 1.0 si la tolérance est nulle ou les données insuffisantes. |
+| 1.3 | Heure de confort et anticipation du retour à partir des durées apprises en 1.1, prévisions facultatives. | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
+| 1.4 | Climatisation par zone avec le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
+| 1.5 | Détection des anomalies de chauffage par zone à partir de la demande, de la réponse thermique observée et de l’apprentissage de la 1.1. | Détecter un défaut persistant sans fausse alerte lors des ouvertures, des changements de consigne, des arrêts volontaires ou des données insuffisantes. Exposer un diagnostic exploitable dans Home Assistant et vérifier son retour à la normale. |
 | 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
 
 Les exceptions datées et le raccordement des cartes seront évalués séparément de la reprise du planning hebdomadaire. Aucune version ne doit contourner les protections des équipements.
@@ -66,22 +66,47 @@ Les exceptions datées et le raccordement des cartes seront évalués séparéme
 - Ouvrir le panneau aux utilisateurs non administrateurs, sans onglets ni boutons **Planning** ou **Réglages**. Conserver les mesures et la frise du jour. Appliquer les droits Home Assistant pour afficher les pièces et autoriser **Auto / Manuel** et **− / +**.
 - Vérifier les liens directs, l’absence de pièces, les comptes en lecture seule et les données transmises en temps réel. Réserver la configuration complète et les opérations YAML aux administrateurs.
 
-### 1.1 · Régulation commune par zone
+### 1.1 · Apprentissage thermique par pièce
 
-- Sans sonde indépendante, le thermostat conserve sa régulation native. Avec une sonde, réévaluer la zone à chaque nouvelle mesure. En cas d’indisponibilité, suspendre les commandes qui dépendent de la mesure et signaler le problème.
-- Distinguer la température du profil, la cible de confort après adaptation et la consigne envoyée à l’équipement. La tolérance du profil limite l’adaptation. L’hystérésis détermine les seuils de marche et d’arrêt autour de la cible de confort. Le décalage signé s’ajoute uniquement à la consigne de l’appareil.
-- En chauffage, démarrer au seuil bas et arrêter au seuil haut. Entre les deux, conserver l’état de marche ou d’arrêt. Respecter le délai minimal entre deux cycles, les limites et le pas de l’appareil. Vérifier la reprise après une ouverture, une mesure indisponible ou un redémarrage.
+L’apprentissage observe les cycles habituels, même lorsque le panneau est fermé. Il ne lance aucune chauffe de test et ne change ni les consignes, ni les horaires, ni la gestion des ouvertures. La vanne et la chaudière conservent leur régulation native.
+
+**Mesures et contexte**
+
+- Utiliser une source de température stable par pièce. Privilégier la sonde d’ambiance choisie dans **Mesures**. À défaut, utiliser la mesure du thermostat et préciser son origine. Si la sonde choisie devient indisponible, interrompre l’observation en cours. Séparer les séries si la sonde ou le thermostat change.
+- Conserver séparément la cible demandée, la consigne confirmée, la température vue par la vanne et celle de la pièce. L’écart vu par la vanne peut influencer la demande adressée à la chaudière. Lorsque les données existent, relever aussi la température extérieure et l’activité de chauffe signalée par les autres pièces.
+- Distinguer le mode `heat` de l’activité déclarée par `hvac_action`. Une activité inconnue reste inconnue. On peut encore mesurer le délai entre une consigne confirmée et l’atteinte du confort, mais on ne peut pas situer précisément l’arrêt de la chauffe.
+
+**Indicateurs à présenter dans Analyse**
+
+| Indicateur | Mesure proposée |
+|---|---|
+| Montée en température | Après confirmation d’une hausse de consigne, mesurer le délai avant la première hausse durable, la vitesse de montée en °C/h et le temps pour atteindre durablement la cible. Compter aussi les épisodes complets où elle reste hors d’atteinte. |
+| Refroidissement | Mesurer la baisse en °C/h au repos, après dissipation de la chaleur résiduelle. Comparer les périodes selon l’écart entre intérieur et extérieur quand il est connu. |
+| Inertie | Après la fin de chauffe signalée, mesurer la hausse résiduelle et le temps jusqu’au pic avant toute nouvelle sollicitation. Distinguer la hausse après arrêt du dépassement de la cible. |
+
+**Fiabilité et validation**
+
+- Écarter les périodes perturbées par une ouverture, une intervention manuelle, une commande non confirmée ou un trou de mesure. Un changement de cible interrompt l’épisode précédent. Distinguer les épisodes interrompus des échecs à atteindre la cible.
+- Comparer les épisodes de la même pièce dans des conditions proches, notamment les écarts initiaux à la cible côté pièce et côté vanne, ainsi que la température extérieure. Afficher la proportion de cibles atteintes puis, pour les réussites, la durée médiane et sa dispersion. Signaler les situations trop peu observées pour donner une estimation.
+- Évaluer chaque estimation sur des épisodes plus récents que ceux utilisés pour la calculer. Comparer l’erreur absolue en minutes à celle d’une estimation simple fondée sur la durée médiane de la pièce. Conserver les résultats localement après redémarrage et proposer une remise à zéro par pièce.
+- À événements identiques, vérifier que les commandes envoyées restent identiques avec ou sans apprentissage, y compris si l’historique est absent.
+
+### 1.2 · Adaptation de la température de confort
+
+- Autoriser une tolérance par profil, nulle par défaut. Utiliser les observations de la 1.1 et, selon les données disponibles, la température extérieure, la tendance intérieure, l’ensoleillement, l’orientation, les volets et l’humidité. Vérifier que les apports solaires ne sont pas comptés deux fois.
+- Lisser les corrections, respecter les minimums des règles, les limites et le pas de l’appareil. Conserver la cible habituelle si les observations sont insuffisantes. Expliquer chaque adaptation dans **Analyse** avec la cible initiale, la correction et sa justification.
+- Envoyer la température de confort réellement souhaitée. Pour une cible de 19 °C, transmettre 19 °C. Ne pas amplifier artificiellement l’écart vu par la vanne ni piloter ses cycles par hystérésis. L’anticipation des horaires relève de la 1.3.
 
 ### 1.4 · Climatisation
 
-- Réutiliser la régulation de la 1.1 en inversant les seuils. En mode `cool`, démarrer au seuil haut et arrêter au seuil bas. Pour une cible de 26 °C, une hystérésis de 0,5 °C et un décalage de −1 °C, démarrer à 26,5 °C, envoyer 25 °C au climatiseur et arrêter à 25,5 °C.
+- En mode `cool`, traiter la régulation par seuils comme une option propre à la climatisation. Démarrer au seuil haut et arrêter au seuil bas. Pour une cible de 26 °C, une hystérésis de 0,5 °C et un décalage de −1 °C, démarrer à 26,5 °C, envoyer 25 °C au climatiseur et arrêter à 25,5 °C.
 - Par profil, laisser la ventilation et l’oscillation inchangées ou choisir une valeur fixe parmi celles que l’appareil accepte. Envoyer uniquement les changements nécessaires.
 - Réutiliser les plannings, les modes maison, les ouvertures temporisées et les dérogations. Permettre la cible **Arrêt** dans les profils et les règles. Utiliser les conditions Home Assistant existantes pour la canicule, la température extérieure ou le surplus solaire.
 - Vérifier le comportement d’une zone couvrant plusieurs pièces, notamment la réévaluation après fermeture d’une fenêtre la nuit. Distinguer une commande infrarouge supposée reçue d’une activité mesurée.
 
 ### 1.5 · Détection des anomalies de chauffage
 
-- Détecter une température durablement inférieure à la cible malgré une demande de chauffe, notamment si la température stagne, diminue ou progresse nettement moins vite que prévu. Réutiliser les vitesses de chauffe, les pertes et l’inertie apprises en 1.2 lorsque les données sont suffisantes.
+- Détecter une température durablement inférieure à la cible malgré une demande de chauffe, notamment si la température stagne, diminue ou progresse nettement moins vite que prévu. Réutiliser les vitesses de chauffe, le refroidissement et l’inertie observés en 1.1 lorsque les données sont suffisantes.
 - Distinguer une commande non confirmée (diagnostic existant), une chauffe demandée mais non observée lorsque l’appareil expose son activité, et une réponse thermique insuffisante malgré la chauffe. Ne pas déduire une panne matérielle certaine à partir de la seule évolution de la température.
 - Prévoir une durée de confirmation, des seuils configurables par zone et une hystérésis pour le retour à la normale. Suspendre l’évaluation si la chauffe n’est pas demandée, pendant une ouverture, après un changement de cible ou si les mesures nécessaires sont indisponibles. Signaler les données insuffisantes sans générer d’alerte de panne.
 - Exposer l’anomalie par zone sous forme d’entité binaire Home Assistant et dans l’analyse de Climate Manager, avec la raison et les éléments observés. Permettre l’exploitation par Alert Manager ou les automatisations Home Assistant, sans modifier automatiquement la consigne ni forcer la chauffe.

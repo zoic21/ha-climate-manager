@@ -180,7 +180,9 @@ Le planning indique l’heure d’application d’une consigne. Pour des vacance
 
 La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 
-Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.1** l’adaptation thermique et trois réglages facultatifs par zone (sonde indépendante, hystérésis et décalage de consigne). L’apprentissage suivra en 1.2 et l’anticipation en 1.3. La **1.4** réutilisera cette régulation pour la climatisation, avec ventilation et oscillation facultatives par profil. La 2.0 coordonnera le chaud et le froid.
+Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.1**, en complément de l’accès à la vue d’ensemble pour les non-administrateurs, un apprentissage local par pièce. Climate Manager observera les temps de montée en température, le refroidissement et l’inertie sans modifier les commandes de chauffage. La vanne et la chaudière conserveront leur régulation native.
+
+La **1.2** utilisera ces observations pour adapter la température de confort dans la plage autorisée par chaque profil. La **1.3** permettra d’anticiper la mise en chauffe pour atteindre la cible à l’heure voulue. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
 
 ## Vérifier le code
 
