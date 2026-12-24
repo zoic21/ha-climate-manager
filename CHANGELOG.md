@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.0.0-dev.6
+
+### Navigation sur mobile
+
+Sur iPhone, la barre de titre réservait deux fois l’espace de la barre d’état. Le panneau laisse désormais la navigation native de Home Assistant gérer seule les marges de l’écran. Le titre retrouve sa place et les cinq onglets restent entièrement visibles au-dessus de la barre d’accueil.
+
+Cette préversion reprend les améliorations de la dev.5. Après la mise à jour, redémarrez Home Assistant puis rouvrez le panneau dans l’application.
+
 ## 1.0.0-dev.5
 
 ### Comparer les pièces et suivre les décisions
