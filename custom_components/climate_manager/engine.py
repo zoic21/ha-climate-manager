@@ -5,12 +5,15 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 
 from homeassistant.helpers.json import json_bytes
+from homeassistant.util.hass_dict import HassKey
 
 from .conditions import MISSING, Conditions, number
+from .const import DOMAIN
 from .strategy import STRATEGIES, Command, Decision, resolve
 
 CHECKS = (30, 90, 120)
-CONTACT_WAIT = "Contact en cours de stabilisation"
+CONTACT_WAIT = "Vérification des fenêtres"
+_INITIAL_CLOSED = HassKey[dict[str, datetime | None]](f"{DOMAIN}_initial_closed")
 
 
 class Week:
@@ -79,6 +82,8 @@ class Planner:
 
     async def prepare(self, hass):
         room = self.room
+        # A panel edit or entry reload must not turn a recent closure into startup.
+        self.initial_closed = hass.data.setdefault(_INITIAL_CLOSED, {})
         await self.conditions.prepare(hass, room)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
         # A trace references positions in this exact set of rules, even across
@@ -169,16 +174,25 @@ class Planner:
             "next_target": next_target,
             "strategy": room["strategy"],
             "error": None,
+            "wait_until": None,
         }
+        opening, closing = [], []
         for contact in room["contacts"]:
             sensor = get_state(contact)
             if not sensor or sensor.state not in ("on", "off"):
                 status["error"] = f"Contact indisponible · {contact}"
                 continue
+            # Only the very first valid closed reading is already stable. Compare
+            # timestamps so repeated evaluations and attribute updates agree.
+            initial = self.initial_closed.setdefault(
+                contact, sensor.last_changed if sensor.state == "off" else None
+            )
+            if sensor.state == "off" and sensor.last_changed == initial:
+                continue
             ready = sensor.last_changed.timestamp() + room["delay"] * 60
             if ready > stamp:
                 deadlines.append(ready)
-                status["error"] = status["error"] or CONTACT_WAIT
+                (opening if sensor.state == "on" else closing).append(ready)
             elif sensor.state == "on":
                 status["error"] = None
                 Decision("window", "off", command=Command(hvac_mode="off")).publish(
@@ -189,6 +203,10 @@ class Planner:
         mode = get_state(self.mode) if self.mode else None
         if self.mode and (not mode or mode.state in MISSING):
             status["error"] = status["error"] or "Mode maison indisponible"
+        if not status["error"] and (opening or closing):
+            # One confirmed opening stops heating. All closures must be stable to resume.
+            status["error"] = CONTACT_WAIT
+            status["wait_until"] = min(opening) if opening else max(closing)
         if status["error"]:
             Decision("pending").publish(status)
             return status, slot, min(deadlines)

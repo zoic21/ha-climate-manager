@@ -190,13 +190,60 @@ async def test_missing_contact_blocks_heating_and_stopped_controller_stays_stopp
     config["rooms"][0].update(contacts=["binary_sensor.window"])
     await start()
     assert orders(journal) == []
-    hass.states.async_set("binary_sensor.window", "off", timestamp=time.time() - 150)
+    hass.states.async_set("binary_sensor.window", "off")
     await hass.async_block_till_done()
     assert orders(journal) == ["set_temperature"]
     await stop()
     hass.states.async_set("binary_sensor.window", "on", timestamp=time.time() - 130)
     await hass.async_block_till_done()
     assert orders(journal) == ["set_temperature"]
+
+
+@pytest.mark.asyncio
+async def test_window_startup_and_reloading_during_closure(rig, config):
+    hass, journal, start, stop = rig
+    window = "binary_sensor.window"
+    config["rooms"][0]["contacts"] = [window]
+    hass.states.async_set(window, "on")
+    controller = await start()
+    status = controller.status["office"]
+    assert (
+        status["wait_until"] == hass.states.get(window).last_changed.timestamp() + 120
+    )
+    assert not status["fault"] and not orders(journal)
+    hass.states.async_set(window, "off")
+    await hass.async_block_till_done()
+    due = hass.states.get(window).last_changed.timestamp() + 120
+    assert controller.status["office"]["wait_until"] == due
+    await stop()
+    controller = await start()
+    assert controller.status["office"]["wait_until"] == due
+    await controller.async_mode("office", True)
+    assert controller.status["office"]["wait_until"] is None
+    await controller.async_mode("office", False)
+    assert controller.status["office"]["wait_until"] == due
+    assert not orders(journal)
+
+
+@pytest.mark.asyncio
+async def test_rapid_open_close_before_first_refresh(rig, config):
+    hass, journal, start, _ = rig
+    window = "binary_sensor.window"
+    config["rooms"][0]["contacts"] = [window]
+    controller = await start()
+    hass.states.async_set(window, "on")
+    hass.states.async_set(window, "off")
+    await hass.async_block_till_done()
+    assert controller.status["office"]["wait_until"]
+    assert not orders(journal)
+    hass.states.async_set(window, "unavailable")
+    await hass.async_block_till_done()
+    assert controller.status["office"]["fault"]
+    assert controller.status["office"]["wait_until"] is None
+    hass.states.async_set(window, "off")
+    await hass.async_block_till_done()
+    assert controller.status["office"]["wait_until"]
+    assert not orders(journal)
 
 
 @pytest.mark.asyncio

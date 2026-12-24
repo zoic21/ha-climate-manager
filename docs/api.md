@@ -189,6 +189,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
 | `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
+| `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
 
 Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation`, `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 

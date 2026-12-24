@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
+from benchmark_conditions import setup_rooms
 from homeassistant.components import frontend
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
@@ -41,6 +42,48 @@ async def fits(panel, *, editing=True):
         .every(n => n.scrollWidth <= n.clientWidth + 1)""")
     if editing:
         await expect(panel.locator("footer")).to_be_in_viewport()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_window_countdown(climate_server, monkeypatch, engine, width):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    window = "binary_sensor.window"
+    rooms[0].update(contacts=[window], rules=[])
+    hass.states.async_set(window, "off")
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        panel = await open_panel(page, hass, url)
+        card = panel.locator("ha-card.compact").first
+        timer = card.get_by_role("timer")
+        await expect(card.locator(".value strong").first).to_have_text("18 °C")
+        await expect(timer).to_have_count(0)
+        hass.states.async_set(window, "on")
+        await expect(timer).to_be_visible()
+        await expect(timer).not_to_have_text(await timer.inner_text())
+        await expect(card.locator("ha-alert")).to_have_count(0)
+        await fits(panel, editing=False)
+        await manager.ctrl.async_mode(rooms[0]["id"], True)
+        await expect(card.locator(".mode")).to_have_text("Manuel")
+        await expect(timer).to_have_count(0)
+        await expect(card.locator("ha-alert")).to_have_count(0)
+        hass.states.async_set(window, "unavailable")
+        await expect(card.locator("ha-alert")).to_contain_text("Contact indisponible")
+        await browser.close()
 
 
 @pytest.mark.asyncio

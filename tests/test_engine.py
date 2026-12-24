@@ -139,9 +139,12 @@ async def test_confirmed_open_beats_missing_and_transition(
     ]
     planner = await plan(room, conditions_hass, planners)
     sensors = {
-        "binary_sensor.other": state("off", MONDAY - timedelta(seconds=40)),
+        "binary_sensor.other": state("on", MONDAY - timedelta(minutes=3)),
         "binary_sensor.open": state("on", MONDAY - timedelta(minutes=2)),
     }
+    earlier = MONDAY - timedelta(minutes=1)
+    assert planner.evaluate(earlier, sensors.get)[0]["target"] == "off"
+    sensors["binary_sensor.other"] = state("off", MONDAY - timedelta(seconds=40))
     assert planner.evaluate(MONDAY, sensors.get)[0]["target"] == "off"
     sensors["binary_sensor.open"] = state("off")
     decision, _, deadline = planner.evaluate(MONDAY, sensors.get)
@@ -151,6 +154,39 @@ async def test_confirmed_open_beats_missing_and_transition(
     sensors["input_select.mode"] = state("Présent")
     decision, _, _ = planner.evaluate(MONDAY + timedelta(minutes=2), sensors.get)
     assert decision["target"] == 20.5
+
+
+@pytest.mark.asyncio
+async def test_window_deadlines_and_initial_readings(room, conditions_hass, planners):
+    a, b = room["contacts"] = ["binary_sensor.a", "binary_sensor.b"]
+    planner = await plan(room, conditions_hass, planners)
+    sensors = {"input_select.mode": state("Présent"), a: state("off")}
+
+    def at(seconds):
+        return MONDAY + timedelta(seconds=seconds)
+
+    def decision(seconds):
+        return planner.evaluate(at(seconds), sensors.get)[0]
+
+    sensors[b] = state("unavailable")
+    assert decision(0)["error"] == f"Contact indisponible · {b}"
+    sensors[b] = state("off", at(10))
+    assert decision(10)["target"] == 20.5
+    assert decision(11)["wait_until"] is None
+
+    sensors[a] = state("on", at(15))
+    sensors[b] = state("on", at(25))
+    assert decision(30)["wait_until"] == at(135).timestamp()
+    assert decision(134)["command"] is None
+    assert decision(135)["target"] == "off"
+    assert decision(135)["wait_until"] is None
+    sensors[a] = state("off", at(140))
+    assert decision(140)["wait_until"] == at(145).timestamp()
+    assert decision(145)["target"] == "off"
+    sensors[b] = state("off", at(160))
+    assert decision(160)["wait_until"] == at(280).timestamp()
+    assert decision(279)["command"] is None
+    assert decision(280)["target"] == 20.5
 
 
 @pytest.mark.asyncio

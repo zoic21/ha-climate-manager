@@ -330,6 +330,8 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .timeline{position:relative;margin:2px 0;overflow:visible}
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
+.wait{color:var(--primary-text-color);--mdc-icon-size:18px}
+.wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
 .compact>p,.compact>ha-alert{margin:0 0 12px}
 .room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
 /* Room comparisons */
@@ -916,15 +918,26 @@ class ClimateManagerPanel extends HTMLElement {
     return localTime(this.formatter, new Date());
   }
   startClock(today, update) {
-    // One browser timer moves every cursor. Only midnight changes the day tracks.
+    // Share one local clock. Only tick every second while a hold is visible.
+    const waits = this.main.querySelectorAll(".wait time");
     const tick = (now) => {
       if (!this.isConnected) return;
       if (now.date !== today.date) return this.render();
       this.main.style.setProperty("--now", now.minute / 14.4 + "%");
       update?.(now);
+      let step = 60000;
+      const stamp = Date.now();
+      for (const time of waits) {
+        const left = Math.ceil((Number(time.dataset.until) * 1000 - stamp) / 1000);
+        time.parentElement.hidden = left <= 0;
+        if (left <= 0) continue;
+        step = 1000;
+        const minutes = Math.floor(left / 60);
+        time.textContent = (minutes ? minutes + " min " : "") + (left % 60) + " s";
+      }
       this.clockTimer = setTimeout(
         () => tick(localTime(this.formatter, new Date())),
-        60000 - (Date.now() % 60000),
+        step - (stamp % step),
       );
     };
     tick(today);
@@ -935,11 +948,11 @@ class ClimateManagerPanel extends HTMLElement {
         note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
       );
     const today = this.today();
-    if (!this.dirty) this.startClock(today);
     this.main.append(
       el("h1", "", "Chauffage par pièce"),
       grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))),
     );
+    if (!this.dirty) this.startClock(today);
   }
   roomCard(r, i, today) {
     const s = this.status[r.id] || {};
@@ -1003,6 +1016,12 @@ class ClimateManagerPanel extends HTMLElement {
     reason.classList.add("reason");
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
     const info = el("div", "mini-info");
+    if (!this.dirty && s.wait_until && !s.fault && !paused && !s.manual) {
+      const time = el("time");
+      time.dataset.until = s.wait_until;
+      time.setAttribute("role", "timer");
+      info.append(el("div", "next wait", icon("mdi:timer-outline"), el("span", "", s.error), time));
+    }
     if (plan) {
       const bar = el("div", "timeline", dayTrack(r, plan.week[today.day]));
       bar.setAttribute("role", "img");
@@ -1031,7 +1050,7 @@ class ClimateManagerPanel extends HTMLElement {
       values,
       reason,
       info,
-      s.error ? alertBox(s.error) : null,
+      s.fault && s.error ? alertBox(s.error) : null,
       el("div", "room-actions", settings, planning),
     );
     room.style.setProperty(

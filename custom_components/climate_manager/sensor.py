@@ -81,6 +81,7 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "manual",
                         "pending",
                         "error",
+                        "fault",
                     )
                 }
                 attrs["room_id"] = self.key

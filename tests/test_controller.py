@@ -151,8 +151,11 @@ async def test_resume_while_unavailable_and_manual_during_retry(clock):
     )
     await hass.async_block_till_done()
     assert not calls
+    assert ctrl.status["a"]["wait_until"] == dt_util.now().timestamp() + 30
+    assert not ctrl.status["a"]["fault"]
     await advance(30)
     assert calls == [20]
+    assert ctrl.status["a"]["wait_until"] is None
     await ctrl.async_mode("a", True)
     await advance(90)
     assert calls == [20]

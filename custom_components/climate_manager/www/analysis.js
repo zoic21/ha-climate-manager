@@ -938,16 +938,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
         ),
       );
     const ok = s.actual != null && s.actual === s.target;
+    const waiting = (s.fault === false && s.error) || (s.pending && "Confirmation en attente");
     const verdict = paused
       ? "Aucun ordre transmis"
       : s.manual
         ? "Suivi suspendu"
-        : s.pending
-          ? "Confirmation en attente"
-          : ok
-            ? "Consigne conforme"
-            : "Écart de consigne";
-    if (s.error) body.push(alertBox(s.error, "warning"));
+        : waiting || (ok ? "Consigne conforme" : "Écart de consigne");
+    if (s.error && s.fault !== false) body.push(alertBox(s.error, "warning"));
     body.push(
       el(
         "div",
@@ -955,7 +952,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         icon(
           s.manual || paused
             ? "mdi:information-outline"
-            : s.pending
+            : waiting
               ? "mdi:clock-outline"
               : ok
                 ? "mdi:check-circle-outline"

@@ -233,6 +233,14 @@ class Controller:
         after = new.state if new else None
         for key in self._watched[e]:
             planner = self.planners[key]
+            if (
+                before != after
+                and before in ("on", "off")
+                and e in planner.room["contacts"]
+            ):
+                # The first valid state may have changed again before the queued
+                # refresh, or while another confirmed opening took priority.
+                planner.initial_closed[e] = None
             if e == planner.mode and before != after:
                 if before not in MISSING and after not in MISSING:
                     self._mode_at[key] = new.last_changed.timestamp() + 60
@@ -333,8 +341,13 @@ class Controller:
                         resume = True
                 else:
                     deadline = min(deadline, times[key])
-                    if times is self._ready_at or status["target"] != "off":
-                        status["error"] = status["error"] or MODE_WAIT
+                    if (
+                        times is self._ready_at or status["target"] != "off"
+                    ) and status["error"] in (None, MODE_WAIT):
+                        status["error"] = MODE_WAIT
+                        status["wait_until"] = max(
+                            status["wait_until"] or 0, times[key]
+                        )
             status.update(enabled=self.enabled, forced=self.forced.get(key))
             if not status["error"]:
                 status["error"] = _check_device(
@@ -418,6 +431,8 @@ class Controller:
                 Decision("disabled").publish(status)
             elif status["manual"]:
                 Decision("manual").publish(status)
+            if status["fault"] or not self.enabled or status["manual"]:
+                status["wait_until"] = None
             for field in ("profile", "next_profile"):
                 profile = planner.room["profiles"].get(status[field])
                 status[field + "_name"] = profile["name"] if profile else None
