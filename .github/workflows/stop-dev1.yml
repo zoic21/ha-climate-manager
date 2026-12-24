@@ -1,0 +1,14 @@
+name: Suspendre la préversion avant renommage
+on:
+  push:
+    branches: [chore/stop-dev1-51548022112]
+permissions:
+  actions: write
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Annuler uniquement la publication 51548022112
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/zoic21/ha-climate-manager/actions/runs/51548022112/cancel
