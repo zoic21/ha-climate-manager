@@ -20,7 +20,6 @@ export async function loadSheet(hass) {
 
 export const drawerStyle = `
 :host{position:relative;--drawer-width:clamp(360px,100% - 380px,var(--editor-width,560px))}
-:host(:not([narrow])) hass-tabs-subpage:has(~ .drawer) .page{padding-inline-end:calc(var(--drawer-width) + 32px)}
 .drawer{position:absolute;inset:calc(var(--header-height,56px) + 16px + var(--safe-area-inset-top,0px)) 18px 16px auto;width:var(--drawer-width);max-width:calc(100% - 32px);transition:none;z-index:6;border:2px solid var(--primary-color);gap:0;padding:0;overflow:visible}
 .drawer ha-dialog-header{flex:none;--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto}
 .drawer .detail{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;gap:16px;padding:18px;margin:0;max-width:none}

@@ -170,10 +170,20 @@ async def test_create_edit_and_compare(
         await panel.get_by_text("Bureau", exact=True).first.wait_for()
         await click("Valider")
         await fits(panel)
+        sheet = panel.locator(".grid.sheet")
+
+        async def sheet_position():
+            return await sheet.evaluate("""el => {
+                const {x, width} = el.getBoundingClientRect();
+                return [x, width];
+            }""")
+
+        original = await sheet_position()
         await section("Ouvertures")
         drawer = panel.locator(".drawer")
         await expect(drawer).to_be_visible()
-        await expect(panel.locator(".grid.sheet")).to_be_visible()
+        await expect(sheet).to_be_visible()
+        assert await sheet_position() == original
         if mobile:
             await expect(panel.locator("ha-snap-bottom-sheet .drawer")).to_be_visible()
         else:
@@ -181,16 +191,19 @@ async def test_create_edit_and_compare(
             before_width = await drawer.evaluate("el => el.clientWidth")
             await handle.press("ArrowRight")
             assert await drawer.evaluate("el => el.clientWidth") == before_width - 24
+            assert await sheet_position() == original
             box = await handle.bounding_box()
             await page.mouse.move(box["x"] + 10, box["y"] + 100)
             await page.mouse.down()
             await page.mouse.move(box["x"] - 14, box["y"] + 100)
             await page.mouse.up()
             assert await drawer.evaluate("el => el.clientWidth") == before_width
+            assert await sheet_position() == original
         await entity(panel.locator("ha-entities-picker"), "Fenêtre")
         await panel.get_by_text("Fenêtre", exact=True).first.wait_for()
         await fits(panel)
         await click("Valider")
+        assert await sheet_position() == original
         await click("Ajouter une règle")
         rule = panel.locator(".conditions")
         await expect(rule.locator("ha-automation-condition")).to_be_visible()
