@@ -49,9 +49,7 @@ def subscribe(hass, connection, msg):
     @callback
     def update():
         if manager := hass.data.get(DOMAIN):
-            connection.send_event(
-                msg["id"], {"revision": manager.revision, "status": manager.ctrl.status}
-            )
+            connection.send_event(msg["id"], manager.live_state())
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, DOMAIN, update)
     connection.send_result(msg["id"])

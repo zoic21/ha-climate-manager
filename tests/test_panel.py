@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -241,6 +242,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
     rooms[0].update(contacts=[window], rules=[])
     hass.states.async_set(window, "off")
     await manager.replace(0, {**manager.config, "rooms": rooms})
+    manager.ctrl.startup_until = time.time() + 60
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch(
             executable_path=os.getenv(engine.upper() + "_PATH")
@@ -252,6 +254,16 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
             service_workers="block",
         )
         panel = await open_panel(page, hass, url)
+        banner = panel.locator("main > ha-alert.wait")
+        await expect(banner).to_have_js_property("alertType", "info")
+        await expect(banner).to_contain_text("Pilotage auto dans")
+        countdown = banner.get_by_role("timer")
+        await expect(countdown).to_be_visible()
+        await expect(countdown).not_to_have_text(await countdown.inner_text())
+        await fits(panel, editing=False)
+        manager.ctrl.startup_until = None
+        manager.notify()
+        await expect(banner).to_have_count(0)
         if width < 600:
             # Reproduce the Companion app's status bar and home indicator.
             await page.add_style_tag(

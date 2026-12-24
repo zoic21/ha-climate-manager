@@ -126,13 +126,19 @@ class Manager:
         self._notification = None
         async_dispatcher_send(self.hass, DOMAIN)
 
+    def live_state(self):
+        return {
+            "revision": self.revision,
+            "status": self.ctrl.status,
+            "startup_until": self.ctrl.startup_until,
+        }
+
     def snapshot(self):
         registry = er.async_get(self.hass)
         return {
+            **self.live_state(),
             "version": API_VERSION,
-            "revision": self.revision,
             "config": self.config,
-            "status": self.ctrl.status,
             "analysis": {
                 key: {
                     "sensor": registry.async_get_entity_id(

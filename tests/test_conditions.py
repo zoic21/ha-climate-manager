@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 import pytest_asyncio
-from homeassistant.core import Context, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Context, CoreState, callback
 from homeassistant.helpers import condition
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
@@ -82,6 +83,57 @@ async def install(manager, *rooms):
 def shared_rooms(count):
     rule = {"condition": "state", "entity_id": "switch.shared", "state": "on"}
     return [make_room(f"room_{i}", [rule]) for i in range(count)]
+
+
+@pytest.mark.asyncio
+async def test_startup_waits_for_plug_and_keeps_manual_room(manager):
+    """A missing plug must not send the schedule first or restart the delay."""
+    hass = manager.hass
+    office, other = shared_rooms(2)
+    office["profiles"]["idle"]["temperature"] = 18.5
+    office["rules"][0]["temperature"] = 20.5
+    orders = []
+
+    @callback
+    def send(call):
+        orders.append((call.data["entity_id"], call.data["temperature"]))
+
+    hass.services.async_register("climate", "set_temperature", send)
+    with patch.object(hass, "state", CoreState.starting):
+        ctrl = await install(manager, office, other)
+        assert manager.live_state()["startup_until"] == 0
+        assert ctrl.status["room_0"]["target"] == 18.5
+        assert not ctrl.status["room_0"]["pending"] and not orders
+
+    before = dt_util.utcnow()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    until = manager.live_state()["startup_until"]
+    assert before.timestamp() + 60 <= until <= dt_util.utcnow().timestamp() + 60
+    await ctrl.async_mode("room_1", True)
+    hass.states.async_set("switch.shared", "on")
+    await hass.async_block_till_done()
+    assert ctrl.status["room_0"]["target"] == 20.5
+    assert not orders
+
+    # Editing a room replaces the controller. Fire its actual scheduled callback.
+    config = deepcopy(manager.config)
+    config["rooms"][0]["name"] = "Bureau"
+    with patch(
+        "custom_components.climate_manager.controller.async_track_point_in_utc_time"
+    ) as track:
+        await manager.replace(manager.revision, config)
+        assert manager.live_state()["startup_until"] == until and not orders
+        (wake,) = [
+            cb
+            for _, cb, due in (c.args for c in track.call_args_list)
+            if due.timestamp() == until
+        ]
+        wake(None)
+        await hass.async_block_till_done()
+    assert manager.live_state()["startup_until"] is None
+    assert manager.ctrl.status["room_1"]["manual"]
+    assert orders == [("climate.room_0", 20.5)]
 
 
 @pytest.mark.asyncio

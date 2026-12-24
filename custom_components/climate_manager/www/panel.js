@@ -170,6 +170,12 @@ function el(tag, cls, ...children) {
 const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
+function countdown(until) {
+  const time = el("time");
+  time.dataset.until = until;
+  time.setAttribute("role", "timer");
+  return time;
+}
 const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
 const intervalLabel = (s) => clock(s.start) + " – " + clock(s.end);
 // Visual gaps must never become explicit slots for schedule.internal.
@@ -411,6 +417,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .timeline{position:relative;margin:2px 0;overflow:visible}
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
+main>ha-alert.wait{display:block}
 .wait{color:var(--primary-text-color);--mdc-icon-size:18px}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
 .room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
@@ -694,6 +701,7 @@ class ClimateManagerPanel extends HTMLElement {
           const plansChanged = this.tab === 2 && !this.focusRoom && !this.dirty &&
             this.config.rooms.some((r) => this.status[r.id]?.plan !== update.status[r.id]?.plan);
           this.status = update.status;
+          this.startupUntil = update.startup_until;
           if (plansChanged && !this.detail) this.render();
           if (this.tab === 0 && !this.dirty && !this.detail) this.render();
         },
@@ -721,6 +729,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.analysisInfo = data.analysis;
     this.config = structuredClone(data.config);
     this.status = data.status;
+    this.startupUntil = data.startup_until;
     this.dirtyTabs.clear();
     this.errors.clear();
   }
@@ -1021,13 +1030,24 @@ class ClimateManagerPanel extends HTMLElement {
     tick(today);
   }
   overview() {
+    if (this.startupUntil != null) {
+      const banner = alertBox(
+        this.startupUntil ? "Démarrage · Pilotage auto dans "
+          : "Démarrage · En attente de Home Assistant",
+        "info",
+      );
+      banner.classList.add("wait");
+      banner.role = "status";
+      if (this.startupUntil) banner.append(countdown(this.startupUntil));
+      this.main.append(banner);
+    }
     if (this.dirty)
       this.main.append(
         note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
       );
     const today = this.today();
     this.main.append(grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))));
-    if (!this.dirty) this.startClock(today);
+    if (!this.dirty || this.startupUntil) this.startClock(today);
   }
   humiditySensor(climate) {
     const device = this.ha.entities?.[climate]?.device_id;
@@ -1218,10 +1238,9 @@ class ClimateManagerPanel extends HTMLElement {
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
     if (!this.dirty && s.wait_until && !s.fault && !suspended) {
-      const time = el("time");
-      time.dataset.until = s.wait_until;
-      time.setAttribute("role", "timer");
-      info.append(el("div", "next wait", icon("mdi:timer-outline"), el("span", "", s.error), time));
+      info.append(el("div", "next wait",
+        icon("mdi:timer-outline"), el("span", "", s.error), countdown(s.wait_until),
+      ));
     }
     if (s.fault && s.error) info.append(alertBox(s.error));
     const settings = button("Réglages", () => this.navigate(1, i), "mdi:cog-outline");

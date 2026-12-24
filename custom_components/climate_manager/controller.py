@@ -3,25 +3,30 @@
 import asyncio
 import logging
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from math import isclose
 
 from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.const import EVENT_CALL_SERVICE, UnitOfTemperature
-from homeassistant.core import callback
+from homeassistant.core import CoreState, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .conditions import number
+from .const import DOMAIN
 from .engine import CHECKS, CONTACT_WAIT, MISSING, Planner, control
 from .strategy import Command, Decision, setpoint
 
 _LOGGER = logging.getLogger(__name__)
+_STARTUP_UNTIL = HassKey[datetime](f"{DOMAIN}_startup_until")
+STARTUP_DELAY = timedelta(seconds=60)
 # Publish partial results if another room's journal write is slow.
 MAX_BATCH_WAIT = 0.05
 MODE_WAIT = "En attente de stabilisation"
@@ -103,6 +108,7 @@ class Controller:
         self._ready_at = {}
         self._override = {}
         self._blocked = set()
+        self.startup_until = None
 
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
@@ -141,8 +147,38 @@ class Controller:
             async_track_state_change_event(self.hass, self._watched, self._change),
             self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._service),
         ]
+        if self.hass.state is not CoreState.running or _STARTUP_UNTIL in self.hass.data:
+            # Zero means HA has not finished starting. Edits and reloads share
+            # the original deadline, even when they replace this controller.
+            self.startup_until = 0
+            self._listeners.append(async_at_started(self.hass, self._start_grace))
         for key in self.planners:
             await self._refresh(key)
+
+    @callback
+    def _start_grace(self, hass):
+        now = dt_util.utcnow()
+        until = hass.data.setdefault(_STARTUP_UNTIL, now + STARTUP_DELAY)
+        if until <= now:
+            hass.data.pop(_STARTUP_UNTIL)
+            self.startup_until = None
+            return
+        self.startup_until = until.timestamp()
+        self._listeners.append(
+            async_track_point_in_utc_time(hass, self._finish_grace, until)
+        )
+        self.notify()
+
+    @callback
+    def _finish_grace(self, _now):
+        self.hass.data.pop(_STARTUP_UNTIL, None)
+        self.startup_until = None
+        # Publish the end of the hold even if every valve is already on target.
+        self._changed = True
+        for key in self.planners:
+            self._queue(key)
+        if not self.planners:
+            self._flush_batch()
 
     async def async_stop(self):
         """Drain in-progress journal writes, disallowing all further sends."""
@@ -391,8 +427,14 @@ class Controller:
                 memory = {} if override is False else previous
                 send = check = None
             else:
+                # Keep observing inputs and explicit overrides. A provisional
+                # valve reading must neither trigger a retry nor imply Manual.
                 memory, send, check = control(
-                    previous, actual, status, stamp, resume or override is False
+                    previous,
+                    actual if self.startup_until is None else None,
+                    status,
+                    stamp,
+                    resume or override is False,
                 )
             if (
                 send is not None
