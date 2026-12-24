@@ -116,8 +116,7 @@ const css = `
 
 .inspection{container-type:inline-size}
 .inspection .history{padding:0 12px 10px;gap:0}
-.inspection .sheet-top{padding:6px 0;flex-wrap:wrap;gap:6px}
-.inspection .sheet-picker{flex:1 0 124px}
+.inspection .sheet-top{padding:6px 0;gap:6px}
 .inspection .dates,.inspection .event-selector,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
 .inspection .dates{margin-left:auto;--ha-icon-button-size:44px}
 .inspection .dates ha-button::part(base){padding-inline:12px;min-height:44px;--mdc-icon-size:18px}
@@ -174,9 +173,8 @@ const css = `
  .inspection .history{padding-inline:9px}
  .inspection .dates{gap:0}
  .inspection .dates ha-icon[slot=start]{display:none}
- .inspection .sheet-top>.room-symbol{display:none}
+ .inspection .room-heading .room-symbol{display:none}
  .inspection .sheet-picker ha-button::part(base){font-size:17px;min-height:44px}
- .inspection .sheet-picker{flex-basis:100px}
 }
 @container(max-width:395px){
  .inspection .sheet-top{gap:0}
@@ -429,9 +427,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const top = el(
     "div",
     "sheet-top",
-    panel.backToList(),
-    symbol(roomIcon(panel.ha, room), "var(--primary-color)"),
-    el("div", "sheet-picker", dropdown(picker, rooms)),
+    panel.roomHeading(room, dropdown(picker, rooms), "var(--primary-color)"),
     el(
       "div",
       "dates",

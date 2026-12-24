@@ -151,6 +151,68 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
 
 
 @pytest.mark.asyncio
+async def test_mobile_room_headings(climate_server, monkeypatch):
+    """Keep the words in room, plan and profile names intact on narrow screens."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    rooms[2]["name"] = "Chambre principale"
+    rooms[3]["name"] = "Chambre supplémentaire"
+    rooms[3]["profiles"]["home"]["name"] = "Confort exceptionnel"
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch(executable_path=os.getenv("WEBKIT_PATH"))
+        page = await browser.new_page(
+            viewport={"width": 402, "height": 874},
+            is_mobile=True,
+            has_touch=True,
+            service_workers="block",
+        )
+        panel = await open_panel(page, hass, url)
+        # A label can fit the card yet split a word across several lines.
+        intact = r"""el => {
+            const text = [...el.childNodes].find(n => n.nodeType === Node.TEXT_NODE);
+            const range = document.createRange();
+            return [...text.data.matchAll(/\S+/g)].every(word => {
+                range.setStart(text, word.index);
+                range.setEnd(text, word.index + word[0].length);
+                return range.getClientRects().length === 1;
+            });
+        }"""
+        for tab in ("schedules", "rooms", "analysis"):
+            await panel.locator(f'nav a[href="/climate-manager/{tab}"]').click()
+            if tab == "schedules":
+                tick = panel.locator(".live .scale span").last
+                assert await tick.evaluate("""el => {
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    return range.getBoundingClientRect().right <=
+                        el.parentElement.getBoundingClientRect().right + 1;
+                }""")
+            index = 3 if tab == "rooms" else 2
+            await panel.locator(".comparison-row").nth(index).click()
+            picker = panel.locator(".sheet-picker ha-button")
+            await expect(picker).to_have_text(rooms[index]["name"])
+            for width in (402, 390, 320):
+                await page.set_viewport_size({"width": width, "height": 874})
+                await expect(picker).to_be_in_viewport(ratio=1)
+                assert await panel.locator(".sheet-top").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth + 1"
+                )
+                assert await picker.evaluate(intact)
+                if tab == "schedules":
+                    assert await panel.locator(".plan-menu ha-button").evaluate(intact)
+                elif tab == "rooms":
+                    assert await panel.locator(".profile .custom").first.evaluate(
+                        intact
+                    )
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("engine", "width"),
     [("chromium", 375), ("chromium", 1280), ("webkit", 390), ("webkit", 1440)],
