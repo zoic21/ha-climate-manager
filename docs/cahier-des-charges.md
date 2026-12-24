@@ -56,6 +56,7 @@ Le planificateur sélectionne le créneau, le mode maison et la première règle
 | 1.2 | Apprentissage local des vitesses de chauffe, des pertes et de l’inertie par pièce | Données insuffisantes signalées, apprentissage réinitialisable, erreurs comparées sur des périodes distinctes. |
 | 1.3 | Heure de confort et anticipation du retour, prévisions facultatives | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
 | 1.4 | Climatisation par zone avec la régulation commune de la 1.1, le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
+| 1.5 | Détection des anomalies de chauffage par zone, à partir de la demande de chauffe et de la réponse thermique observée, avec réutilisation de l’apprentissage de la 1.2. | Détecter un défaut persistant sans fausse alerte lors des ouvertures, des changements de consigne, des arrêts volontaires ou des données insuffisantes. Exposer un diagnostic exploitable dans Home Assistant et vérifier son retour à la normale. |
 | 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
 
 Les exceptions datées et le raccordement des cartes seront évalués séparément de la reprise du planning hebdomadaire. Aucune version ne doit contourner les protections des équipements.
@@ -72,3 +73,11 @@ Les exceptions datées et le raccordement des cartes seront évalués séparéme
 - Par profil, laisser la ventilation et l’oscillation inchangées ou choisir une valeur fixe parmi celles que l’appareil accepte. Envoyer uniquement les changements nécessaires.
 - Réutiliser les plannings, les modes maison, les ouvertures temporisées et les dérogations. Permettre la cible **Arrêt** dans les profils et les règles. Utiliser les conditions Home Assistant existantes pour la canicule, la température extérieure ou le surplus solaire.
 - Vérifier le comportement d’une zone couvrant plusieurs pièces, notamment la réévaluation après fermeture d’une fenêtre la nuit. Distinguer une commande infrarouge supposée reçue d’une activité mesurée.
+
+### 1.5 · Détection des anomalies de chauffage
+
+- Détecter une température durablement inférieure à la cible malgré une demande de chauffe, notamment si la température stagne, diminue ou progresse nettement moins vite que prévu. Réutiliser les vitesses de chauffe, les pertes et l’inertie apprises en 1.2 lorsque les données sont suffisantes.
+- Distinguer une commande non confirmée (diagnostic existant), une chauffe demandée mais non observée lorsque l’appareil expose son activité, et une réponse thermique insuffisante malgré la chauffe. Ne pas déduire une panne matérielle certaine à partir de la seule évolution de la température.
+- Prévoir une durée de confirmation, des seuils configurables par zone et une hystérésis pour le retour à la normale. Suspendre l’évaluation si la chauffe n’est pas demandée, pendant une ouverture, après un changement de cible ou si les mesures nécessaires sont indisponibles. Signaler les données insuffisantes sans générer d’alerte de panne.
+- Exposer l’anomalie par zone sous forme d’entité binaire Home Assistant et dans l’analyse de Climate Manager, avec la raison et les éléments observés. Permettre l’exploitation par Alert Manager ou les automatisations Home Assistant, sans modifier automatiquement la consigne ni forcer la chauffe.
+- Valider les cas de chauffe normale, de chauffe anormalement lente, de radiateur ou chaudière qui ne chauffe plus, d’indisponibilité des mesures, de transition volontaire et de résolution spontanée.
