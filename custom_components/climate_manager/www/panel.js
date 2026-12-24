@@ -170,14 +170,17 @@ function el(tag, cls, ...children) {
 const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
-function linkReading(button, label, entityId) {
+function linkReading(button, label, action) {
   button.type = "button";
   button.title = label;
   button.ariaLabel = label + " · " + button.textContent;
-  button.disabled = !entityId;
-  button.onclick = entityId ? () => button.dispatchEvent(new CustomEvent("hass-more-info", {
+  button.disabled = !action;
+  button.onclick = action;
+}
+function openThermostat(entityId) {
+  return ({ currentTarget }) => currentTarget.dispatchEvent(new CustomEvent("hass-more-info", {
     bubbles: true, composed: true, detail: { entityId },
-  })) : null;
+  }));
 }
 function countdown(until) {
   const time = el("time");
@@ -406,10 +409,12 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .room-title{flex:1 1 min-content;overflow-wrap:break-word;max-width:calc(100% - 54px)}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
-.reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit}
+.reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 .reading:enabled{cursor:pointer;touch-action:manipulation}
-.reading:enabled:hover{color:var(--primary-color);text-decoration:underline;text-underline-offset:3px}
 .reading:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
+.measurement-history .weekdays{grid-template-columns:repeat(3,1fr);margin:0 auto 12px;max-width:320px}
+.measurement-history .weekdays ha-button::part(base){flex-direction:row;gap:6px}
+.measurement-history ha-chart-base{display:block;width:100%}
 .heat-label,.status-pill{display:flex;align-items:center;gap:4px;margin-top:2px;font:500 13px/16px var(--primary-font-family,sans-serif);--mdc-icon-size:16px}
 .heat-label{color:color-mix(in srgb,var(--flame) 65%,var(--primary-text-color))}
 .heat-label ha-icon{color:var(--flame)}
@@ -1144,17 +1149,32 @@ class ClimateManagerPanel extends HTMLElement {
       }
     }, 350);
   }
+  async measurementHistory(room, attribute, entityId = room.climate) {
+    const dialog = el("ha-dialog", "measurement-history", note("Chargement de l’historique…"));
+    const isTemperature = attribute === "current_temperature";
+    const name = isTemperature ? "Température" : "Humidité";
+    dialog.headerTitle = name + " · " + room.name;
+    dialog.addEventListener("closed", () => dialog.remove(), { once: true });
+    this.shadowRoot.append(dialog);
+    dialog.open = true;
+    try {
+      const { showMeasurement } = await import("./analysis.js");
+      if (dialog.isConnected && dialog.open)
+        showMeasurement(this, dialog, { name, entityId, attribute, isTemperature }, { el, note, button, humidity, temp });
+    } catch {
+      dialog.replaceChildren(note("Historique indisponible. Rechargez le panneau."));
+    }
+  }
   roomSetpoint(room, status, target) {
     const value = el("strong");
     const reading = el("button", "reading", value);
     const reported = status.manual || status.enabled === false;
-    const sensor = this.analysisInfo[room.id]?.target_sensor;
+    const open = openThermostat(room.climate);
     const show = (pending) => {
       const displayed = pending?.temperature ?? target;
       value.textContent = temp(displayed);
       const label = pending ? "Consigne demandée" : reported ? "Consigne relevée" : "Consigne calculée";
-      const calculated = !reported && !pending && Number.isFinite(target) && this.ha.states[sensor];
-      linkReading(reading, label, displayed == null ? null : calculated ? sensor : room.climate);
+      linkReading(reading, label, displayed == null ? null : open);
       return displayed;
     };
     if (!status.enabled || this.dirty || !Number.isFinite(target) || !Number.isFinite(status.actual)) {
@@ -1225,7 +1245,7 @@ class ClimateManagerPanel extends HTMLElement {
       s.actual === "off" ? "Vanne à l’arrêt" : "Vanne à " + temp(s.actual),
     );
     valve.setAttribute("aria-live", "polite");
-    linkReading(valve, "Consigne indiquée par le thermostat", r.climate);
+    linkReading(valve, "Consigne indiquée par le thermostat", openThermostat(r.climate));
     const mark = el("div", "room-symbol", icon(roomIcon(this.ha, r)), flame);
     mark.role = "img";
     const top = el(
@@ -1252,14 +1272,18 @@ class ClimateManagerPanel extends HTMLElement {
       const displayed = control.refresh?.() ?? setpoint;
       const temperature = device?.attributes.current_temperature;
       measured.textContent = temp(temperature);
-      linkReading(air, "Température mesurée", Number.isFinite(temperature) ? r.climate : null);
+      linkReading(air, "Température mesurée", Number.isFinite(temperature)
+        ? () => this.measurementHistory(r, "current_temperature") : null);
       const available = device && !["unknown", "unavailable"].includes(device.state);
       valve.hidden = !available || s.actual == null || displayed == null || s.actual === displayed;
       const integrated = available ? humidity(device.attributes.current_humidity) : null;
       const rh = integrated ?? humidity(this.ha.states[sensor]?.state);
       wet.hidden = rh === null;
       percent.textContent = rh === null ? "" : Math.round(rh) + " %";
-      linkReading(wet, "Humidité relative", integrated !== null ? r.climate : sensor);
+      const openHumidity = integrated !== null
+        ? () => this.measurementHistory(r, "current_humidity")
+        : () => this.measurementHistory(r, null, sensor);
+      linkReading(wet, "Humidité relative", rh === null ? null : openHumidity);
       const heat = s.enabled && !s.manual
         ? heatingAction(device?.state, device?.attributes.hvac_action)
         : null;

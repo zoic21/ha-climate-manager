@@ -1,5 +1,11 @@
 # Climate Manager
 
+## 1.0.2
+
+- Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre l’historique de cette seule mesure. Le graphique affiche les dernières 24 h par défaut. Les périodes de 6 h et de 7 jours sont également disponibles.
+- Toucher la consigne ouvre directement la fiche du thermostat, en Auto, en Manuel ou en pause.
+- Les valeurs gardent leur couleur et ne sont plus soulignées au survol ou à l’appui.
+
 ## 1.0.1
 
 - Dans **Vue d’ensemble**, toucher la température, l’humidité ou la consigne ouvre la fiche correspondante dans Home Assistant. L’humidité renvoie à la sonde qui fournit la mesure ou au thermostat si elle est intégrée.

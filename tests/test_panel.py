@@ -11,6 +11,7 @@ import pytest
 import yaml
 from benchmark_conditions import setup_rooms
 from homeassistant.components import frontend
+from homeassistant.components.recorder import get_instance
 from homeassistant.components.websocket_api import commands
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -91,16 +92,18 @@ async def test_manual_temperature_and_humidity(
         "hvac_modes": ["heat", "off"],
         "supported_features": 1,
     }
+    hass.states.async_set(
+        climate,
+        "heat",
+        dict(attrs, current_temperature=19.3, current_humidity=52),
+        timestamp=time.time() - 8 * 3600,
+    )
     hass.states.async_set(climate, "heat", attrs)
     rooms = setup_rooms(hass)[:3]
     rooms[0].update(name="Séjour", climate=climate, rules=[])
     await manager.replace(0, {**manager.config, "rooms": rooms})
     await hass.async_block_till_done()
-    target = "sensor.cible_salon"
-    registry.async_update_entity(
-        "sensor.climate_manager_sejour_consigne_calculee", new_entity_id=target
-    )
-    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
     calls = asyncio.Queue()
     hass.services.async_register("climate", "set_temperature", calls.put)
     async with async_playwright() as pw:
@@ -138,12 +141,44 @@ async def test_manual_temperature_and_humidity(
         percent = await wet.locator("span").bounding_box()
         assert percent["y"] >= measured["y"] + measured["height"] - 1
         assert percent["height"] < measured["height"]
-        # A reading opens HA's native dialog without stepping the setpoint.
+        # Only the clicked measurement, even when both share one climate entity.
         air = card.get_by_role("button", name="Température mesurée · 21,9 °C")
+        history = panel.locator("ha-dialog.measurement-history")
+        chart = history.locator("ha-chart-base")
+
+        async def values(name):
+            await expect(history).to_have_js_property("headerTitle", name + " · Séjour")
+            await expect(chart.locator("canvas").first).to_be_visible(timeout=10000)
+            series = await chart.evaluate("el => el.data.map(s => [s.name, s.data])")
+            assert len(series) == 1 and series[0][0] == name
+            return {point[1] for point in series[0][1]}
+
+        async def close_history():
+            await page.keyboard.press("Escape")
+            await expect(history).to_have_count(0)
+
         if width < 600:
             await air.tap()
         else:
+            color = await air.evaluate("el => getComputedStyle(el).color")
+            await air.hover()
+            await expect(air).to_have_css("color", color)
+            await expect(air).to_have_css("text-decoration-line", "none")
             await air.click()
+        assert await values("Température") == {19.3, 21.9}
+        await history.get_by_role("button", name="6 h").click()
+        assert await values("Température") == {21.9}
+        await history.get_by_role("button", name="7 j").click()
+        assert await values("Température") == {19.3, 21.9}
+        await close_history()
+        await wet.click()
+        assert await values("Humidité") == {52, 48}
+        await close_history()
+
+        # The setpoint always opens the thermostat, including in Auto.
+        await card.get_by_role("button", name="Consigne calculée · 18 °C").press(
+            "Enter"
+        )
         dialog = page.locator("ha-more-info-dialog more-info-climate")
         await expect(dialog).to_be_visible()
         assert await dialog.evaluate("el => el.stateObj.entity_id") == climate
@@ -157,16 +192,8 @@ async def test_manual_temperature_and_humidity(
                 window.openedEntities.push(e.detail.entityId);
             }, true);
         }""")
-        await card.get_by_role("button", name="Consigne calculée · 18 °C").press(
-            "Enter"
-        )
-        await wet.click()
         await cards.nth(1).locator(".valve").click()
-        assert await page.evaluate("window.openedEntities") == [
-            target,
-            climate,
-            rooms[1]["climate"],
-        ]
+        assert await page.evaluate("window.openedEntities") == [rooms[1]["climate"]]
         assert calls.empty()
         # Fall back to the same device's probe and update it independently.
         attrs.pop("current_humidity")
@@ -174,8 +201,10 @@ async def test_manual_temperature_and_humidity(
         await expect(wet).to_have_text("42 %")
         hass.states.async_set(sensor, "0", probe)
         await expect(wet).to_have_text("0 %")
+        await get_instance(hass).async_block_till_done()
         await wet.click()
-        assert await page.evaluate("window.openedEntities.at(-1)") == sensor
+        assert await values("Humidité") == {42, 0}
+        await close_history()
         hass.states.async_set(sensor, "unavailable", probe)
         await expect(wet).to_be_hidden()
         assert (await card.bounding_box())["height"] == height
@@ -216,7 +245,7 @@ async def test_manual_temperature_and_humidity(
         await expect(valve).to_be_hidden()
         await expect(plus).to_be_disabled()
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
-        assert await page.evaluate("window.openedEntities.length") == 4
+        assert await page.evaluate("window.openedEntities.length") == 1
         await value.click()
         assert await page.evaluate("window.openedEntities.at(-1)") == climate
         if width < 600:
