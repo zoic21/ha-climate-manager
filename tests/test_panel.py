@@ -471,6 +471,14 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
     rooms[2]["name"] = "Chambre principale"
     rooms[3]["name"] = "Chambre supplémentaire"
     rooms[3]["profiles"]["home"]["name"] = "Confort exceptionnel"
+    for room in rooms[2:4]:
+        room["plans"][0]["week"] = [
+            [
+                {"start": 0, "end": 540, "target": "home"},
+                {"start": 540, "end": 570, "target": "night"},
+            ]
+            for _ in range(7)
+        ]
     await manager.replace(0, {**manager.config, "rooms": rooms})
     async with async_playwright() as pw:
         browser = await pw.webkit.launch(executable_path=os.getenv("WEBKIT_PATH"))
@@ -494,6 +502,17 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
         for tab in ("schedules", "rooms", "analysis"):
             await panel.locator(f'nav a[href="/climate-manager/{tab}"]').click()
             if tab == "schedules":
+                view = panel.locator(".schedules-view")
+                await expect(view.locator(".legend")).to_have_count(0)
+                # Identical slot widths, different profile names. Keep the
+                # temperature alone when the full name would be clipped.
+                short = view.locator(".track").nth(2).locator("b")
+                long = view.locator(".track").nth(3).locator("b").first
+                await expect(short.first).to_have_text("Confort · 21°")
+                await expect(short.first.locator("span")).to_be_in_viewport(ratio=0.95)
+                await expect(long).to_be_in_viewport(ratio=0.95)
+                await expect(long.locator("span")).not_to_be_in_viewport(ratio=0.1)
+                await expect(short.nth(1)).to_be_hidden()
                 tick = panel.locator(".live .scale span").last
                 assert await tick.evaluate("""el => {
                     const range = document.createRange();
@@ -514,6 +533,9 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                 assert await picker.evaluate(intact)
                 if tab == "schedules":
                     assert await panel.locator(".plan-menu ha-button").evaluate(intact)
+                    await expect(
+                        panel.locator(".short-week .track b").first
+                    ).to_have_text("Confort · 21°")
                 elif tab == "rooms":
                     assert await panel.locator(".profile .custom").first.evaluate(
                         intact
@@ -824,7 +846,7 @@ async def test_create_edit_and_compare(
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Enregistrer")
-        await dialog.get_by_role("button", name="Enregistrer").click()
+        await expect(dialog).to_have_count(0)
         await button("Réglages").wait_for()
         card = panel.locator("ha-card.compact")
         await expect(card.locator(".mode")).to_have_text("Auto")
@@ -980,18 +1002,14 @@ async def test_create_edit_and_compare(
         await fits(panel)
         assert manager.config["rooms"] == []
         assert await panel.evaluate("el => el.config.rooms") == [room]
-        # Reassignment requires explicit confirmation.
+        # The imported draft stays local until a single click on Save.
         await section("Pilotage")
         await expect(panel.locator("ha-form ha-switch")).to_have_count(0)
-        await click("Valider")
-        await click("Enregistrer")
-        await dialog.get_by_role("button", name="Annuler").click()
-        await dialog.wait_for(state="detached")
-        await section("Pilotage")
         await thermostat("Chambre", "climate.bedroom")
         await click("Valider")
+        assert manager.config["rooms"] == []
         await click("Enregistrer")
-        await dialog.get_by_role("button", name="Enregistrer").click()
+        await expect(dialog).to_have_count(0)
         await button("Réglages").wait_for()
         assert manager.config["rooms"][0]["climate"] == "climate.bedroom"
         assert not manager.ctrl.status[manager.config["rooms"][0]["id"]]["manual"]

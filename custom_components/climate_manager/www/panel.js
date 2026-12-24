@@ -215,7 +215,8 @@ function dayTrack(room, slots, labels = false) {
       background: color,
     });
     if (labels) {
-      segment.append(el("b", "", temp(degrees).replace(" °C", "°")));
+      const name = el("span", "", label + " ·\u00a0");
+      segment.append(el("b", "", name, temp(degrees).replace(" °C", "°")));
       if (s.target === undefined) {
         segment.className = "free";
         segment.style.background = "var(--free)";
@@ -439,12 +440,6 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .profiles-view .axis ha-button{justify-self:start}
 .profile-values .advance{font-weight:400;white-space:nowrap}
 .comparison .track{height:32px}
-.comparison .track>span{display:grid;place-items:center;container-type:inline-size;overflow:hidden}
-.comparison .track>span>b{position:relative;z-index:1;background:inherit;padding-inline:3px;font-weight:500;color:#fff;text-shadow:0 1px 3px #0005;font-size:13px}
-.comparison .track>span.bright>b{color:#121212;text-shadow:none}
-.comparison .track>span.free>b{color:var(--primary-text-color);text-shadow:none}
-@container(max-width:50px){.comparison .track>span>b{display:none}}
-.legend .free{background:var(--free)}
 .schedules-view:not(.live) .timeline::after{display:none}
 .live .timeline::after{top:-3px;height:38px;pointer-events:none}
 .live .scale{position:relative}
@@ -537,7 +532,14 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .spacer{flex:1}
 /* The native FAB floats over the scrollable page. Keep the last field reachable. */
 .page:has(+ha-button[slot=fab]:not([hidden])) main{padding-bottom:88px}
-.track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:var(--free);flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
+.track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:var(--free);flex:1;position:relative}
+.track>span{position:absolute;height:100%;border-right:1px solid #fff6;display:flex;align-items:center;justify-content:center;container-type:inline-size;overflow:hidden}
+/* Reserve space for the temperature first. The whole name wraps out of view if it doesn't fit. */
+.track b{display:flex;flex-flow:row-reverse wrap;justify-content:center;align-content:start;height:18px;line-height:18px;overflow:clip;white-space:nowrap;position:relative;z-index:1;background:inherit;padding-inline:3px;font-weight:500;color:#fff;text-shadow:0 1px 3px #0005;font-size:13px}
+.track b>span{order:1;flex:none}
+.track .bright>b{color:#121212;text-shadow:none}
+.track .free>b{color:var(--primary-text-color);text-shadow:none}
+@container(max-width:50px){.track b{display:none}}
 /* Weekly schedule */
 .planner{container-type:inline-size}
 .schedule{margin-top:14px;align-items:stretch}
@@ -551,7 +553,7 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .schedule .slot-temp{font-size:16px;white-space:nowrap;font-weight:500;align-self:center}
 .schedule ha-list-item-button{--ha-row-item-padding-block:12px}
 .track,.free{--free:repeating-linear-gradient(130deg,color-mix(in srgb,var(--room-color) 15%,var(--card-background-color)) 0 4px,color-mix(in srgb,var(--room-color) 37%,var(--card-background-color)) 4px 6px)}
-.planner .track,.slot-preview .track{height:18px;border-radius:5px;background:var(--free)}
+.planner .track,.slot-preview .track{height:22px;border-radius:5px;background:var(--free)}
 .planner .track::after,.slot-preview .track::after{content:"";position:absolute;inset:0;background:linear-gradient(to right,transparent calc(100% - 1px),var(--card-background-color) 0) 0 0/25% 100%;opacity:.6;pointer-events:none}
 .schedule .free{background:var(--free)}
 .schedule .free-slot::part(supporting-text){font-style:italic}
@@ -774,21 +776,12 @@ class ClimateManagerPanel extends HTMLElement {
   }
   commit() {
     if (!this.valid()) return;
-    const save = () =>
-      this.request(async () => {
-        this.load(await this.call("save", { revision: this.revision, config: this.config }));
-        this.tab = 0;
-        this.focusRoom = false;
-        this.page.scrollTop = 0;
-      });
-    if (this.config.rooms.length) {
-      this.dialog(
-        "Confirmer le pilotage",
-        "Une consigne peut être envoyée immédiatement. Avez-vous arrêté les anciens automatismes des pièces concernées ?",
-        ["Enregistrer", "mdi:content-save-outline"],
-        save,
-      );
-    } else save();
+    this.request(async () => {
+      this.load(await this.call("save", { revision: this.revision, config: this.config }));
+      this.tab = 0;
+      this.focusRoom = false;
+      this.page.scrollTop = 0;
+    });
   }
   // HA routes the native tab links. Room URLs also let Back return to the comparison.
   set route(route) {
@@ -1846,33 +1839,19 @@ class ClimateManagerPanel extends HTMLElement {
         });
       });
     }
-    const used = new Map();
     const lines = rooms.map((r, i) => {
       const plan = r.plans[plans[i]];
-      const slots = dayIntervals(plan.week[day]);
-      const track = dayTrack(r, slots, true);
-      for (const s of slots) {
-        const { degrees, color } = slotInfo(r, s.target);
-        if (s.target !== undefined) used.set(degrees, color);
-        else used.set(null, null);
-      }
+      const track = dayTrack(r, dayIntervals(plan.week[day]), true);
       const line = this.comparisonRow(r, el("span", "timeline", track), () => open(i));
       if (plans[i]) line.querySelector(".room-label").append(el("small", "", plan.name));
       line.accessibleLabel = [r.name, plan.name, days[day], ...[...track.children].map((s) => s.title)].join(" · ");
       return line;
     });
-    const legend = el("div", "legend");
-    for (const [degrees, color] of [...used].sort(([a], [b]) => a - b)) {
-      const mark = el("span", color ? "" : "free");
-      if (color) mark.style.background = color;
-      else mark.style.setProperty("--room-color", "var(--secondary-text-color)");
-      legend.append(el("small", "", mark, color ? temp(degrees) : "Hors créneau"));
-    }
     const view = el(
       "ha-card", "comparison schedules-view",
       el("div", "tools", this.allRooms(open), el("div", "weekdays", ...weekdays)),
       el("div", "compare-grid axis", el("span", "", days[day]), ruler),
-      ...lines, legend,
+      ...lines,
     );
     view.classList.toggle("live", live);
     this.main.append(view);
@@ -2150,8 +2129,9 @@ class ClimateManagerPanel extends HTMLElement {
     );
     const used = new Set();
     const rows = p.week.map((slots, i) => {
-      const track = dayTrack(r, slots);
-      for (const s of dayIntervals(slots)) used.add(s.target);
+      const intervals = dayIntervals(slots);
+      const track = dayTrack(r, intervals, true);
+      for (const s of intervals) used.add(s.target);
       const content = el("span", "day", el("span", "", days[i].slice(0, 3) + "."), track);
       return this.dayButton(i, content, () => select(i), i === this.day);
     });
@@ -2179,7 +2159,7 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "short-week",
         el("div", "weekdays", ...buttons),
-        dayTrack(r, p.week[this.day]),
+        dayTrack(r, dayIntervals(p.week[this.day]), true),
         scale(),
       ),
       toggle,
@@ -2204,7 +2184,7 @@ class ClimateManagerPanel extends HTMLElement {
       const preview = el("div", "slot-preview");
       const update = () => {
         const rows = problem() ? slots : [...others, slot];
-        preview.replaceChildren(dayTrack(r, rows), scale());
+        preview.replaceChildren(dayTrack(r, rows, true), scale());
       };
       update();
       const context = note(r.name + " · " + p.name + " · " + days[this.day]);

@@ -29,7 +29,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 ### J4 · Pilotage et dérogations
 
-- Confirmer l’enregistrement avant le premier pilotage. Le pilotage global suspend les commandes et les renvois dans toutes les pièces. Un profil forcé reste soumis au contrôle des ouvertures.
+- Enregistrer le brouillon en un clic. Signaler dans la fiche de la pièce que le pilotage peut démarrer dès l’enregistrement. Le pilotage global suspend les commandes et les renvois dans toutes les pièces. Un profil forcé reste soumis au contrôle des ouvertures.
 - Ne pas renvoyer une consigne conforme. Si une règle temporaire prend fin avant confirmation, reconnaître son éventuel retour tardif jusqu’à l’échéance initiale et rétablir la cible courante. Une action utilisateur explicite garde la priorité. Vérifier les capacités du thermostat. Mémoriser l’intention avant l’envoi. Contrôler à 30, 90 et 120 secondes, renvoyer au plus à 30 et 90 s, sans décaler le terme sur un retour intermédiaire. Signaler l’absence de confirmation. Réévaluation périodique à 30 minutes.
 - Un réglage utilisateur suspend l’automatisme, y compris pendant une confirmation. Reprise explicite, à 5 °C en chauffage, à un changement effectif de plage ou après un changement de mode maison stable une minute. Modifier un profil, une règle ou la date de retour ne lève pas le Manuel. Conserver une reprise demandée pendant une indisponibilité.
 - Traiter les événements et les échéances utiles, sans boucle rapide ni requête réseau périodique. Aucune commande après déchargement. Comparer les ordres dans les cas de réponse tardive, d’erreur et de redémarrage.

@@ -2,7 +2,7 @@
 
 Climate Manager programme le chauffage pièce par pièce dans Home Assistant. Chaque pièce garde son thermostat `climate` et dispose de ses propres profils, plannings et règles. Le panneau explique la consigne choisie et permet de la comparer à celle que le thermostat annonce.
 
-**Arrêtez l’ancien automatisme avant de confirmer l’enregistrement.** Une pièce ajoutée ou réaffectée démarre en Auto et peut recevoir immédiatement une consigne si le pilotage global est actif.
+**Arrêtez l’ancien automatisme avant de cliquer sur Enregistrer.** Une pièce ajoutée ou réaffectée démarre en Auto et peut recevoir immédiatement une consigne si le pilotage global est actif.
 
 [Plannings et règles](docs/plannings.md) · [Sauvegarde YAML](#sauvegarde-yaml) · [API du panneau](docs/api.md) · [Cahier des charges et jalons](docs/cahier-des-charges.md)
 
@@ -56,9 +56,9 @@ Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors c
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
-Dans une fiche, **Valider** ajoute les changements au brouillon. Fermer la fiche sans valider permet d’abandonner cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Changer d’onglet conserve le brouillon. L’enregistrement applique toutes les modifications en attente, y compris celles des autres onglets.
+Dans une fiche, **Valider** ajoute les changements au brouillon. Fermer la fiche sans valider permet d’abandonner cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Changer d’onglet conserve le brouillon. Un clic sur **Enregistrer** applique immédiatement toutes les modifications en attente, y compris celles des autres onglets.
 
-Après confirmation, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
+Après l’enregistrement, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
 ### Comment la consigne est choisie
 
@@ -150,9 +150,9 @@ Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pou
 1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.
 3. Cliquer sur **Charger le brouillon**. Vérifier les réglages dans les différents onglets. Recharger la page avant l’enregistrement permet encore d’abandonner l’import.
-4. Cliquer sur **Enregistrer** pour **remplacer toute la configuration**. Les pièces absentes du fichier seront retirées. Confirmer l’enregistrement après avoir arrêté les éventuels anciens automatismes.
+4. Arrêter les éventuels anciens automatismes, puis cliquer sur **Enregistrer** pour **remplacer toute la configuration**. Les pièces absentes du fichier seront retirées.
 
-Le chargement du brouillon ne déclenche aucune commande. Après confirmation, les nouvelles pièces démarrent en Auto. Les pièces qui conservent leur identifiant et leur thermostat gardent leur mode de suivi.
+Le chargement du brouillon ne déclenche aucune commande. À l’enregistrement, les nouvelles pièces démarrent en Auto. Les pièces qui conservent leur identifiant et leur thermostat gardent leur mode de suivi.
 
 ## Périmètre de la V1
 
