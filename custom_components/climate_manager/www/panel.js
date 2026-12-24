@@ -373,16 +373,22 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 }
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.values,.mode,.next,.room-actions{display:flex;align-items:center}
-.room-top{gap:10px;flex-wrap:wrap}
+.room-top{gap:10px;flex-wrap:wrap;--flame:var(--ha-color-orange-50,#ef750c)}
 .room-top .room-symbol{--room-color:var(--secondary-text-color)}
 .room-top .room-symbol[data-activity=idle]{--room-color:var(--green-color,#4caf50)}
-.room-top .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800)}
+.room-top .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800);position:relative;box-shadow:0 0 0 2px var(--flame)}
+.heat-badge{position:absolute;inset:auto -3px -3px auto;display:grid;place-items:center;width:22px;height:22px;border:2px solid var(--card-background-color);border-radius:50%;background:var(--flame);color:white;--mdc-icon-size:15px}
 .mode{flex-shrink:0;margin-inline-start:auto}
 .mode::part(base){flex-direction:row-reverse;gap:7px;min-height:44px;align-items:center;justify-content:center}
 .mode::part(label){margin:0;color:var(--primary-text-color);font:500 14px/1.2 var(--primary-font-family,sans-serif)}
 .room-title{flex:1 1 min-content;overflow-wrap:break-word;max-width:calc(100% - 54px)}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
+.heat-label,.valve{display:flex;align-items:center;gap:4px;margin-top:2px;font:500 13px/16px var(--primary-font-family,sans-serif);--mdc-icon-size:16px}
+.heat-label{color:color-mix(in srgb,var(--flame) 65%,var(--primary-text-color))}
+.heat-label ha-icon{color:var(--flame)}
+.valve{width:fit-content;max-width:100%;margin-top:1px;padding:2px 6px;border-radius:12px;font-size:12px;--mdc-icon-size:14px;--blue:var(--blue-color,#2196f3);color:color-mix(in srgb,var(--blue) 57%,var(--primary-text-color));background:color-mix(in srgb,var(--blue) 12%,transparent)}
+.valve ha-icon,.heat-label ha-icon{flex:none}
 .values{container-type:inline-size;margin:18px 0 10px;min-height:50px;line-height:1.2;font-variant-numeric:tabular-nums}
 .value{display:grid;align-content:center;gap:2px;white-space:nowrap}
 .setpoint{flex:1}
@@ -410,7 +416,6 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .reason>span{display:flex;align-items:center;gap:8px}
 .reason>.source::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
 .reason>.suspended{color:var(--secondary-text-color);--mdc-icon-size:17px}
-.reason small{margin-left:auto;font-weight:400}
 .mini-info{display:grid;align-content:start;gap:12px;margin:15px 0}
 .mini-info .track{height:7px;border-radius:4px}
 .mini-info .track.suspended{--room-color:var(--secondary-text-color)}
@@ -1101,13 +1106,8 @@ class ClimateManagerPanel extends HTMLElement {
     if (!status.enabled || this.dirty || !Number.isFinite(target) || !Number.isFinite(status.actual)) {
       this.clearAdjustment(room.id);
       value.title = label;
-      return {
-        node: el("div", "value setpoint", value),
-        waiting: status.pending ? el("ha-badge", "", "En attente") : null,
-      };
+      return { node: el("div", "value setpoint", value) };
     }
-    const waiting = el("small");
-    waiting.role = "status";
     const step = (direction) => {
       const current = this.adjustments.get(room.id)?.temperature ?? target;
       return nextTemperature(this.ha.states[room.climate], current, direction);
@@ -1116,7 +1116,7 @@ class ClimateManagerPanel extends HTMLElement {
       const next = step(direction);
       if (next === null || this.adjustments.get(room.id)?.sent) return;
       this.adjust(room, target, next);
-      refresh();
+      this.readings.get(room.climate)?.();
     };
     const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => press(-1));
     const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => press(1));
@@ -1133,14 +1133,14 @@ class ClimateManagerPanel extends HTMLElement {
           this.clearAdjustment(room.id);
       }
       const pending = this.adjustments.get(room.id);
-      value.textContent = temp(pending?.temperature ?? target);
+      const displayed = pending?.temperature ?? target;
+      value.textContent = temp(displayed);
       value.title = pending ? "Consigne demandée" : label;
       minus.disabled = !!pending?.sent || step(-1) === null;
       plus.disabled = !!pending?.sent || step(1) === null;
-      waiting.hidden = !pending && !status.pending;
-      waiting.textContent = waiting.hidden ? "" : "En attente";
+      return displayed;
     };
-    return { node: el("div", "value setpoint adjustable", minus, value, plus), waiting, refresh };
+    return { node: el("div", "value setpoint adjustable", minus, value, plus), refresh };
   }
   roomCard(r, i, today) {
     const s = this.status[r.id] || {};
@@ -1161,7 +1161,16 @@ class ClimateManagerPanel extends HTMLElement {
       if (mode.isConnected) mode.checked = !s.manual;
     });
     mode.title = s.manual ? "Reprendre en Auto" : "Passer en Manuel";
-    const mark = el("div", "room-symbol", icon(roomIcon(this.ha, r)));
+    const flame = el("span", "heat-badge", icon("mdi:fire"));
+    const heating = el("span", "heat-label", icon("mdi:fire"), "En chauffe");
+    heating.setAttribute("aria-hidden", "true"); // The room symbol already announces activity.
+    const valve = el(
+      "span", "valve", icon("mdi:clock-outline"),
+      s.actual === "off" ? "Vanne à l’arrêt" : "Vanne à " + temp(s.actual),
+    );
+    valve.role = "status";
+    valve.title = "Consigne indiquée par le thermostat";
+    const mark = el("div", "room-symbol", icon(roomIcon(this.ha, r)), flame);
     mark.role = "img";
     const top = el(
       "div",
@@ -1171,6 +1180,8 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "room-title",
         el("h2", "", r.name),
+        heating,
+        valve,
         paused ? el("small", "paused", sources.disabled) : null,
       ),
       mode,
@@ -1184,9 +1195,10 @@ class ClimateManagerPanel extends HTMLElement {
     air.title = "Température mesurée";
     const update = (sensor = this.humiditySensor(r.climate)) => {
       const device = this.ha.states[r.climate];
-      control.refresh?.();
+      const displayed = control.refresh?.() ?? setpoint;
       measured.textContent = temp(device?.attributes.current_temperature);
       const available = device && !["unknown", "unavailable"].includes(device.state);
+      valve.hidden = !available || s.actual == null || displayed == null || s.actual === displayed;
       const rh = (available ? humidity(device.attributes.current_humidity) : null) ??
         humidity(this.ha.states[sensor]?.state);
       wet.hidden = rh === null;
@@ -1194,6 +1206,9 @@ class ClimateManagerPanel extends HTMLElement {
       const heat = s.enabled && !s.manual
         ? heatingAction(device?.state, device?.attributes.hvac_action)
         : null;
+      // Share the second line with the valve reading without losing the flame.
+      heating.hidden = heat !== 1 || !valve.hidden;
+      flame.hidden = heat !== 1 || valve.hidden;
       mark.dataset.activity = heat === 1 ? "heating" : heat === 0 ? "idle" : "inactive";
       mark.ariaLabel = mark.title = heat === 1 ? "En chauffe" : heat === 0 ? "Au repos"
         : suspended ? planLabel : "État de chauffe inconnu";
@@ -1213,10 +1228,6 @@ class ClimateManagerPanel extends HTMLElement {
       suspended
         ? el("span", "suspended", icon("mdi:pause-circle-outline"), paused ? "Aucune commande" : planLabel)
         : el("span", "source", caption),
-      !suspended && s.actual != null && s.actual !== s.target
-        ? el("small", "", "Relevée " + temp(s.actual))
-        : null,
-      control.waiting,
     );
     reason.classList.add("reason");
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);

@@ -117,7 +117,11 @@ async def test_manual_temperature_and_humidity(
         await expect(card.locator(".mode")).to_have_text("Auto")
         await expect(card.get_by_text("Consigne", exact=True)).to_have_count(0)
         await expect(cards.nth(1).locator(".adjustable")).to_be_visible()
-        await expect(cards.nth(1).locator(".reason")).to_contain_text("En attente")
+        await expect(cards.nth(1).locator(".room-title .valve")).to_have_text(
+            "Vanne à 18 °C"
+        )
+        await expect(cards.nth(1).locator(".room-title .valve")).to_be_visible()
+        await expect(cards.nth(1).locator(".reason")).to_have_text("Fixe · Séchage")
         await expect(wet).to_have_text("48 %")
         await expect(plus).to_be_enabled()
         await fits(panel, editing=False)
@@ -160,12 +164,16 @@ async def test_manual_temperature_and_humidity(
         await expect(value).to_have_text("19 °C")
         await expect(cards.nth(1).locator(".mode")).to_have_text("Auto")
         assert manager.config["rooms"][0]["profiles"]["idle"]["temperature"] == 18
-        await expect(card.locator(".reason")).to_contain_text("En attente")
+        valve = card.locator(".room-title .valve")
+        await expect(valve).to_be_visible()
+        await expect(valve).to_have_text("Vanne à 18 °C")
+        await expect(card.locator(".reason")).to_have_text("Planning en pause")
         assert (await card.bounding_box())["height"] == height
         hass.states.async_set(
             climate, "heat", dict(attrs, temperature=19), context=call.context
         )
         await expect(minus).to_be_enabled()
+        await expect(valve).to_be_hidden()
         await expect(plus).to_be_disabled()
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
         if width < 600:
@@ -201,6 +209,7 @@ async def test_manual_temperature_and_humidity(
         unavailable = cards.nth(2)
         await expect(unavailable.locator("ha-alert")).to_contain_text("indisponible")
         await expect(unavailable.locator(".reason")).not_to_contain_text("Relevée")
+        await expect(unavailable.locator(".valve")).to_be_hidden()
         await expect(unavailable.locator(".setpoint")).to_have_text("19 °C")
         await expect(unavailable.locator(".adjustable")).to_have_count(0)
         # The second valve still reports 18, but the displayed Auto target is
@@ -217,8 +226,10 @@ async def test_manual_temperature_and_humidity(
         await hass.async_block_till_done()
         await expect(lower).to_be_disabled()
         await expect(second.locator(".setpoint strong")).to_have_text("18,5 °C")
+        await expect(second.locator(".valve")).to_have_text("Vanne à 19 °C")
         hass.states.async_set(climate2, "heat", dict(attrs2, temperature=18.5))
         await expect(lower).to_be_enabled()
+        await expect(second.locator(".valve")).to_be_hidden()
         await expect(second.locator(".reason")).to_have_text("Planning en pause")
         await manager.ctrl.async_enable(False)
         await expect(card.locator(".adjustable")).to_have_count(0)
@@ -299,11 +310,34 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         # A change in hvac_action alone must update the icon without a reload.
         hass.states.async_set(thermostat, "heat", dict(attrs, hvac_action="idle"))
         await expect(mark).to_have_accessible_name("Au repos")
+        await expect(card.locator(".heat-label")).to_be_hidden()
         idle = await mark.evaluate(color)
         hass.states.async_set(thermostat, "heat", dict(attrs, hvac_action="heating"))
         await expect(mark).to_have_accessible_name("En chauffe")
+        await expect(card.locator(".heat-label")).to_be_visible()
+        await expect(card.locator(".heat-label")).to_have_text("En chauffe")
+        await expect(card.locator(".heat-badge")).to_be_hidden()
+        assert await mark.evaluate("el => getComputedStyle(el).boxShadow !== 'none'")
         heating = await mark.evaluate(color)
         assert len({neutral, idle, heating}) == 3
+
+        # A pending setpoint takes the subtitle. Keep the flame on the room icon
+        # until the valve confirms, even if only hvac_action has changed.
+        second = panel.locator("ha-card.compact").nth(1)
+        other = rooms[1]["climate"]
+        reported = dict(hass.states.get(other).attributes, hvac_action="preheating")
+        hass.states.async_set(other, "heat", reported)
+        await expect(second.locator(".heat-badge")).to_be_visible()
+        await expect(second.locator(".heat-badge ha-icon")).to_have_js_property(
+            "icon", "mdi:fire"
+        )
+        await expect(second.locator(".heat-label")).to_be_hidden()
+        await expect(second.locator(".valve")).to_be_visible()
+        await expect(second.locator(".valve")).to_have_text("Vanne à 18 °C")
+        hass.states.async_set(other, "heat", dict(reported, temperature=19))
+        await expect(second.locator(".valve")).to_be_hidden()
+        await expect(second.locator(".heat-badge")).to_be_hidden()
+        await expect(second.locator(".heat-label")).to_be_visible()
         colors = """el => {
             const style = getComputedStyle(el);
             return [style.backgroundColor, style.borderColor, style.boxShadow];
@@ -325,6 +359,8 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).to_have_text("Manuel")
         assert await card.evaluate(colors) == auto_colors
+        await expect(card.locator(".heat-label")).to_be_hidden()
+        await expect(card.locator(".heat-badge")).to_be_hidden()
         await expect(card.locator(".room-title small")).to_have_count(0)
         assert await mark.evaluate(color) == neutral
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
