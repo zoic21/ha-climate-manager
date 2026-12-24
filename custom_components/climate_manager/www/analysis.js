@@ -189,25 +189,6 @@ const css = `
 @container(max-width:335px){.inspection .keys ha-button::part(label){line-height:1.35}.inspection .sheet-picker ha-button::part(base){font-size:15px}.inspection .dates{max-width:100%;margin-inline-start:auto}}
 `;
 
-function heatingAction(state) {
-  if (!known(state)) return null;
-  if (state.s === "off") return 0;
-  switch (state.a?.hvac_action) {
-    case "heating":
-    case "preheating":
-      return 1;
-    case "off":
-    case "idle":
-    case "cooling":
-    case "fan":
-    case "drying":
-    case "defrosting":
-      return 0;
-    default:
-      return null;
-  }
-}
-
 function durationLabel(ms) {
   const minutes = Math.round(ms / 60000);
   return Math.floor(minutes / 60) + " h " + String(minutes % 60).padStart(2, "0");
@@ -276,7 +257,7 @@ function heatingAreas(spans, targets, color) {
 }
 
 function showHeating(panel, host, signal, ui) {
-  const { el, note, button, comparisonRow } = ui;
+  const { el, note, button, comparisonRow, heatingAction } = ui;
   const hours = panel.historyHours ?? 24;
   const period = hours * 3600000;
   const format = new Intl.DateTimeFormat("fr-FR", {
@@ -532,7 +513,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const wet = humidity
       ? pointsFor(humidity, (s) => numeric(s.s))
       : pointsFor(room.climate, (s) => numeric(s.a?.current_humidity));
-    const activity = pointsFor(room.climate, heatingAction);
+    const activity = pointsFor(room.climate, ui.heatingAction);
     // Keep decision references stable across ambient sensor updates.
     if (!target) {
       const decisions = pointsFor(decision, (s) =>

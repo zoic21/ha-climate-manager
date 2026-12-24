@@ -56,7 +56,7 @@ La couleur suit la consigne. Les bleus indiquent les températures basses, le ve
 
 **Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Les boutons − et + des températures modifient directement le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
 
-Après confirmation, vérifier la mention **Pilotage actif** et la consigne relevée sur le thermostat.
+Après confirmation, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
 ### Comment la consigne est choisie
 
@@ -78,6 +78,8 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 ### Après la mise en service
 
 Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+
+En **Auto**, l’icône de la pièce est verte au repos et orange pendant la chauffe ou le préchauffage. Elle est grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
 
 Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
 

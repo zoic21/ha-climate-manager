@@ -95,7 +95,22 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(card.locator(".value strong").first).to_have_text("18 °C")
         await expect(panel.get_by_text("Chauffage par pièce")).to_have_count(0)
         await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(card.locator(".room-title small")).to_have_count(0)
         await expect(card.locator(".timeline .track span").first).to_be_visible()
+        mark = card.locator(".room-symbol")
+        await expect(mark).to_have_accessible_name("État de chauffe inconnu")
+        color = "el => getComputedStyle(el).backgroundColor"
+        neutral = await mark.evaluate(color)
+        thermostat = rooms[0]["climate"]
+        attrs = hass.states.get(thermostat).attributes
+        # A change in hvac_action alone must update the icon without a reload.
+        hass.states.async_set(thermostat, "heat", dict(attrs, hvac_action="idle"))
+        await expect(mark).to_have_accessible_name("Au repos")
+        idle = await mark.evaluate(color)
+        hass.states.async_set(thermostat, "heat", dict(attrs, hvac_action="heating"))
+        await expect(mark).to_have_accessible_name("En chauffe")
+        heating = await mark.evaluate(color)
+        assert len({neutral, idle, heating}) == 3
         colors = """el => {
             const style = getComputedStyle(el);
             return [style.backgroundColor, style.borderColor, style.boxShadow];
@@ -117,7 +132,8 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).to_have_text("Manuel")
         assert await card.evaluate(colors) == auto_colors
-        await expect(card.locator(".room-title small")).to_have_text("Pilotage manuel")
+        await expect(card.locator(".room-title small")).to_have_count(0)
+        assert await mark.evaluate(color) == neutral
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
         await expect(card.locator(".reason ha-icon")).to_have_js_property(
             "icon", "mdi:pause-circle-outline"
@@ -136,6 +152,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
             "Pilotage global arrêté"
         )
         await expect(card.locator(".reason")).to_have_text("Aucune commande")
+        assert await mark.evaluate(color) == neutral
         await manager.ctrl.async_enable(True)
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
@@ -509,7 +526,8 @@ async def test_create_edit_and_compare(
         await dialog.get_by_role("button", name="Enregistrer").click()
         await button("Réglages").wait_for()
         card = panel.locator("ha-card.compact")
-        await expect(card.get_by_text("Pilotage actif", exact=True)).to_be_visible()
+        await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(card.get_by_text("Pilotage actif", exact=True)).to_have_count(0)
         await expect(card.locator(".timeline")).to_be_visible()
         measured = card.locator(".value strong").last
         await expect(measured).to_have_text("19 °C")
@@ -521,9 +539,11 @@ async def test_create_edit_and_compare(
             {
                 **hass.states.get("climate.office").attributes,
                 "current_temperature": 19.5,
+                "hvac_action": "preheating",
             },
         )
         await expect(measured).to_have_text("19,5 °C")
+        await expect(card.locator(".room-symbol")).to_have_accessible_name("En chauffe")
         mode = card.get_by_role("switch", name="Pilotage automatique · Bureau")
         await expect(mode).to_be_checked()
         await activate(card.locator("ha-switch"))

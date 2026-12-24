@@ -43,6 +43,27 @@ const profileChoices = (room) =>
   Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
 const firstProfile = (room) => Object.keys(room.profiles)[0];
 
+// Live cards and Recorder must agree. Heat mode alone doesn't mean the valve
+// is heating, and an unavailable action isn't an idle reading.
+function heatingAction(mode, action) {
+  if (!mode || mode === "unknown" || mode === "unavailable") return null;
+  if (mode === "off") return 0;
+  switch (action) {
+    case "heating":
+    case "preheating":
+      return 1;
+    case "off":
+    case "idle":
+    case "cooling":
+    case "fan":
+    case "drying":
+    case "defrosting":
+      return 0;
+    default:
+      return null;
+  }
+}
+
 // Keep a readable key when possible. Only the display name changes on rename.
 function newProfileId(room, name) {
   const base = name
@@ -311,9 +332,12 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 }
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.values,.mode,.next,.room-actions{display:flex;align-items:center}
-.room-top{gap:10px;align-items:flex-start;flex-wrap:wrap}
-.mode{flex-shrink:0;min-height:44px;margin-inline-start:auto}
-.mode::part(base){flex-direction:row-reverse;gap:7px}
+.room-top{gap:10px;flex-wrap:wrap}
+.room-top .room-symbol{--room-color:var(--secondary-text-color)}
+.room-top .room-symbol[data-activity=idle]{--room-color:var(--green-color,#4caf50)}
+.room-top .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800)}
+.mode{flex-shrink:0;margin-inline-start:auto}
+.mode::part(base){flex-direction:row-reverse;gap:7px;min-height:44px;align-items:center;justify-content:center}
 .mode::part(label){margin:0;color:var(--primary-text-color);font:500 14px/1.2 var(--primary-font-family,sans-serif)}
 .room-title{flex:1 1 min-content;overflow-wrap:break-word;max-width:calc(100% - 54px)}
 .room-title h2{font-size:18px;line-height:1.25}
@@ -542,11 +566,10 @@ class ClimateManagerPanel extends HTMLElement {
     this.dirty = false;
   }
   set hass(value) {
-    // Ambient readings do not trigger a new controller decision.
-    for (const [id, output] of this.readings) {
+    // Neither ambient readings nor heating activity require a new decision.
+    for (const [id, update] of this.readings) {
       const current = value.states[id];
-      if (current !== this.ha?.states[id])
-        output.textContent = temp(current?.attributes.current_temperature);
+      if (current !== this.ha?.states[id]) update(current);
     }
     this.ha = value;
     if (this.narrow) this.prepareSheet();
@@ -886,6 +909,7 @@ class ClimateManagerPanel extends HTMLElement {
           if (!signal.aborted)
             showAnalysis(this, this.focusRoom ? current : null, host, signal, {
               comparisonRow: (r, ...items) => this.comparisonRow(r, ...items),
+              heatingAction: ({ s, a }) => heatingAction(s, a?.hvac_action),
               el,
               icon,
               iconButton,
@@ -980,28 +1004,32 @@ class ClimateManagerPanel extends HTMLElement {
       if (mode.isConnected) mode.checked = !s.manual;
     });
     mode.title = s.manual ? "Reprendre en Auto" : "Passer en Manuel";
+    const mark = el("div", "room-symbol", icon(roomIcon(this.ha, r)));
+    mark.role = "img";
     const top = el(
       "div",
       "room-top",
-      el("div", "room-symbol", icon(roomIcon(this.ha, r))),
+      mark,
       el(
         "div",
         "room-title",
         el("h2", "", r.name),
-        el(
-          "small",
-          paused ? "paused" : "",
-          pilotState(this.status[r.id]),
-        ),
+        paused ? el("small", "paused", sources.disabled) : null,
       ),
       mode,
     );
-    const measured = el(
-      "strong",
-      "",
-      temp(this.ha.states[r.climate]?.attributes.current_temperature),
-    );
-    this.readings.set(r.climate, measured);
+    const measured = el("strong");
+    const update = (device) => {
+      measured.textContent = temp(device?.attributes.current_temperature);
+      const heat = s.enabled && !s.manual
+        ? heatingAction(device?.state, device?.attributes.hvac_action)
+        : null;
+      mark.dataset.activity = heat === 1 ? "heating" : heat === 0 ? "idle" : "inactive";
+      mark.ariaLabel = mark.title = heat === 1 ? "En chauffe" : heat === 0 ? "Au repos"
+        : suspended ? planLabel : "État de chauffe inconnu";
+    };
+    update(this.ha.states[r.climate]);
+    this.readings.set(r.climate, update);
     const values = el(
       "div",
       "values",
