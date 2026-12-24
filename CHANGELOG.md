@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.0.0-dev.4
+
+### Démarrage du chauffage et suivi des ouvertures
+
+- **Démarrage** — Dès qu’un contact signale une fenêtre fermée pour la première fois, Climate Manager accepte cet état. Une fenêtre ouverte au démarrage et les ouvertures ou fermetures suivantes conservent le délai configuré.
+- **Vue d’ensemble** — En Auto, une petite horloge indique le temps de vérification restant. Elle disparaît en Manuel et en pause. Le bandeau rouge est réservé aux défauts, comme un contact indisponible.
+- **Analyse** — Le journal distingue désormais les temps de stabilisation des défauts de pilotage.
+- **Mise à jour de l’interface** — Le panneau et ses modules changent d’adresse à chaque version pour éviter de réutiliser une ancienne interface en cache.
+
+La mise à jour conserve votre configuration. Après l’installation, redémarrez Home Assistant puis actualisez les onglets restés ouverts.
+
 ## 1.0.0-dev.3
 
 ### Comparer les pièces avant d’ouvrir le détail
