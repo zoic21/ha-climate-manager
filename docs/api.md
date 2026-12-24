@@ -134,6 +134,7 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 ```
 
 - Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
+- Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. Ces champs n’interviennent pas dans la régulation.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
 - Chaque pièce possède au moins un profil. Sa clé est stable. Les créneaux, les règles, les conditions sur `schedule.internal` et les associations utilisent cette clé. Pour renommer un profil, changer uniquement `name`. Le nom est unique dans la pièce sans distinction de casse (1 à 100 caractères, sans espaces en début ou fin). Les clés `fixed`, `off`, `__proto__`, `prototype` et `constructor` sont réservées.

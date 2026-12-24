@@ -108,6 +108,16 @@ function slotInfo(room, target) {
 
 const temp = (n) =>
   n === "off" ? "Arrêt" : typeof n === "number" ? n.toLocaleString("fr-FR") + " °C" : "—";
+const sensorTemperature = (value, attributes) => {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (!Number.isFinite(n)) return null;
+  switch (attributes?.unit_of_measurement) {
+    case "°F": return Math.round((n - 32) * 50 / 9) / 10;
+    case "K": return Math.round((n - 273.15) * 10) / 10;
+    case "°C": case undefined: return n;
+    default: return null;
+  }
+};
 const humidity = (value) => {
   const n = typeof value === "string" && value.trim() ? Number(value) : value;
   return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
@@ -170,17 +180,14 @@ function el(tag, cls, ...children) {
 const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
-function linkReading(button, label, action) {
+function linkReading(button, label, entityId) {
   button.type = "button";
   button.title = label;
   button.ariaLabel = label + " · " + button.textContent;
-  button.disabled = !action;
-  button.onclick = action;
-}
-function openThermostat(entityId) {
-  return ({ currentTarget }) => currentTarget.dispatchEvent(new CustomEvent("hass-more-info", {
+  button.disabled = !entityId;
+  button.onclick = entityId ? () => button.dispatchEvent(new CustomEvent("hass-more-info", {
     bubbles: true, composed: true, detail: { entityId },
-  }));
+  })) : null;
 }
 function countdown(until) {
   const time = el("time");
@@ -411,10 +418,8 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
 .reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 .reading:enabled{cursor:pointer;touch-action:manipulation}
+.reading:disabled{opacity:1;-webkit-text-fill-color:currentColor}
 .reading:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
-.measurement-history .weekdays{grid-template-columns:repeat(3,1fr);margin:0 auto 12px;max-width:320px}
-.measurement-history .weekdays ha-button::part(base){flex-direction:row;gap:6px}
-.measurement-history ha-chart-base{display:block;width:100%}
 .heat-label,.status-pill{display:flex;align-items:center;gap:4px;margin-top:2px;font:500 13px/16px var(--primary-font-family,sans-serif);--mdc-icon-size:16px}
 .heat-label{color:color-mix(in srgb,var(--flame) 65%,var(--primary-text-color))}
 .heat-label ha-icon{color:var(--flame)}
@@ -677,15 +682,10 @@ class ClimateManagerPanel extends HTMLElement {
   set hass(value) {
     // Neither ambient readings nor heating activity require a new decision.
     const registryChanged = value.entities !== this.ha?.entities;
-    if (registryChanged) this.humidityByDevice = null;
+    if (registryChanged) this.sensorsByDevice = null;
     const previous = this.ha;
     this.ha = value;
-    for (const [id, update] of this.readings) {
-      const sensor = this.humiditySensor(id);
-      if (registryChanged || value.states[id] !== previous?.states[id] ||
-          (sensor && value.states[sensor] !== previous?.states[sensor]))
-        update(sensor);
-    }
+    for (const update of this.readings.values()) update(registryChanged ? null : previous);
     if (this.narrow) this.prepareSheet();
     for (const input of this.shadowRoot.querySelectorAll(
       "ha-form, ha-selector, ha-code-editor, hass-tabs-subpage",
@@ -1022,6 +1022,7 @@ class ClimateManagerPanel extends HTMLElement {
               roomIcon,
               priority,
               temp,
+              sensorTemperature,
               profile: (key) => profile(current, key),
               temperatureColor,
               sources,
@@ -1103,18 +1104,26 @@ class ClimateManagerPanel extends HTMLElement {
     this.main.append(grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))));
     if (!this.dirty || this.startupUntil) this.startClock(today);
   }
-  humiditySensor(climate) {
-    const device = this.ha.entities?.[climate]?.device_id;
-    if (!device) return;
-    // Index once for all cards. Never guess between two probes on one device.
-    if (!this.humidityByDevice) {
-      const byDevice = (this.humidityByDevice = new Map());
+  measurementSensors(room) {
+    const device = this.ha.entities?.[room.climate]?.device_id;
+    // Index the registry once. Device classes can arrive later with the states.
+    if (device && !this.sensorsByDevice) {
+      const byDevice = (this.sensorsByDevice = new Map());
       for (const [id, entry] of Object.entries(this.ha.entities)) {
-        if (!entry.device_id || this.ha.states[id]?.attributes.device_class !== "humidity") continue;
-        byDevice.set(entry.device_id, byDevice.has(entry.device_id) ? null : id);
+        if (!entry.device_id || !id.startsWith("sensor.")) continue;
+        if (!byDevice.has(entry.device_id)) byDevice.set(entry.device_id, []);
+        byDevice.get(entry.device_id).push(id);
       }
     }
-    return this.humidityByDevice.get(device);
+    const select = (kind) => {
+      const chosen = room[kind + "_sensor"];
+      if (chosen) return chosen;
+      const matches = this.sensorsByDevice?.get(device)?.filter(
+        (id) => this.ha.states[id]?.attributes.device_class === kind,
+      );
+      return matches?.length === 1 ? matches[0] : null;
+    };
+    return { temperature: select("temperature"), humidity: select("humidity") };
   }
   clearAdjustment(id) {
     clearTimeout(this.adjustments.get(id)?.timer);
@@ -1149,32 +1158,15 @@ class ClimateManagerPanel extends HTMLElement {
       }
     }, 350);
   }
-  async measurementHistory(room, attribute, entityId = room.climate) {
-    const dialog = el("ha-dialog", "measurement-history", note("Chargement de l’historique…"));
-    const isTemperature = attribute === "current_temperature";
-    const name = isTemperature ? "Température" : "Humidité";
-    dialog.headerTitle = name + " · " + room.name;
-    dialog.addEventListener("closed", () => dialog.remove(), { once: true });
-    this.shadowRoot.append(dialog);
-    dialog.open = true;
-    try {
-      const { showMeasurement } = await import("./analysis.js");
-      if (dialog.isConnected && dialog.open)
-        showMeasurement(this, dialog, { name, entityId, attribute, isTemperature }, { el, note, button, humidity, temp });
-    } catch {
-      dialog.replaceChildren(note("Historique indisponible. Rechargez le panneau."));
-    }
-  }
   roomSetpoint(room, status, target) {
     const value = el("strong");
     const reading = el("button", "reading", value);
     const reported = status.manual || status.enabled === false;
-    const open = openThermostat(room.climate);
     const show = (pending) => {
       const displayed = pending?.temperature ?? target;
       value.textContent = temp(displayed);
       const label = pending ? "Consigne demandée" : reported ? "Consigne relevée" : "Consigne calculée";
-      linkReading(reading, label, displayed == null ? null : open);
+      linkReading(reading, label, displayed == null ? null : room.climate);
       return displayed;
     };
     if (!status.enabled || this.dirty || !Number.isFinite(target) || !Number.isFinite(status.actual)) {
@@ -1245,7 +1237,7 @@ class ClimateManagerPanel extends HTMLElement {
       s.actual === "off" ? "Vanne à l’arrêt" : "Vanne à " + temp(s.actual),
     );
     valve.setAttribute("aria-live", "polite");
-    linkReading(valve, "Consigne indiquée par le thermostat", openThermostat(r.climate));
+    linkReading(valve, "Consigne indiquée par le thermostat", r.climate);
     const mark = el("div", "room-symbol", icon(roomIcon(this.ha, r)), flame);
     mark.role = "img";
     const top = el(
@@ -1267,23 +1259,28 @@ class ClimateManagerPanel extends HTMLElement {
     const percent = el("span");
     const wet = el("button", "reading humidity", icon("mdi:water-outline"), percent);
     const air = el("button", "reading", icon("mdi:thermometer"), measured);
-    const update = (sensor = this.humiditySensor(r.climate)) => {
+    let sensors;
+    const update = (previous) => {
+      const next = this.measurementSensors(r);
+      if (previous && next.temperature === sensors.temperature && next.humidity === sensors.humidity &&
+          [r.climate, next.temperature, next.humidity].every((id) => !id || this.ha.states[id] === previous.states[id]))
+        return;
+      sensors = next;
       const device = this.ha.states[r.climate];
       const displayed = control.refresh?.() ?? setpoint;
-      const temperature = device?.attributes.current_temperature;
-      measured.textContent = temp(temperature);
-      linkReading(air, "Température mesurée", Number.isFinite(temperature)
-        ? () => this.measurementHistory(r, "current_temperature") : null);
       const available = device && !["unknown", "unavailable"].includes(device.state);
       valve.hidden = !available || s.actual == null || displayed == null || s.actual === displayed;
-      const integrated = available ? humidity(device.attributes.current_humidity) : null;
-      const rh = integrated ?? humidity(this.ha.states[sensor]?.state);
+      // Only open the entity supplying the displayed value. A thermostat
+      // attribute is a read-only fallback, not an entity with its own dialog.
+      const probe = this.ha.states[sensors.temperature];
+      const degrees = sensorTemperature(probe?.state, probe?.attributes);
+      measured.textContent = temp(degrees ?? (available ? device.attributes.current_temperature : null));
+      linkReading(air, "Température mesurée", degrees === null ? null : sensors.temperature);
+      const percentValue = humidity(this.ha.states[sensors.humidity]?.state);
+      const rh = percentValue ?? (available ? humidity(device.attributes.current_humidity) : null);
       wet.hidden = rh === null;
       percent.textContent = rh === null ? "" : Math.round(rh) + " %";
-      const openHumidity = integrated !== null
-        ? () => this.measurementHistory(r, "current_humidity")
-        : () => this.measurementHistory(r, null, sensor);
-      linkReading(wet, "Humidité relative", rh === null ? null : openHumidity);
+      linkReading(wet, "Humidité relative", percentValue === null ? null : sensors.humidity);
       const heat = s.enabled && !s.manual
         ? heatingAction(device?.state, device?.attributes.hvac_action)
         : null;
@@ -1681,6 +1678,30 @@ class ClimateManagerPanel extends HTMLElement {
         }
       },
       true,
+    );
+  }
+  measurements(r) {
+    const fields = [
+      ["temperature", "Capteur de température"],
+      ["humidity", "Capteur d’humidité"],
+    ].map(([kind, label]) => ({
+      name: kind + "_sensor", label,
+      selector: { entity: { filter: { domain: "sensor", device_class: kind } } },
+    }));
+    let draft = {};
+    for (const { name } of fields) if (r[name]) draft[name] = r[name];
+    this.openDetail(
+      "Mesures",
+      () => [
+        this.form(fields, { ...draft }, (data) => { draft = data; }),
+        note("Laissez vide pour détecter une sonde unique sur l’appareil du thermostat."),
+      ],
+      () => {
+        for (const { name } of fields) {
+          if (draft[name]) r[name] = draft[name];
+          else delete r[name];
+        }
+      },
     );
   }
   openings(r) {
@@ -2112,6 +2133,13 @@ class ClimateManagerPanel extends HTMLElement {
             "ha-list-nav",
             "",
             listEntry(symbol("mdi:tune-variant"), "Pilotage", device, () => this.pilot(r)),
+            listEntry(
+              symbol("mdi:thermometer-water"), "Mesures",
+              [r.temperature_sensor, r.humidity_sensor].filter(Boolean).map(
+                (id) => this.ha.states[id]?.attributes.friendly_name || id,
+              ).join(" · ") || "Détection automatique",
+              () => this.measurements(r),
+            ),
             listEntry(
               symbol("mdi:window-closed-variant"),
               "Ouvertures",

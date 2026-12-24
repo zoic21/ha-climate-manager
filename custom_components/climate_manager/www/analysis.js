@@ -1,4 +1,4 @@
-// Lazy-loaded for the Analysis tab and single-measurement history dialogs.
+// Loaded only in the Analysis tab. Recorder owns both retention and live updates.
 const DAY = 86400000;
 const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
@@ -240,100 +240,6 @@ function heatingAreas(spans, targets, color) {
   return { target, heat };
 }
 
-function periodButtons(button, hours, select) {
-  const periods = [6, 24, 168].map((n) => {
-    const control = button(n === 168 ? "7 j" : n + " h", () => {
-      if (n === hours) return;
-      hours = n;
-      for (const item of periods) {
-        item.classList.toggle("selected", item === control);
-        item.ariaPressed = item === control;
-      }
-      select(n);
-    }, n === 168 ? "mdi:calendar-week" : "mdi:clock-outline");
-    control.variant = "neutral";
-    control.classList.toggle("selected", hours === n);
-    control.ariaPressed = hours === n;
-    return control;
-  });
-  return periods;
-}
-
-// Use the very same attribute (or separate probe) as the clicked value.
-// One bounded Recorder query per selection, no live subscription per room.
-export function showMeasurement(panel, dialog, measurement, ui) {
-  const { entityId, attribute, isTemperature, name } = measurement;
-  const { el, note, button, temp, humidity } = ui;
-  const controls = el("div", "weekdays", ...periodButtons(button, 24, load));
-  const plot = el("div");
-  dialog.replaceChildren(controls, plot);
-  const format = (v) => v == null ? "—" : isTemperature ? temp(v) : Math.round(v) + " %";
-  const clock = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: panel.ha.config.time_zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  });
-  const day = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: panel.ha.config.time_zone, day: "2-digit", month: "2-digit",
-  });
-  async function load(hours) {
-    const loading = note("Chargement de l’historique…");
-    plot.replaceChildren(loading);
-    const end = Date.now(), start = end - hours * 3600000;
-    let history;
-    try {
-      history = await panel.ha.callWS({
-        type: "history/history_during_period",
-        entity_ids: [entityId],
-        start_time: new Date(start).toISOString(),
-        end_time: new Date(end).toISOString(),
-        significant_changes_only: false,
-        no_attributes: !attribute,
-      });
-    } catch {
-      loading.textContent = "Historique Home Assistant indisponible.";
-      return;
-    }
-    // The user may already have changed the period or dismissed the dialog.
-    if (!loading.isConnected || !dialog.open) return;
-    const points = (history[entityId] || []).map((s) => {
-      const raw = attribute ? s.a?.[attribute] : s.s;
-      const value = isTemperature ? numeric(raw) : humidity(raw);
-      return [Math.max(start, Math.floor(s.lu * 1000)), known(s) ? value : null];
-    });
-    if (!points.some(([, v]) => v !== null)) {
-      loading.textContent = "Aucune mesure enregistrée sur cette période.";
-      return;
-    }
-    const chart = el("ha-chart-base");
-    chart.height = panel.narrow ? "clamp(230px, 42dvh, 360px)" : "230px";
-    chart.zoomSlider = "never";
-    chart.addEventListener("chart-setup", () => sharpenChart(chart));
-    chart.options = {
-      animation: false,
-      useUTC: true,
-      grid: { top: 16, bottom: 8, left: 0, right: 12, containLabel: true },
-      xAxis: {
-        type: "time", min: start, max: end, splitNumber: 5,
-        axisLabel: { hideOverlap: true, formatter: hours === 168 ? day.format : clock.format },
-        axisPointer: { label: { formatter: ({ value }) => day.format(value) + " · " + clock.format(value) } },
-      },
-      yAxis: {
-        type: "value", scale: true, splitNumber: 4, minInterval: isTemperature ? 0.1 : 1,
-        min: ({ min }) => isTemperature ? Math.floor(min - 0.4) : Math.max(0, Math.floor(min - 2)),
-        max: ({ max }) => isTemperature ? Math.ceil(max + 0.4) : Math.min(100, Math.ceil(max + 2)),
-        axisLabel: { formatter: format },
-      },
-      tooltip: { trigger: "axis", confine: true, axisPointer: { type: "line" } },
-    };
-    chart.data = [{
-      name, type: "line", data: [...points, [end, points.at(-1)[1]]],
-      color: isTemperature ? "#238acf" : "#39aa9a", areaStyle: { opacity: 0.09 },
-      showSymbol: points.length === 1, connectNulls: false, sampling: "minmax", tooltip: { valueFormatter: format },
-    }];
-    plot.replaceChildren(chart);
-  }
-  load(24);
-}
-
 function showHeating(panel, host, signal, ui) {
   const { el, note, button, comparisonRow, heatingAction } = ui;
   const hours = panel.historyHours ?? 24;
@@ -347,9 +253,16 @@ function showHeating(panel, host, signal, ui) {
     panel.historyDate = null;
     panel.navigate(3, i);
   };
-  const periods = periodButtons(button, hours, (n) => {
-    panel.historyHours = n;
-    panel.render();
+  const periods = [6, 24, 168].map((n) => {
+    const control = button(n === 168 ? "7 j" : n + " h", () => {
+      if (hours === n) return;
+      panel.historyHours = n;
+      panel.render();
+    }, n === 168 ? "mdi:calendar-week" : "mdi:clock-outline");
+    control.variant = "neutral";
+    control.classList.toggle("selected", hours === n);
+    control.ariaPressed = hours === n;
+    return control;
   });
   const ticks = Array.from({ length: 5 }, () => el("span"));
   const notice = note("Chargement de l’historique…");
@@ -509,7 +422,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
         panel.ha.entities?.[s.entity_id]?.platform === "climate_manager",
     )?.entity_id;
   const watched = info.entities.filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
-  const humidity = watched.length === 1 ? watched[0] : panel.humiditySensor(room.climate);
+  const sensors = panel.measurementSensors(room);
+  const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
   const inputs = new Set();
   for (const item of [...room.rules, ...room.plans.slice(1)]) {
     for (const c of [item.conditions].flat()) {
@@ -519,7 +433,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       }
     }
   }
-  const ids = [...new Set([decision, room.climate, humidity, ...inputs].filter(Boolean))];
+  const ids = [...new Set([decision, room.climate, sensors.temperature, humidity, ...inputs].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
   let readings, target, heating;
   const hidden = new Set();
@@ -562,7 +476,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (signal.aborted) return;
     const until = Math.min(end, Date.now());
     readings = new Map([...inputs].map((id) => [id, pointsFor(id, (s) => numeric(s.s))]));
-    const air = pointsFor(room.climate, (s) => numeric(s.a?.current_temperature));
+    const air = sensors.temperature
+      ? pointsFor(sensors.temperature, (s) => ui.sensorTemperature(s.s, s.a))
+      : pointsFor(room.climate, (s) => numeric(s.a?.current_temperature));
     const wet = humidity
       ? pointsFor(humidity, (s) => numeric(s.s))
       : pointsFor(room.climate, (s) => numeric(s.a?.current_humidity));

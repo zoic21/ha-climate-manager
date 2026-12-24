@@ -133,6 +133,8 @@ config:
     - id: test
       name: Test
       climate: climate.test
+      temperature_sensor: sensor.test_temperature
+      humidity_sensor: sensor.test_humidity
       strategy: heating
       assignments: {idle: idle, night: night, away: away, vacation: vacances}
       profiles:

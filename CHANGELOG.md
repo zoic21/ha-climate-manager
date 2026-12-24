@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.0.3
+
+- Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur affiché. La consigne ouvre toujours le thermostat.
+- Dans **Réglages → Mesures**, chaque pièce peut utiliser un capteur de température et un capteur d’humidité de votre choix. Ces deux champs sont facultatifs.
+- Sans sélection, Climate Manager utilise le capteur du même appareil s’il est le seul de son type. À défaut, la valeur fournie par le thermostat reste visible sans lien.
+- Ces réglages sont conservés dans les exports YAML et servent aussi dans **Analyse**. Ils ne changent pas le pilotage du chauffage.
+
 ## 1.0.2
 
 - Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre l’historique de cette seule mesure. Le graphique affiche les dernières 24 h par défaut. Les périodes de 6 h et de 7 jours sont également disponibles.

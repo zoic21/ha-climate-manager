@@ -18,6 +18,7 @@ ROOM = {
     "plans",
     "rules",
 }
+MEASUREMENTS = {"temperature_sensor", "humidity_sensor"}
 SITUATIONS = {"idle", "night", "away", "vacation"}
 
 
@@ -36,7 +37,7 @@ def _list(value):
 
 def _validate_room(room):
     require(
-        isinstance(room, dict) and room.keys() == ROOM,
+        isinstance(room, dict) and room.keys() - MEASUREMENTS == ROOM,
         "Champs de pièce manquants ou inconnus",
     )
     require(
@@ -45,6 +46,16 @@ def _validate_room(room):
     )
     require(_name(room["name"]), "Nom de pièce invalide")
     require(entity_id(room["climate"], "climate"), "Thermostat invalide")
+    for key in MEASUREMENTS:
+        require(
+            room.get(key, "") == "" or entity_id(room[key], "sensor"),
+            "Capteur de mesure invalide",
+        )
+    require(
+        not room.get("temperature_sensor")
+        or room["temperature_sensor"] != room.get("humidity_sensor"),
+        "Choisissez deux capteurs distincts pour la température et l’humidité",
+    )
     contacts = _list(room["contacts"])
     require(
         all(entity_id(c, "binary_sensor") for c in contacts)

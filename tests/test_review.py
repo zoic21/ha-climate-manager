@@ -69,6 +69,9 @@ def test_reject_duplicate_heater(config):
     [
         {"unknown": True},
         {"climate": "sensor.office"},
+        {"temperature_sensor": "climate.office"},
+        {"humidity_sensor": None},
+        {"temperature_sensor": "sensor.office", "humidity_sensor": "sensor.office"},
         {"advance": -1},
         {"advance": 24.5},
     ],

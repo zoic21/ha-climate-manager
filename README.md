@@ -44,7 +44,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Si une avance est prévue pour le retour de vacances, elle figure entre parenthèses à côté de la consigne du profil associé, par exemple **17° (2 h)**. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
 
-**Pilotage**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
+**Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
 
 Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
 
@@ -79,9 +79,11 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. Sous la mesure, une goutte indique l’humidité relative du thermostat (`current_humidity`) ou, à défaut, celle de l’unique sonde d’humidité du même appareil Home Assistant. La ligne disparaît en l’absence de valeur valide.
+Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ou la pastille bleue de la vanne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
-Toucher la température ou l’humidité ouvre l’historique de la mesure choisie sur les **24 dernières heures**. Les boutons **6 h** et **7 j** permettent de changer de période. Le graphique utilise les données enregistrées par Home Assistant pour la mesure affichée, y compris lorsque l’humidité vient d’une sonde séparée. Toucher la consigne ou la pastille bleue de la vanne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
+Dans **Réglages → Mesures**, choisir si besoin une sonde de température et une sonde d’humidité, puis valider et enregistrer. Laisser un champ vide pour détecter automatiquement le capteur de ce type sur l’appareil du thermostat. Cette détection exige un seul capteur correspondant. Les deux choix sont indépendants et ne changent aucune règle de chauffage.
+
+Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et la ligne d’humidité disparaît.
 
 En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
@@ -147,7 +149,7 @@ Le graphique superpose la température mesurée et la consigne. En **Auto**, la 
 
 La zone orange sous la consigne et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Quand la consigne est inconnue ou que sa courbe est masquée, une bande en bas du graphique indique ces périodes.
 
-L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
+Les graphiques utilisent en priorité les capteurs choisis dans **Mesures** ou détectés sur le même appareil. Sans capteur dédié, la température provient du thermostat et l’humidité de l’unique sonde d’humidité liée aux conditions de la pièce ou de `current_humidity`. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
 L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur **Origine de la consigne**, le thermostat et les sondes utiles, avec **Historique** activé. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 
