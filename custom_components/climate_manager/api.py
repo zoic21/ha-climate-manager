@@ -68,17 +68,21 @@ async def handle(hass, connection, msg):
                 raise ValueError(
                     "Intégration arrêtée. Rechargez-la avant de poursuivre."
                 )
-            if action == "save":
-                await manager.replace(msg["revision"], msg["config"])
-            elif action == "mode":
-                await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
-            if action == "manual_temperature":
+            if action == "export":
+                config = manager.config
+            elif action == "import":
+                revision = manager.revision
+            elif action == "manual_temperature":
                 if msg["revision"] != manager.revision:
                     raise ValueError("Configuration modifiée. Actualisez le panneau.")
                 command = manager.ctrl.manual_command(
                     msg["room_id"], msg["temperature"], msg.get("auto_target")
                 )
             else:
+                if action == "save":
+                    await manager.replace(msg["revision"], msg["config"])
+                elif action == "mode":
+                    await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
                 result = manager.snapshot()
         if action == "manual_temperature":
             # The controller handles this user service call like any other
@@ -92,12 +96,10 @@ async def handle(hass, connection, msg):
             )
             result = None
         elif action == "export":
-            result = {
-                "yaml": await hass.async_add_executor_job(export_yaml, result["config"])
-            }
+            result = {"yaml": await hass.async_add_executor_job(export_yaml, config)}
         elif action == "import":
             result = {
-                "revision": result["revision"],
+                "revision": revision,
                 "config": await preview(hass, msg["yaml"]),
             }
         connection.send_result(msg["id"], result)

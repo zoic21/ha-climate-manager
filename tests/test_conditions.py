@@ -111,6 +111,13 @@ async def test_startup_waits_for_plug_and_keeps_manual_room(manager):
     until = manager.live_state()["startup_until"]
     assert before.timestamp() + 60 <= until <= dt_util.utcnow().timestamp() + 60
     await ctrl.async_mode("room_1", True)
+    # A TRV can briefly publish its frost setting while HA restores entities.
+    climate = other["climate"]
+    attrs = hass.states.get(climate).attributes
+    hass.states.async_set(climate, "heat", dict(attrs, temperature=5))
+    await hass.async_block_till_done()
+    assert ctrl.status["room_1"]["manual"]
+    hass.states.async_set(climate, "heat", attrs)
     hass.states.async_set("switch.shared", "on")
     await hass.async_block_till_done()
     assert ctrl.status["room_0"]["target"] == 20.5

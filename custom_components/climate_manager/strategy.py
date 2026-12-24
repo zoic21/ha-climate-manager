@@ -103,30 +103,37 @@ class Heating:
     def command(self, temperature):
         return Command(hvac_mode=self.mode, temperature=temperature)
 
+    @staticmethod
+    def _valid_reading(value):
+        # The valve's range can exceed that of profiles. Never journal a
+        # reading that could not be loaded again on the next HA start.
+        return type(value) in (int, float) and -100 <= value <= 200
+
+    def reported_temperature(self, state):
+        try:
+            value = number(state.attributes.get("temperature"))
+        except ValueError:
+            return None
+        return value if self._valid_reading(value) else None
+
     def reported(self, state):
         if state is None or state.state in MISSING:
             return None
         if state.state == "off":
             return Command(hvac_mode="off")
-        try:
-            return Command(
-                hvac_mode=state.state,
-                temperature=number(state.attributes.get("temperature")),
-            )
-        except ValueError:
+        if (value := self.reported_temperature(state)) is None:
             return None
+        return Command(hvac_mode=state.state, temperature=value)
 
     def valid_command(self, command):
         if not isinstance(command, dict):
             return False
         if command == {"hvac_mode": "off"}:
             return True
-        value = command.get("temperature")
         return (
             command.keys() == {"hvac_mode", "temperature"}
             and command["hvac_mode"] == self.mode
-            and type(value) in (int, float)
-            and -100 <= value <= 200
+            and self._valid_reading(command["temperature"])
         )
 
 

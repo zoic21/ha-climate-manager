@@ -448,6 +448,20 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(profiles.get_by_text("Avance", exact=True)).to_have_count(0)
         await expect(panel.get_by_text("Profils par pièce")).to_have_count(0)
         await fits(panel, editing=False)
+        # A save in another session can reorder or remove the selected room.
+        await profiles.locator(".comparison-row").first.click()
+        await expect(page).to_have_url(url + "/climate-manager/rooms/room_0")
+        await manager.replace(
+            manager.revision, {**manager.config, "rooms": rooms[::-1]}
+        )
+        await expect(panel).to_have_js_property("revision", manager.revision)
+        await expect(page).to_have_url(url + "/climate-manager/rooms/room_0")
+        await expect(panel.locator(".sheet-picker ha-button").first).to_have_text(
+            "Bureau 0"
+        )
+        await manager.replace(manager.revision, {**manager.config, "rooms": rooms[1:]})
+        await expect(profiles).to_be_visible()
+        await expect(page).to_have_url(url + "/climate-manager/rooms")
         await browser.close()
 
 

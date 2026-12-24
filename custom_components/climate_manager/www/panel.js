@@ -707,8 +707,9 @@ class ClimateManagerPanel extends HTMLElement {
   async connect() {
     const token = (this.session = {});
     try {
-      if (!this.dirty && !this.detail) this.load(await this.call("get"));
+      const initial = !this.dirty && !this.detail ? await this.call("get") : null;
       if (this.session !== token) return;
+      if (initial) this.load(initial);
       this.render();
       const stop = await this.ha.connection.subscribeMessage(
         (update) => {
@@ -722,18 +723,18 @@ class ClimateManagerPanel extends HTMLElement {
             this.notice.append(reload);
             return;
           }
-          const plansChanged = this.tab === 2 && !this.focusRoom && !this.dirty &&
+          const plansChanged = this.tab === 2 && !this.focusRoom &&
             this.config.rooms.some((r) => this.status[r.id]?.plan !== update.status[r.id]?.plan);
           this.status = update.status;
           this.startupUntil = update.startup_until;
-          if (plansChanged && !this.detail) this.render();
-          if (this.tab === 0 && !this.dirty && !this.detail) this.render();
+          if (!this.dirty && !this.detail && (this.tab === 0 || plansChanged)) this.render();
         },
         { type: "climate_manager/subscribe" },
       );
       if (this.session !== token) stop();
       else this.unsubscribe = stop;
     } catch (e) {
+      if (this.session !== token) return;
       this.shadowRoot.replaceChildren(
         el("style", "", style),
         card(
@@ -747,6 +748,15 @@ class ClimateManagerPanel extends HTMLElement {
   load(data) {
     if (data.version !== 4)
       throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
+    // A concurrent save may reorder or delete rooms. Never silently switch
+    // the editor to the thermostat that happens to inherit this index.
+    const id = this.initialRoom || (this.focusRoom && this.config?.rooms[this.index]?.id);
+    if (id) {
+      const index = data.config.rooms.findIndex((r) => r.id === id);
+      this.focusRoom = index >= 0;
+      this.index = Math.max(0, index);
+      this.initialRoom = null;
+    }
     this.detail = null;
     this.revision = data.revision;
     this.saved = data.config;
@@ -863,12 +873,6 @@ class ClimateManagerPanel extends HTMLElement {
     clearTimeout(this.clockTimer);
     this.readings.clear();
     const rooms = this.config.rooms;
-    if (this.initialRoom) {
-      const index = rooms.findIndex((r) => r.id === this.initialRoom);
-      this.focusRoom = index >= 0;
-      this.index = Math.max(0, index);
-      this.initialRoom = null;
-    }
     if (!rooms.length) this.focusRoom = false;
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];

@@ -1,10 +1,11 @@
 """Protocol tests with explicit timestamps. No real-time sleeps or hardware calls."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.climate_manager.controller import Controller
@@ -135,6 +136,110 @@ async def test_mode_needs_one_stable_minute(clock):
     assert calls == [16]
     await advance(30)
     assert calls == [16, 16]
+
+
+@pytest.mark.asyncio
+async def test_brief_mode_change_keeps_manual(clock):
+    ctrl, hass, _, calls, advance = clock
+    await ctrl.async_mode("a", True)
+    for mode in ("Absent", "Présent"):
+        hass.states.async_set(
+            "input_select.mode", mode, timestamp=dt_util.now().timestamp()
+        )
+        await hass.async_block_till_done()
+        await advance(20)
+    await advance(60)
+    assert ctrl.status["a"]["manual"] and not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("manual", "provisional"), [(False, 22), (True, 5)])
+async def test_valve_recovery_ignores_provisional_readings(clock, manual, provisional):
+    ctrl, hass, attrs, calls, advance = clock
+    if manual:
+        await ctrl.async_mode("a", True)
+    hass.states.async_set("climate.a", "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=provisional),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual"] is manual
+    await advance(10)
+    hass.states.async_set(
+        "climate.a", "heat", attrs, timestamp=dt_util.now().timestamp()
+    )
+    await hass.async_block_till_done()
+    await advance(20)
+    assert ctrl.status["a"]["manual"] is manual
+    assert not calls and not ctrl.status["a"]["fault"]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_five_resumes_only_after_valve_recovery(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    await ctrl.async_mode("a", True)
+    hass.states.async_set("climate.a", "unavailable")
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=5),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    await advance(29)
+    assert ctrl.status["a"]["manual"] and not calls
+    await advance(1)
+    assert not ctrl.status["a"]["manual"] and calls == [20]
+
+
+@pytest.mark.asyncio
+async def test_second_outage_and_explicit_adjustment_during_recovery(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    for _ in range(2):
+        hass.states.async_set("climate.a", "unavailable")
+        await hass.async_block_till_done()
+        assert ctrl.status["a"]["fault"] and ctrl.status["a"]["wait_until"] is None
+        hass.states.async_set(
+            "climate.a", "heat", attrs, timestamp=dt_util.now().timestamp()
+        )
+        await hass.async_block_till_done()
+        await advance(5)
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=22),
+        context=Context(user_id="user"),
+    )
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual"]
+    await advance(30)
+    assert ctrl.status["a"]["manual"] and not calls
+
+
+@pytest.mark.asyncio
+async def test_auto_resume_survives_an_update_during_journal_write(clock):
+    ctrl, hass, attrs, calls, _ = clock
+    await ctrl.async_mode("a", True)
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=22))
+    await hass.async_block_till_done()
+
+    async def changed_during_write():
+        ctrl.save = original
+        hass.states.async_set(
+            "climate.a", "heat", dict(attrs, temperature=22, min_temp=5)
+        )
+        await asyncio.sleep(0)
+
+    original = ctrl.save
+    ctrl.save = changed_during_write
+    await ctrl.async_mode("a", False)
+    await hass.async_block_till_done()
+    assert not ctrl.status["a"]["manual"]
+    assert calls == [20]
 
 
 @pytest.mark.asyncio

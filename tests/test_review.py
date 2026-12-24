@@ -354,11 +354,47 @@ async def test_import_never_enables_a_thermostat(rig, config):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["heat", "off"])
+async def test_invalid_reported_temperature_cannot_break_next_start(rig, config, mode):
+    hass, journal, *_ = rig
+    valve(hass, temperature=999)
+    if mode == "off":
+        hass.states.async_set(
+            "climate.office", "off", hass.states.get("climate.office").attributes
+        )
+    manager = Manager(hass, "invalid_reading")
+    manager.path.parent.mkdir(exist_ok=True)
+    await manager.load()
+    await manager.start()
+    try:
+        await manager.replace(0, config)
+        await hass.async_block_till_done()
+        restored = Manager(hass, "invalid_reading")
+        await restored.load()
+        assert restored.memory == manager.memory
+        if mode == "heat":
+            assert manager.ctrl.status["office"]["fault"] and not orders(journal)
+        else:
+            assert "intermediate" not in manager.memory["office"]
+            assert orders(journal) == ["set_temperature"]
+    finally:
+        await manager.stop()
+
+
+@pytest.mark.asyncio
 async def test_every_registered_command_is_admin_only(rig):
     hass, *_ = rig
     api.register(hass)
     visitor = SimpleNamespace(user=SimpleNamespace(is_admin=False))
-    for action in ("get", "save", "export", "import", "mode", "subscribe"):
+    for action in (
+        "get",
+        "save",
+        "export",
+        "import",
+        "mode",
+        "manual_temperature",
+        "subscribe",
+    ):
         name = f"climate_manager/{action}"
         handler, _ = hass.data["websocket_api"][name]
         with pytest.raises(Unauthorized):

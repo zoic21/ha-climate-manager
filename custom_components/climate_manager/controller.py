@@ -103,8 +103,8 @@ class Controller:
         self._queued = set()
         self._changed = False
         self._batch_timer = None
-        self._slots = {}
-        self._mode_at = {}
+        self._last_inputs = {}
+        self._mode_holds = {}
         self._ready_at = {}
         self._override = {}
         self._blocked = set()
@@ -117,9 +117,9 @@ class Controller:
                 self._ready_at[key] = previous._ready_at[key]
             if (
                 self.config["mode_entity"] == previous.config["mode_entity"]
-                and key in previous._mode_at
+                and key in previous._mode_holds
             ):
-                self._mode_at[key] = previous._mode_at[key]
+                self._mode_holds[key] = previous._mode_holds[key]
             if key in previous._override:
                 self._override[key] = previous._override[key]
 
@@ -300,10 +300,14 @@ class Controller:
                 # Coalescing refreshes must not lose an intervening outage.
                 planner.observe_contact(e, new, event.time_fired_timestamp)
             if e == planner.mode and before != after:
+                # Returning to the original mode before a minute elapses
+                # cancels the transition, including its automatic resume.
+                pending = self._mode_holds.pop(key, None)
                 if before not in MISSING and after not in MISSING:
-                    self._mode_at[key] = new.last_changed.timestamp() + 60
-                else:
-                    self._mode_at.pop(key, None)
+                    since = new.last_changed.timestamp()
+                    origin = pending[0] if pending and since < pending[1] else before
+                    if after != origin:
+                        self._mode_holds[key] = origin, since + 60
             if e == planner.room["climate"]:
                 # Ignore ambient readings unless a condition explicitly watches the device.
                 if (
@@ -317,17 +321,15 @@ class Controller:
                     )
                 ):
                     continue
-                if before in MISSING and after not in MISSING and old:
+                if after in MISSING:
+                    self._ready_at.pop(key, None)
+                elif before in MISSING and old:
                     self._ready_at[key] = new.last_changed.timestamp() + 30
-                strategy = planner.strategy
-                reported = strategy.reported(new)
-                if self.enabled and (
-                    before != after or reported != strategy.reported(old)
-                ):
-                    if strategy.is_resume(reported):
-                        self._override[key] = False
-                    elif new and new.context.user_id and after not in MISSING:
-                        self._override[key] = True
+                if self.enabled and after not in MISSING and new.context.user_id:
+                    strategy = planner.strategy
+                    reported = strategy.reported(new)
+                    if before != after or reported != strategy.reported(old):
+                        self._override[key] = not strategy.is_resume(reported)
             self._queue(key)
 
     @callback
@@ -369,6 +371,29 @@ class Controller:
         )
         self._timers[key] = deadline, timer
 
+    def _stabilize(self, key, stamp, status, deadline):
+        """Keep both wake-ups, displaying only the hold that ends last."""
+        mode = self._mode_holds.get(key)
+        ready = self._ready_at.get(key)
+        changed = mode is not None and stamp >= mode[1]
+        if changed:
+            del self._mode_holds[key]
+        elif mode:
+            deadline = min(deadline, mode[1])
+        if ready is not None:
+            if stamp >= ready:
+                del self._ready_at[key]
+                ready = None
+            else:
+                deadline = min(deadline, ready)
+
+        # A confirmed opening can stop heating even during a mode change.
+        if mode and not changed and status["target"] != "off":
+            ready = max(ready or 0, mode[1])
+        if ready and not status["error"]:
+            status.update(error=MODE_WAIT, wait_until=ready)
+        return changed, deadline
+
     async def _refresh(self, key):
         async with self.lock:
             self._queued.discard(key)
@@ -385,27 +410,14 @@ class Controller:
             actual = strategy.reported(device)
             status["actual"] = setpoint(actual)
 
-            # Only real schedule transitions and stable mode changes lift a hold.
-            resume = self._slots.get(key, slot) != slot or (
-                key not in self._slots and strategy.is_resume(actual)
-            )
-            self._slots[key] = slot
-            for times in (self._mode_at, self._ready_at):
-                if key not in times:
-                    continue
-                if stamp >= times[key]:
-                    times.pop(key)
-                    if times is self._mode_at:
-                        resume = True
-                else:
-                    deadline = min(deadline, times[key])
-                    if (
-                        times is self._ready_at or status["target"] != "off"
-                    ) and status["error"] in (None, MODE_WAIT):
-                        status["error"] = MODE_WAIT
-                        status["wait_until"] = max(
-                            status["wait_until"] or 0, times[key]
-                        )
+            mode_changed, deadline = self._stabilize(key, stamp, status, deadline)
+            # Show provisional readings, but never infer a manual change or a
+            # 5 °C resume from them. Explicit user actions take precedence.
+            stable = self.startup_until is None and key not in self._ready_at
+            at_resume = stable and strategy.is_resume(actual)
+            last_slot, was_resume = self._last_inputs.get(key, (slot, False))
+            self._last_inputs[key] = slot, at_resume
+            resume = mode_changed or slot != last_slot or (at_resume and not was_resume)
             status.update(enabled=self.enabled, forced=self.forced.get(key))
             if not status["error"]:
                 status["error"] = _check_device(
@@ -422,14 +434,9 @@ class Controller:
                 memory = {} if override is False else previous
                 send = check = None
             else:
-                # Keep observing inputs and explicit overrides. A provisional
-                # valve reading must neither trigger a retry nor imply Manual.
+                resume = resume or override is False
                 memory, send, check = control(
-                    previous,
-                    actual if self.startup_until is None else None,
-                    status,
-                    stamp,
-                    resume or override is False,
+                    previous, actual if stable else None, status, stamp, resume
                 )
             if (
                 send is not None
@@ -437,12 +444,8 @@ class Controller:
                 and previous.get("sent") != memory["sent"]
             ):
                 # A re-opening valve can report heat with its old target first.
-                try:
-                    memory["intermediate"] = strategy.command(
-                        number(device.attributes["temperature"])
-                    )
-                except KeyError, ValueError:
-                    pass
+                if (value := strategy.reported_temperature(device)) is not None:
+                    memory["intermediate"] = strategy.command(value)
             if check is not None:
                 deadline = min(deadline, check)
             self._arm(key, deadline)
@@ -461,6 +464,10 @@ class Controller:
                         # Another input arrived while flushing. Let its evaluation
                         # decide without counting an unsent order.
                         self.memory[key] = previous
+                        if resume:
+                            # Roll back the unsent order, not the user's return
+                            # to Auto. A newer explicit action still wins.
+                            self._override.setdefault(key, False)
                         await self.save()
                         return
                 except HomeAssistantError, OSError:
