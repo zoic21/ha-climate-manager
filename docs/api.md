@@ -12,7 +12,7 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
 | `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
 | `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le pilotage global reste indépendant. |
-| `climate_manager/manual_temperature` | `room_id` (chaîne), `revision` (entier), `temperature` (nombre en °C) | Régler directement le thermostat d’une pièce en Manuel, sans modifier la configuration ni le mode de chauffage. |
+| `climate_manager/manual_temperature` | `room_id` (chaîne), `revision` (entier), `temperature` (nombre en °C), `auto_target` (nombre en °C, en Auto uniquement) | Régler le thermostat et passer la pièce en Manuel sans modifier la configuration ni le mode de chauffage. |
 
 ### Lire les décisions
 
@@ -60,7 +60,7 @@ const updated = await hass.callWS({
 
 `save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée démarre en Auto. Si le pilotage global est actif, un ordre peut partir immédiatement. Les commandes `mode` et `save` renvoient le même format que `get`.
 
-`manual_temperature` vérifie la révision, le mode Manuel, le pilotage global actif et la compatibilité de la consigne avec le thermostat en mode `heat`. La valeur de reprise de 5 °C est réservée. La commande renvoie `null` après l’appel à `climate.set_temperature`. Attendre la mise à jour de `status[room_id].actual` pour confirmer la nouvelle consigne.
+`manual_temperature` vérifie la révision, le pilotage global actif et la compatibilité de la consigne avec le thermostat en mode `heat`. En Manuel, omettre `auto_target`. En Auto, transmettre la consigne affichée `status[room_id].target` dans `auto_target`. Si la cible a changé entre-temps ou si la température demandée est identique à cette cible, la commande est refusée. La valeur de reprise de 5 °C est réservée. La commande renvoie `null` après l’appel à `climate.set_temperature`. Attendre la mise à jour de `status[room_id].actual` pour confirmer la nouvelle consigne.
 
 En cas d’erreur `invalid_config`, lire le message et vérifier la configuration ou sa révision. Si l’intégration est indisponible (`not_loaded`), vérifier son chargement. Pour `operation_failed`, consulter les journaux Home Assistant et relire l’état avant toute nouvelle action.
 

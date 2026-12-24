@@ -109,7 +109,7 @@ const css = `
 .inspection .sheet-top{padding:6px 0;gap:6px}
 .inspection .dates,.inspection .event-selector,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
 .inspection .dates{margin-left:auto;--ha-icon-button-size:44px}
-.inspection .dates ha-button::part(base){padding-inline:12px;min-height:44px;--mdc-icon-size:18px}
+.inspection .dates ha-selector{width:172px;min-width:0}
 .inspection .dates ha-icon-button,.inspection .event-selector{color:var(--primary-color)}
 .inspection .keys{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-top:1px solid var(--divider-color)}
 .inspection .keys ha-button::part(base){padding:8px 12px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
@@ -164,7 +164,6 @@ const css = `
 }
 @container(max-width:395px){
  .inspection .sheet-top{gap:0}
- .inspection .dates ha-button::part(base){padding-inline:6px;font-size:13px}
  .inspection .rule-info{margin-left:3px;padding-left:10px}
  .inspection .key{--mdc-icon-size:16px}
  .inspection .long-temp{display:none}
@@ -380,36 +379,17 @@ export function showAnalysis(panel, room, host, signal, ui) {
     hourCycle: "h23",
   });
   const time = (stamp) => formatter.format(stamp);
-  const range = (n, date) => {
-    const next = dayOffset(date, n);
-    if (next > today) return;
+  const selectDate = (next) => {
+    if (!next || next > today || signal.aborted) return false;
     panel.historyDate = next === today ? null : next;
     panel.render();
   };
-  const day = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-    ...(date.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}),
+  const dateField = panel.selector(live ? "Aujourd’hui" : "Date", { date: {} }, date, selectDate);
+  // HA's date selector doesn't forward a maximum to its native picker.
+  dateField.addEventListener("show-dialog", ({ detail }) => {
+    if (detail.dialogTag === "ha-dialog-date-picker") detail.dialogParams.max = today;
   });
-  const dateField = button(live ? "Aujourd’hui" : day.format(Date.parse(date)), () => {
-    let value = date;
-    const selector = panel.selector(
-      "Date",
-      { date: {} },
-      date,
-      (v) => {
-        value = v;
-        ok.disabled = !v || v > today;
-      },
-      true,
-    );
-    const ok = panel.dialog(
-      "Choisir une date", "", ["Afficher", "mdi:calendar-check"], () => range(0, value), selector,
-    );
-  }, "mdi:calendar-month");
-  dateField.accessibleLabel = "Choisir une date";
-  const next = iconButton("Jour suivant", "chevron-right", () => range(1, date));
+  const next = iconButton("Jour suivant", "chevron-right", () => selectDate(dayOffset(date, 1)));
   next.disabled = live;
   const rooms = panel.saved.rooms.flatMap((r) => {
     const i = panel.config.rooms.findIndex((item) => item.id === r.id);
@@ -422,7 +402,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     el(
       "div",
       "dates",
-      iconButton("Jour précédent", "chevron-left", () => range(-1, date)),
+      iconButton("Jour précédent", "chevron-left", () => selectDate(dayOffset(date, -1))),
       dateField,
       next,
     ),

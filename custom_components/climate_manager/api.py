@@ -23,6 +23,7 @@ def register(hass):
             probatio.Required("room_id"): str,
             probatio.Required("revision"): int,
             probatio.Required("temperature"): probatio.Any(int, float),
+            probatio.Optional("auto_target"): probatio.Any(int, float),
         },
         "export": {},
         "import": {
@@ -77,13 +78,13 @@ async def handle(hass, connection, msg):
                 if msg["revision"] != manager.revision:
                     raise ValueError("Configuration modifiée. Actualisez le panneau.")
                 command = manager.ctrl.manual_command(
-                    msg["room_id"], msg["temperature"]
+                    msg["room_id"], msg["temperature"], msg.get("auto_target")
                 )
             else:
                 result = manager.snapshot()
         if action == "manual_temperature":
-            # Keep the user's context without holding the configuration lock
-            # while the device responds. Only its state confirms the new target.
+            # The controller handles this user service call like any other
+            # manual override. Only the device state confirms the new target.
             await hass.services.async_call(
                 "climate",
                 "set_temperature",

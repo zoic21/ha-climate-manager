@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from datetime import timedelta
 from time import perf_counter
 from unittest.mock import AsyncMock
@@ -288,6 +289,37 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(panel.locator(".rule-info").first).to_be_visible()
         await fits(panel, editing=False)
         assert len(streams()) == 4
+        # A single click opens HA's calendar, including on mobile. Cancelling
+        # must preserve the current history stream and the selected decision.
+        date_input = panel.locator(".dates ha-date-input")
+        await date_input.click()
+        picker = page.locator("ha-dialog-date-picker")
+        calendar = picker.locator("calendar-date")
+        await expect(calendar).to_be_visible()
+        await expect(panel.locator("ha-dialog")).to_have_count(0)
+        await expect(calendar).to_have_js_property("value", start.date().isoformat())
+        await expect(calendar).to_have_js_property(
+            "max", (start.date() + timedelta(days=1)).isoformat()
+        )
+        await picker.get_by_role("button", name="Annuler").click()
+        await expect(picker).to_be_hidden()
+        await expect(panel.locator(".rule-info").first).to_be_visible()
+        assert len(streams()) == 4
+        await date_input.click()
+        chosen = start.replace(day=2 if start.day == 1 else 1)
+        await (
+            calendar.get_by_role("button")
+            .filter(has_text=re.compile(f"^{chosen.day}$"))
+            .click()
+        )
+        await picker.get_by_role("button", name="OK", exact=True).click()
+        await expect(picker).to_be_hidden()
+        await expect(date_input).to_have_js_property("value", chosen.date().isoformat())
+        await chart.or_(
+            panel.get_by_text("Aucune mesure enregistrée pour cette journée.")
+        ).wait_for()
+        assert len(streams()) == 5
+        assert dt_util.parse_datetime(streams()[-1]["start_time"]) == chosen
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
         await page.wait_for_timeout(150)
         unsubscribed = {

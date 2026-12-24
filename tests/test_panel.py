@@ -93,7 +93,6 @@ async def test_manual_temperature_and_humidity(
     rooms = setup_rooms(hass)[:3]
     rooms[0].update(name="Séjour", climate=climate, rules=[])
     await manager.replace(0, {**manager.config, "rooms": rooms})
-    await manager.ctrl.async_mode(rooms[0]["id"], True)
     calls = asyncio.Queue()
     hass.services.async_register("climate", "set_temperature", calls.put)
     async with async_playwright() as pw:
@@ -114,7 +113,10 @@ async def test_manual_temperature_and_humidity(
         minus = card.get_by_role("button", name="Diminuer la consigne · Séjour")
         value = card.locator(".setpoint strong")
         wet = card.locator(".humidity")
-        await expect(cards.nth(1).locator(".adjustable")).to_have_count(0)
+        await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(card.get_by_text("Consigne", exact=True)).to_have_count(0)
+        await expect(cards.nth(1).locator(".adjustable")).to_be_visible()
+        await expect(cards.nth(1).locator(".reason")).to_contain_text("En attente")
         await expect(wet).to_have_text("48 %")
         await expect(plus).to_be_enabled()
         await fits(panel, editing=False)
@@ -133,6 +135,16 @@ async def test_manual_temperature_and_humidity(
         await expect(wet).to_be_hidden()
         assert (await card.bounding_box())["height"] == height
 
+        # Returning to the scheduled target before dispatch must leave Auto on.
+        await card.locator(".adjustable").evaluate("""el => {
+            const [minus, plus] = el.querySelectorAll("ha-icon-button");
+            plus.click();
+            minus.click();
+        }""")
+        await expect(value).to_have_text("18 °C")
+        await page.wait_for_timeout(450)
+        assert calls.empty()
+        await expect(card.locator(".mode")).to_have_text("Auto")
         await plus.dblclick()
         await expect(value).to_have_text("19 °C")
         await expect(plus).to_be_disabled()
@@ -142,6 +154,11 @@ async def test_manual_temperature_and_humidity(
             "entity_id": climate,
             "temperature": 19,
         }
+        await expect(card.locator(".mode")).to_have_text("Manuel")
+        await expect(card.locator(".track.suspended")).to_be_visible()
+        await expect(value).to_have_text("19 °C")
+        await expect(cards.nth(1).locator(".mode")).to_have_text("Auto")
+        assert manager.config["rooms"][0]["profiles"]["idle"]["temperature"] == 18
         await expect(card.locator(".reason")).to_contain_text("En attente")
         assert (await card.bounding_box())["height"] == height
         hass.states.async_set(
@@ -179,6 +196,29 @@ async def test_manual_temperature_and_humidity(
         hass.states.async_set(climate, "heat", dict(attrs, temperature=5.5))
         await expect(minus).to_be_disabled()
         await expect(plus).to_be_enabled()
+        hass.states.async_set(rooms[2]["climate"], "unavailable")
+        unavailable = cards.nth(2)
+        await expect(unavailable.locator("ha-alert")).to_contain_text("indisponible")
+        await expect(unavailable.locator(".reason")).not_to_contain_text("Relevée")
+        await expect(unavailable.locator(".setpoint")).to_have_text("19 °C")
+        await expect(unavailable.locator(".adjustable")).to_have_count(0)
+        # The second valve still reports 18, but the displayed Auto target is
+        # 19. A late echo of 19 must not replace the requested 18.5.
+        second = cards.nth(1)
+        lower = second.get_by_role("button", name="Diminuer la consigne · Bureau 1")
+        await lower.click()
+        call = await asyncio.wait_for(calls.get(), 5)
+        climate2 = rooms[1]["climate"]
+        assert call.data == {"entity_id": climate2, "temperature": 18.5}
+        await expect(second.locator(".mode")).to_have_text("Manuel")
+        attrs2 = hass.states.get(climate2).attributes
+        hass.states.async_set(climate2, "heat", dict(attrs2, temperature=19))
+        await hass.async_block_till_done()
+        await expect(lower).to_be_disabled()
+        await expect(second.locator(".setpoint strong")).to_have_text("18,5 °C")
+        hass.states.async_set(climate2, "heat", dict(attrs2, temperature=18.5))
+        await expect(lower).to_be_enabled()
+        await expect(second.locator(".reason")).to_have_text("Planning en pause")
         await manager.ctrl.async_enable(False)
         await expect(card.locator(".adjustable")).to_have_count(0)
         assert calls.empty()
@@ -407,7 +447,11 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
             await dialog.wait_for(state="detached")
             await expect(panel.locator(".schedules-view")).to_be_visible()
             await expect(drawer).to_have_count(0)
+            await expect(save).to_be_hidden()
+            await panel.locator('nav a[href="/climate-manager/rooms"]').click()
             await expect(save).to_be_visible()
+            await panel.locator(".profiles-view .comparison-row").first.click()
+            await expect(button("Économie")).to_be_visible()
             await page.goto(url + "/config/integrations", wait_until="domcontentloaded")
             await expect(
                 page.locator('ha-integration-card a[href$="/climate_manager"]')
@@ -693,7 +737,8 @@ async def test_create_edit_and_compare(
         if mobile:
             await click("Voir la semaine")
         await click("Lundi")
-        await fits(panel)
+        await expect(button("Enregistrer")).to_be_hidden()
+        await fits(panel, editing=False)
         # Exercise both display scales on a detached calendar. No cooling command.
         assert await panel.evaluate("""el => {
             const room = el.config.rooms[0];
@@ -903,7 +948,9 @@ async def test_create_edit_and_compare(
         await click("Valider")
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(card.get_by_role("switch")).to_be_disabled()
+        await expect(button("Enregistrer")).to_be_hidden()
         await click("Réglages")
+        await expect(button("Enregistrer")).to_be_visible()
         await section("Pilotage")
         # A concurrent save must warn the editor without overwriting local changes.
         await manager.replace(manager.revision, {**manager.config, "rooms": []})
