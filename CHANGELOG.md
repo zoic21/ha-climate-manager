@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.0.0-dev.7
+
+### Planning en pause
+
+- En **Auto**, les cartes retrouvent un fond et une bordure neutres. L’interrupteur Home Assistant et les créneaux du planning conservent leurs couleurs.
+- En **Manuel**, une icône de pause, la mention **Planning en pause** et une barre grise hachurée permettent de repérer les pièces qui ne suivent plus le planning. L’heure actuelle et le prochain changement prévu restent visibles.
+- Quand le pilotage global est arrêté, la barre est également grisée. Les mentions **Pilotage global arrêté** et **Aucune commande** distinguent cet état du mode manuel d’une pièce.
+
+Cette mise à jour concerne uniquement l’affichage. Les consignes, les règles de reprise automatique et les plannings sont inchangés.
+
 ## 1.0.0-dev.6
 
 ### Navigation sur mobile
