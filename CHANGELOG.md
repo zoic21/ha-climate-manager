@@ -1,5 +1,21 @@
 # Climate Manager
 
+## 1.0.0-dev.10
+
+### Accueil et réglages
+
+- En **Auto**, utilisez **−** et **+** pour ajuster la température affichée. L’envoi de la nouvelle consigne passe uniquement cette pièce en **Manuel**. Le planning et les profils restent inchangés. Si vous revenez à la valeur de départ avant l’envoi, la pièce reste en Auto.
+- Les tuiles affichent directement la température sans le libellé « Consigne ». Si le thermostat est indisponible, la tuile conserve l’alerte et masque « Relevée — ».
+- **Enregistrer** apparaît uniquement dans les onglets modifiés. Changer d’onglet conserve le brouillon. Un seul clic applique toutes les modifications en attente, sans fenêtre de confirmation.
+
+### Plannings et analyse
+
+- Les créneaux affichent le profil et la température, par exemple **Confort · 20,5°**. Si la place manque, seule la température apparaît. Les plages les plus courtes gardent leur couleur.
+- Le comparatif des plannings perd sa légende en bas à droite. La légende de la semaine reste disponible dans la fiche de chaque pièce.
+- Dans **Analyse**, touchez la date pour ouvrir directement le calendrier de Home Assistant. Annuler conserve le graphique et la décision sélectionnée.
+
+Après la mise à jour, redémarrez Home Assistant puis rouvrez le panneau Climate Manager.
+
 ## 1.0.0-dev.9
 
 ### Réglage manuel et suivi de la chauffe
