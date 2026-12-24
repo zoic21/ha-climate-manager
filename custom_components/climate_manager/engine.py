@@ -2,10 +2,14 @@
 
 from bisect import bisect_right
 from datetime import datetime, timedelta
+from hashlib import sha256
+
+from homeassistant.helpers.json import json_bytes
 
 from .conditions import MISSING, Conditions, number
 
 CHECKS = (30, 90, 120)
+CONTACT_WAIT = "Contact en cours de stabilisation"
 
 
 class Week:
@@ -53,6 +57,15 @@ def _return(state):
         return 0
 
 
+def _outcomes(items):
+    codes = []
+    for _, test in items:
+        codes.append(test.outcome)
+        if test.outcome == -1:
+            break
+    return codes
+
+
 class Planner:
     """Compiled dependencies and schedule for a single room."""
 
@@ -66,12 +79,37 @@ class Planner:
         room = self.room
         await self.conditions.prepare(hass, room)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
+        # A trace references positions in this exact set of rules, even across
+        # unrelated configuration edits. Never publish templates or input states.
+        definitions = [
+            room["climate"],
+            room["rules"],
+            [(p["name"], p["conditions"]) for p in room["plans"]],
+        ]
+        self.definition = sha256(json_bytes(definitions)).hexdigest()[:20]
         self.entities = self.conditions.entities | {
             room["climate"],
             *room["contacts"],
             self.mode,
             self.return_entity,
         } - {""}
+
+    def explain(self):
+        """Snapshot native outcomes only when publishing a changed decision."""
+
+        return {
+            "definition": self.definition,
+            "standard": self.standard,
+            "slot": self.selected,
+            "planned": self.room["profiles"].get(
+                self.selected or "idle", self.selected
+            ),
+            "present": self.present,
+            "closed": bool(self.room["contacts"] and self.base),
+            "base": self.base,
+            "variants": _outcomes(self.conditions.variants),
+            "rules": _outcomes(self.conditions.rules) if self.base else [],
+        }
 
     def evaluate(self, now, get_state):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
@@ -98,6 +136,7 @@ class Planner:
 
         plan = room["plans"][0]
         slot, change, following = self.weeks[plan["name"]].current_next(now)
+        self.standard = slot
         if change:
             deadlines.append(change.timestamp())
         for variant, test in self.conditions.variants:
@@ -116,8 +155,10 @@ class Planner:
             return "fixed", key
 
         next_profile, next_target = resolve(following) if change else (None, None)
+        self.selected = slot
+        self.present = False
+        self.base = None
         status = {
-            "simulation": room["simulation"],
             "plan": plan["name"],
             "next": change.isoformat() if change else None,
             "next_profile": next_profile,
@@ -136,7 +177,7 @@ class Planner:
             ready = sensor.last_changed.timestamp() + room["delay"] * 60
             if ready > stamp:
                 deadlines.append(ready)
-                status["error"] = status["error"] or "Contact en cours de stabilisation"
+                status["error"] = status["error"] or CONTACT_WAIT
             elif sensor.state == "on":
                 status.update(source="window", profile="off", target="off", error=None)
                 return status, slot, min(deadlines)
@@ -147,6 +188,7 @@ class Planner:
         if status["error"]:
             return status, slot, min(deadlines)
 
+        self.present = bool(mode and mode.state == "Présent")
         key, source = slot, "schedule"
         if mode and mode.state == "Nuit":
             key, source = "night", "night"
@@ -163,6 +205,7 @@ class Planner:
                     key, source = slot, "anticipation"
 
         profile, target = resolve(key)
+        self.base = (source, target)
         for rule, test in self.conditions.rules:
             if test.matches(get_state, slot):
                 override, value = resolve(rule.get("profil") or rule["temperature"])
@@ -184,8 +227,6 @@ def control(memory, actual, status, now, resume=False):
     target = status["target"]
     if memory.get("manual") and not resume:
         return memory, None, None
-    if status["simulation"]:
-        return {}, None, None
 
     old = memory.get("order")
     pending = "sent" in memory

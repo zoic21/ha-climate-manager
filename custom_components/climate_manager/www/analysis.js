@@ -1,0 +1,858 @@
+// Loaded only while inspecting a room. Recorder owns both retention and live updates.
+const DAY = 86400000;
+const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
+const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
+const numeric = (value) =>
+  value !== null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
+
+// Find the first instant of the HA calendar date. A day can last 23 or 25 hours.
+function midnight(date, localDate) {
+  let lo = Date.parse(date) / 60000 - 1440,
+    hi = lo + 2880;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (localDate(new Date(mid * 60000)) < date) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo * 60000;
+}
+
+function indexAt(points, at) {
+  let lo = 0,
+    hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid][0] <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+function humiditySensor(ha, room, entities) {
+  const device = ha.entities?.[room.climate]?.device_id;
+  const humidity = (id) => ha.states[id]?.attributes.device_class === "humidity";
+  const watched = entities.filter(humidity);
+  if (watched.length === 1) return watched[0];
+  if (!device) return;
+  const attached = Object.keys(ha.entities).filter(
+    (id) => ha.entities[id].device_id === device && humidity(id),
+  );
+  if (attached.length === 1) return attached[0];
+}
+
+const css = `
+.inspection{container-type:inline-size}
+.inspection .history{padding:0 12px 10px;gap:0}
+.inspection .sheet-top{padding:6px 0;flex-wrap:wrap;gap:6px}
+.inspection .sheet-picker{flex:1 0 124px}
+.inspection .dates,.inspection .event-selector,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
+.inspection .dates{margin-left:auto;--ha-icon-button-size:44px}
+.inspection .dates ha-button::part(base){padding-inline:6px;min-height:44px;--mdc-icon-size:18px}
+.inspection .dates ha-icon-button,.inspection .event-selector{color:var(--primary-color)}
+.inspection .keys{display:flex;align-items:center;flex-wrap:wrap;column-gap:16px;border-top:1px solid var(--divider-color)}
+.inspection .keys ha-button{--ha-button-height:44px}
+.inspection .keys ha-button::part(base){padding:0 3px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
+.inspection .keys .muted-series{opacity:.55;text-decoration:line-through}
+.inspection .short-temp{display:none}
+.inspection .key{width:16px;flex:none;border-top:3px solid var(--series)}
+.inspection .key.target{border-top-style:dashed}
+.inspection .key.heat{height:7px;border-radius:2px;background:var(--series)}
+.inspection .history ha-chart-base{display:block;width:100%}
+.inspection .history .muted{margin:8px 0}
+.inspection .analysis-body{display:grid;grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:12px;margin-top:12px}
+.inspection .analysis-body ha-card{gap:0;padding:0;overflow:hidden}
+.inspection .journal{--ha-row-item-padding-inline:12px;--ha-row-item-padding-block:8px;--ha-row-item-gap:9px}
+.inspection .journal .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
+.inspection .journal time{margin-right:8px}
+.inspection .journal time,.inspection .amount{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap;align-self:center}
+.inspection .journal time{font-size:13px}
+.inspection ha-list-item-button.current{background:color-mix(in srgb,var(--primary-color) 13%,transparent)}
+.inspection .detail-heading{padding:13px 15px;justify-content:space-between;min-height:53px;flex-wrap:wrap}
+.inspection .detail-heading h2{font-size:17px}
+.inspection .detail-heading .paging{display:flex;align-items:center;--ha-icon-button-size:40px}
+.inspection .detail-heading:has(.paging){padding-block:5px}
+.inspection .event-selector{display:none;--ha-icon-button-size:44px;justify-content:space-between;background:color-mix(in srgb,var(--primary-color) 11%,transparent)}
+.inspection .event-selector ha-button::part(base){height:auto;min-height:44px;padding-inline:0}
+.inspection .basis{padding:0 15px 13px;gap:10px}
+.inspection .basis .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
+.inspection .basis .muted{margin-top:3px}
+.inspection .checks{padding:10px 15px;border-top:1px solid var(--divider-color)}
+.inspection .checks h3{margin:2px 0 4px;color:var(--secondary-text-color);font-size:13px}
+.inspection .rule-button{width:100%;display:block}
+.inspection .rule-button::part(base){width:100%;padding:0;height:auto;min-height:44px;text-align:left}
+.inspection .rule-button::part(label){flex:1;color:var(--primary-text-color)}
+.inspection .rule-button .priority{width:23px;height:23px;color:var(--secondary-text-color);font-size:12px}
+.inspection .rule-button ha-icon{--mdc-icon-size:18px;color:var(--secondary-text-color)}
+.inspection .matched,.inspection .pass{color:var(--success-color)}
+.inspection .matched{background:color-mix(in srgb,var(--success-color) 10%,transparent);padding:3px 8px;border-radius:14px}
+.inspection .rule-info{border-inline-start:1px solid var(--divider-color);margin:0 0 7px 11px;padding-left:17px;display:grid;gap:7px;font-size:13px}
+.inspection .outcome{--mdc-icon-size:17px;gap:8px}
+.inspection .outcome ha-icon,.inspection .proof ha-icon{flex:none}
+.inspection .skipped{color:var(--secondary-text-color)}
+.inspection .proof{border-top:1px solid var(--divider-color);padding:12px 15px;font-size:13px;gap:9px;--mdc-icon-size:19px}
+.inspection .proof .amount{font-size:15px}
+.inspection .issue{color:var(--warning-color)}
+@container(max-width:690px){
+ .inspection .analysis-body{grid-template-columns:1fr;margin-top:10px}
+ .inspection .journal,.inspection .detail-at{display:none}
+ .inspection .event-selector{display:flex}
+ .inspection .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5px}
+ .inspection .keys ha-button::part(base){width:100%;justify-content:start;padding:0;gap:5px}
+ .inspection .history{padding-inline:9px}
+ .inspection .dates{gap:0}
+ .inspection .dates ha-icon[slot=start]{display:none}
+ .inspection .sheet-top>.room-symbol{display:none}
+ .inspection .sheet-picker ha-button::part(base){font-size:17px;min-height:44px}
+ .inspection .sheet-picker{flex-basis:100px}
+}
+@container(max-width:395px){
+ .inspection .sheet-top{gap:0}
+ .inspection .dates ha-button::part(base){padding:0;font-size:13px}
+ .inspection .rule-info{margin-left:3px;padding-left:10px}
+ .inspection .key{width:11px}
+ .inspection .long-temp{display:none}
+ .inspection .short-temp{display:inline}
+ .inspection .keys ha-button::part(base){font-size:12px}
+}
+@container(max-width:335px){.inspection .keys ha-button::part(label){line-height:1.35}.inspection .sheet-picker ha-button::part(base){font-size:15px}.inspection .dates{max-width:100%;margin-inline-start:auto}}
+`;
+
+export function showAnalysis(panel, room, host, signal, ui) {
+  const {
+    el,
+    icon,
+    iconButton,
+    dropdown,
+    button,
+    note,
+    symbol,
+    roomIcon,
+    temp,
+    profile,
+    profileIcons,
+    trackColor,
+    sources,
+    alertBox,
+    localTime,
+  } = ui;
+  const today = panel.today().date;
+  const date = panel.historyDate || today;
+  const localDate = (d) => localTime(panel.formatter, d).date;
+  const start = midnight(date, localDate),
+    end = midnight(dayOffset(date, 1), localDate);
+  const live = date === today;
+  const formatter = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: panel.zone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const time = (stamp) => formatter.format(stamp);
+  const range = (n, date) => {
+    const next = dayOffset(date, n);
+    if (next > today) return;
+    panel.historyDate = next === today ? null : next;
+    panel.render();
+  };
+  const day = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    ...(date.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}),
+  });
+  const dateField = button(live ? "Aujourd’hui" : day.format(Date.parse(date)), () => {
+    let value = date;
+    const selector = panel.selector(
+      "Date",
+      { date: {} },
+      date,
+      (v) => {
+        value = v;
+        ok.disabled = !v || v > today;
+      },
+      true,
+    );
+    const ok = panel.dialog("Choisir une date", "", "Afficher", () => range(0, value), selector);
+  });
+  dateField.accessibleLabel = "Choisir une date";
+  dateField.prepend(icon("mdi:calendar-month", "start"));
+  const next = iconButton("Jour suivant", "chevron-right", () => range(1, date));
+  next.disabled = live;
+  const picker = button(room.name);
+  picker.append(icon("mdi:chevron-down", "end"));
+  const rooms = panel.saved.rooms.flatMap((r) => {
+    const i = panel.config.rooms.findIndex((item) => item.id === r.id);
+    return i < 0 ? [] : [[r.name, () => panel.navigate(3, i), roomIcon(panel.ha, r)]];
+  });
+  const top = el(
+    "div",
+    "sheet-top",
+    symbol(roomIcon(panel.ha, room), "var(--primary-color)"),
+    el("div", "sheet-picker", dropdown(picker, rooms)),
+    el(
+      "div",
+      "dates",
+      iconButton("Jour précédent", "chevron-left", () => range(-1, date)),
+      dateField,
+      next,
+    ),
+  );
+  const graph = el("div"),
+    journal = el("ha-card", "journal"),
+    details = el("ha-card", "explanation");
+  const body = el("div", "analysis-body", journal, details);
+  const notice = el("div");
+  host.replaceChildren(el("style", "", css), el("ha-card", "history", top, notice, graph), body);
+  const info = panel.analysisInfo[room.id];
+  const decision =
+    info.sensor ||
+    Object.values(panel.ha.states).find(
+      (s) =>
+        s.attributes.room_id === room.id &&
+        panel.ha.entities?.[s.entity_id]?.platform === "climate_manager",
+    )?.entity_id;
+  const humidity = humiditySensor(panel.ha, room, info.entities);
+  const inputs = new Set();
+  for (const item of [...room.rules, ...room.plans.slice(1)]) {
+    for (const c of [item.conditions].flat()) {
+      if (c.condition !== "numeric_state" || c.enabled === false) continue;
+      for (const id of [c.above, c.below, c.entity_id]) {
+        if (typeof id === "string" && info.entities.includes(id) && inputs.size < 6) inputs.add(id);
+      }
+    }
+  }
+  const ids = [...new Set([decision, room.climate, humidity, ...inputs].filter(Boolean))];
+  const history = new Map(ids.map((id) => [id, new Map()]));
+  let readings;
+  const hidden = new Set();
+  const chart = el("ha-chart-base");
+  chart.height = "225px";
+  chart.selectMode = "point";
+  chart.zoomSlider = "never";
+  const keys = el("div", "keys");
+  let events = [],
+    series = [],
+    selected = null,
+    page = 0,
+    stop,
+    redraw,
+    timer;
+  const pageSize = 7;
+  let lastDecision, lastCount;
+  const onSelect = (stamp) => {
+    selected = stamp;
+    const i = indexAt(events, stamp);
+    page = Math.floor(Math.max(i, 0) / pageSize);
+    renderSelection(i);
+  };
+  chart.addEventListener("chart-select", (e) => {
+    if (Number.isFinite(e.detail?.start)) onSelect(Math.min(e.detail.start, Date.now()));
+  });
+  const pointsFor = (id, map) =>
+    Array.from(history.get(id) || [], ([t, s]) => [t, known(s) ? map(s) : null]).sort(
+      (a, b) => a[0] - b[0],
+    );
+  const sequence = (points, until) => {
+    if (!points.length) return points;
+    return [...points, [until, points.at(-1)[1]]];
+  };
+
+  function update() {
+    if (signal.aborted) return;
+    const until = Math.min(end, Date.now());
+    readings = new Map([...inputs].map((id) => [id, pointsFor(id, (s) => numeric(s.s))]));
+    const air = pointsFor(room.climate, (s) => numeric(s.a?.current_temperature));
+    const wet = humidity
+      ? pointsFor(humidity, (s) => numeric(s.s))
+      : pointsFor(room.climate, (s) => numeric(s.a?.current_humidity));
+    const activity = pointsFor(room.climate, (s) =>
+      s.a?.hvac_action == null ? null : Number(s.a.hvac_action === "heating"),
+    );
+    const decisions = pointsFor(decision, (s) =>
+      s.a?.room_id === room.id ? { ...s.a, source: s.s } : null,
+    );
+    events = decisions.filter(([, s]) => s);
+    const target = decisions.map(([t, s]) => [t, typeof s?.target === "number" ? s.target : null]);
+    let heatMs = 0;
+    for (let i = 0; i < activity.length; i++) {
+      if (activity[i][1]) heatMs += (activity[i + 1]?.[0] ?? until) - activity[i][0];
+    }
+    const duration = Math.round(heatMs / 60000);
+    series = [
+      ["temp", "Température", "#238acf", air],
+      ["target", "Consigne", "#e58b25", target],
+      ["humidity", "Humidité", "#39aa9a", wet],
+      ["heat", "Chauffe", "#e47556", activity],
+    ]
+      .filter(([, , , points]) => points.some(([, v]) => v !== null))
+      .map(([id, name, color, points]) => ({
+        id,
+        name,
+        color,
+        points,
+        data: sequence(points, until),
+        format: (v) =>
+          id === "heat"
+            ? Math.floor(duration / 60) + " h " + String(duration % 60).padStart(2, "0")
+            : v == null
+              ? "—"
+              : id === "humidity"
+                ? Math.round(v) + " %"
+                : temp(Math.round(v * 10) / 10),
+      }));
+    if (series.length && series.every((s) => hidden.has(s.id))) hidden.clear();
+    const i = selected === null ? events.length - 1 : indexAt(events, selected);
+    if (selected === null) page = Math.floor(Math.max(i, 0) / pageSize);
+    if (!series.length)
+      graph.replaceChildren(note("Aucune mesure enregistrée pour cette journée."));
+    else if (!chart.isConnected) graph.replaceChildren(keys, chart);
+    renderSelection(i);
+  }
+  function renderSelection(i) {
+    const stamp = selected ?? (live ? Date.now() : (events[i]?.[0] ?? end));
+    if (series.length) {
+      keys.replaceChildren(
+        ...series.map((s) => {
+          const value = s.points[indexAt(s.points, stamp)]?.[1];
+          const b = button(
+            el(
+              "span",
+              "",
+              s.id === "temp"
+                ? el(
+                    "span",
+                    "",
+                    el("span", "short-temp", "Mesure"),
+                    el("span", "long-temp", s.name),
+                  )
+                : s.name,
+              " · ",
+              s.format(value).replace(" °C", " °C"),
+            ),
+            () => {
+              if (!hidden.delete(s.id)) {
+                if (series.filter((m) => !hidden.has(m.id)).length < 2) return;
+                hidden.add(s.id);
+              }
+              renderSelection(i);
+            },
+          );
+          b.ariaPressed = !hidden.has(s.id);
+          b.classList.toggle("muted-series", hidden.has(s.id));
+          const key = el("span", "key " + s.id);
+          key.style.setProperty("--series", s.color);
+          key.slot = "start";
+          b.prepend(key);
+          return b;
+        }),
+      );
+      renderChart(stamp);
+    }
+    // Ambient samples should not rebuild the journal or collapse an open rule.
+    const current = events[i]?.[1];
+    if (lastDecision === current && lastCount === events.length) return;
+    lastDecision = current;
+    lastCount = events.length;
+    journal.hidden = !events.length;
+    renderJournal(i);
+    renderDecision(i);
+  }
+
+  function renderChart(stamp) {
+    const visible = series.filter((s) => !hidden.has(s.id));
+    const max = Math.min(end, Date.now());
+    const min = Math.max(start, Math.min(max - 3600000, ...visible.map((s) => s.points[0][0])));
+    const ink = "#788b98";
+    const humidities = visible.find((s) => s.id === "humidity")?.points;
+    const lower = humidities?.reduce((v, [, n]) => (n == null ? v : Math.min(v, n)), 100);
+    const upper = humidities?.reduce((v, [, n]) => (n == null ? v : Math.max(v, n)), 0);
+    const labels = { hideOverlap: true };
+    chart.options = {
+      animation: false,
+      useUTC: true,
+      grid: { top: 23, bottom: 9, left: 6, right: 7, containLabel: true },
+      xAxis: {
+        type: "time",
+        min,
+        max,
+        axisLabel: { formatter: time, hideOverlap: true },
+        axisPointer: { label: { formatter: ({ value }) => time(value) } },
+        splitNumber: 6,
+      },
+      yAxis: [
+        {
+          type: "value",
+          scale: true,
+          axisLabel: { ...labels, formatter: "{value} °C" },
+          splitNumber: 4,
+          minInterval: 0.5,
+          min: ({ min }) => Math.floor(min - 0.4),
+          max: ({ max }) => Math.ceil(max + 0.4),
+          show: visible.some((s) => s.id === "target" || s.id === "temp"),
+        },
+        {
+          type: "value",
+          scale: true,
+          axisLabel: { ...labels, formatter: "{value} %" },
+          minInterval: 1,
+          min: lower == null ? 0 : Math.max(0, Math.floor(lower - 4)),
+          max: upper == null ? 100 : Math.min(100, Math.ceil(upper + 4)),
+          splitNumber: 3,
+          splitLine: { show: false },
+          show: visible.some((s) => s.id === "humidity"),
+        },
+        { type: "value", show: false, min: 0, max: 1 },
+      ],
+      tooltip: {
+        trigger: "axis",
+        confine: true,
+        axisPointer: { type: "line" },
+        order: "seriesAsc",
+      },
+    };
+    chart.data = visible.map((s) => ({
+      id: s.id,
+      name: s.name,
+      type: "line",
+      data: s.data,
+      showSymbol: s.id !== "heat" && s.points.length === 1,
+      symbolSize: 6,
+      connectNulls: false,
+      step: s.id === "target" || s.id === "heat" ? "end" : false,
+      sampling: s.id === "temp" || s.id === "humidity" ? "minmax" : undefined,
+      yAxisIndex: s.id === "humidity" ? 1 : s.id === "heat" ? 2 : 0,
+      color: s.color,
+      lineStyle: {
+        width: s.id === "heat" ? 0 : s.id === "humidity" ? 1.5 : 2.4,
+        type: s.id === "target" ? "dashed" : "solid",
+        opacity: s.id === "humidity" ? 0.6 : 1,
+      },
+      ...(s.id === "heat"
+        ? {
+            data: s.data.map(([t, v]) => [t, v == null ? null : v * 0.055]),
+            areaStyle: { opacity: 0.86 },
+          }
+        : {}),
+      tooltip: {
+        valueFormatter: (v) =>
+          s.id === "heat" ? (v == null ? "—" : v ? "Oui" : "Non") : s.format(v),
+      },
+    }));
+    chart.data.push({
+      id: "cursor",
+      type: "line",
+      silent: true,
+      showSymbol: false,
+      yAxisIndex: 2,
+      data: [
+        [stamp, 0],
+        [stamp, 1],
+      ],
+      lineStyle: { color: ink, width: 1.5 },
+      endLabel: {
+        show: true,
+        formatter: time(stamp),
+        position: "top",
+        align: stamp - min > (max - min) * 0.8 ? "right" : "left",
+        offset: [0, -10],
+        color: ink,
+        fontSize: 12,
+      },
+      tooltip: { show: false },
+    });
+  }
+  function name(s) {
+    if (s.source === "disabled") return sources.disabled;
+    if (s.source === "forced") return sources.forced + " · " + profile(s.profile);
+    if (s.manual) return "Manuel";
+    if (s.rule) return s.rule;
+    if (s.source === "schedule") return profile(s.profile);
+    return sources[s.source] || "Décision";
+  }
+  function arrow(label, prev, action, disabled) {
+    const control = iconButton(label, prev ? "chevron-left" : "chevron-right", action);
+    control.disabled = disabled;
+    return control;
+  }
+  function renderJournal(i) {
+    const count = Math.ceil(events.length / pageSize);
+    const turn = (n) => {
+      page += n;
+      renderJournal(i);
+    };
+    const pages =
+      count <= 1
+        ? note(events.length + " entrée" + (events.length === 1 ? "" : "s"))
+        : el(
+            "div",
+            "paging",
+            arrow("Page précédente", true, () => turn(-1), page === 0),
+            note(page + 1 + " / " + count),
+            arrow("Page suivante", false, () => turn(1), page + 1 >= count),
+          );
+    const entries = events.slice(page * pageSize, page * pageSize + pageSize).map(([t, s], n) => {
+      const start = el("time", "", time(t));
+      start.slot = "start";
+      const mark = symbol(
+        "mdi:" + (s.rule ? "tune-variant" : profileIcons.get(s.profile) || "thermometer"),
+        trackColor(s.profile),
+      );
+      mark.slot = "start";
+      const value = el("span", "amount", temp(s.manual || s.source === "disabled" ? s.actual : s.target));
+      value.slot = "end";
+      const item = el(
+        "ha-list-item-button",
+        i === page * pageSize + n ? "current" : "",
+        start,
+        mark,
+        value,
+        icon("mdi:chevron-right", "end"),
+      );
+      item.headline = name(s);
+      item.wrapHeadline = true;
+      item.onclick = () => onSelect(t);
+      item.setAttribute("aria-label", time(t) + " · " + name(s) + " · " + value.textContent);
+      return item;
+    });
+    journal.replaceChildren(
+      el("div", "detail-heading", el("h2", "", "Journal des décisions"), pages),
+      el("ha-list-nav", "", ...entries),
+    );
+  }
+  function describe(c, slot, t) {
+    if (c.alias) return c.alias;
+    const entity = c.entity_id;
+    const id = Array.isArray(entity) ? entity[0] : entity;
+    const label = panel.ha.states[id]?.attributes.friendly_name || id;
+    const state = (v) => ({ on: "actif", off: "inactif" })[v] || String(v);
+    if (id === "schedule.internal") {
+      const expected = c.attribute === "target" ? profile(c.state) : state(c.state);
+      if (c.attribute === "target" && c.state === slot)
+        return "Créneau " + profile(slot) + " actif sur le planning interne";
+      return (
+        "Planning interne · " +
+        expected +
+        " demandé · " +
+        (slot == null ? "hors créneau" : c.attribute === "target" ? profile(slot) : "actif")
+      );
+    }
+    if (c.condition === "numeric_state" && label) {
+      const at = (entity) => {
+        const values = readings.get(entity);
+        return values?.[indexAt(values, t)]?.[1];
+      };
+      const reading = c.attribute || c.value_template ? null : at(id);
+      const bound = (v) => at(v) ?? panel.ha.states[v]?.attributes.friendly_name ?? v;
+      const unit = panel.ha.states[id]?.attributes.unit_of_measurement || "";
+      return [
+        label,
+        reading != null ? reading + " " + unit : null,
+        c.above != null ? "> " + bound(c.above) : null,
+        c.below != null ? "< " + bound(c.below) : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
+    if (c.condition === "state" && label)
+      return label + (c.attribute ? " · " + c.attribute : "") + " · " + state(c.state);
+    return (
+      {
+        and: "Groupe ET",
+        or: "Groupe OU",
+        not: "Groupe NON",
+        template: "Modèle Home Assistant",
+        time: "Horaire",
+        sun: "Soleil",
+        zone: "Zone",
+        device: "Appareil",
+      }[c.condition] ||
+      c.condition ||
+      "Condition Home Assistant"
+    );
+  }
+  function checks(title, items, codes, t, slot, s, variant) {
+    const group = el("div", "checks", el("h3", "", title));
+    items.forEach((item, j) => {
+      const code = codes[j],
+        match = code === -1;
+      const applied = match && (variant || s.source === "rule");
+      const label = applied
+        ? variant
+          ? "Retenue"
+          : "Appliquée"
+        : match
+          ? "Minimum atteint"
+          : code == null
+            ? "Non évaluée"
+            : code === -3
+              ? "Hors créneau"
+              : code === -2
+                ? "Indisponible"
+                : "Non retenue";
+      const data = el("div", "rule-info");
+      if (code === -3)
+        data.append(
+          note("Aucun créneau explicite. Le profil de repli Éco ne valide pas cette condition."),
+        );
+      else if (code === -2) data.append(note("Entrée indisponible ou condition en erreur."));
+      else if (code == null) data.append(note("Évaluation arrêtée à la première correspondance."));
+      else {
+        const conditions = [item.conditions].flat().filter((c) => c.enabled !== false);
+        conditions.forEach((c, k) => {
+          const pass = match || k < code,
+            skipped = !match && k > code;
+          const sign = icon(pass ? "mdi:check" : skipped ? "mdi:minus" : "mdi:close");
+          sign.classList.add(pass ? "pass" : skipped ? "skipped" : "issue");
+          const text = el("span", "", describe(c, slot, t));
+          const result = pass ? "Validée" : skipped ? "Non évaluée" : "Échouée";
+          text.setAttribute("aria-label", result + " · " + text.textContent);
+          data.append(el("div", "outcome", sign, text, skipped ? note(result) : null));
+        });
+        if (match && !variant) {
+          const action = item.minimum
+            ? "Minimum"
+            : item.profil
+              ? profile(item.profil)
+              : "Température fixe";
+          data.append(
+            el(
+              "div",
+              "outcome",
+              el("span", "spacer", action),
+              el("span", "amount", temp(s.analysis.base[1]) + " → " + temp(s.target)),
+            ),
+          );
+        }
+      }
+      data.hidden = !match;
+      const trigger = button(variant ? item.name : item.nom, () => {
+        data.hidden = !data.hidden;
+        update();
+      });
+      trigger.className = "rule-button";
+      const order = el("span", "priority", String(j + 1));
+      order.slot = "start";
+      const result = el("small", applied ? "matched" : "", label);
+      result.slot = "end";
+      const chevron = icon("mdi:chevron-down", "end");
+      const update = () => {
+        trigger.setAttribute("aria-expanded", String(!data.hidden));
+        chevron.icon = data.hidden ? "mdi:chevron-down" : "mdi:chevron-up";
+      };
+      update();
+      trigger.prepend(order);
+      trigger.append(result, chevron);
+      group.append(trigger, data);
+    });
+    return group;
+  }
+  function renderDecision(i) {
+    const active = events[i];
+    const trigger = button(active ? time(active[0]) + " · " + name(active[1]) : "Décisions");
+    trigger.append(icon("mdi:chevron-down", "end"));
+    const offset = Math.max(i - 25, 0);
+    const mobile = el(
+      "div",
+      "event-selector",
+      arrow("Décision précédente", true, () => onSelect(events[i - 1][0]), i < 1),
+      dropdown(
+        trigger,
+        events
+          .slice(offset, offset + 51)
+          .map(([t, s], n) => [
+            time(t) + " · " + name(s),
+            () => onSelect(t),
+            n + offset === i ? "mdi:check" : "mdi:clock-outline",
+          ]),
+      ),
+      arrow("Décision suivante", false, () => onSelect(events[i + 1][0]), i + 1 >= events.length),
+    );
+    if (!active) {
+      details.replaceChildren(
+        el(
+          "div",
+          "detail-heading",
+          note(
+            events.length
+              ? "Aucune décision à cette heure."
+              : "Aucune décision enregistrée pour cette journée.",
+          ),
+        ),
+      );
+      if (events.length) details.prepend(mobile);
+      return;
+    }
+    const [t, s] = active;
+    const a = s.analysis;
+    const paused = s.source === "disabled";
+    const title = paused
+      ? sources.disabled
+      : s.manual
+        ? "Pilotage manuel"
+        : s.target == null
+          ? "Décision en attente"
+          : "Pourquoi " + temp(s.target) + " ?";
+    const key = a?.slot == null ? "idle" : typeof a.slot === "number" ? "fixed" : a.slot;
+    const context = [
+      a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null,
+      a?.closed ? "Fenêtre fermée" : null,
+      s.source === "window" ? "Fenêtre ouverte" : null,
+      s.source === "forced" ? name(s) : null,
+    ].filter(Boolean);
+    const basis = el(
+      "div",
+      "basis",
+      symbol("mdi:" + (profileIcons.get(key) || "calendar-clock"), trackColor(key)),
+      el(
+        "div",
+        "spacer",
+        s.plan || "Planning",
+        a ? " · " + (a.slot == null ? "Éco par défaut" : profile(key)) : "",
+        context.length ? note(context.join(" · ")) : null,
+      ),
+      a ? el("span", "amount", temp(a.planned)) : null,
+    );
+    const body = [
+      mobile,
+      el(
+        "div",
+        "detail-heading",
+        el("h2", "", title),
+        el(
+          "span",
+          "muted detail-at",
+          t === start ? "En début de journée" : "Décision de " + time(t),
+        ),
+      ),
+      basis,
+    ];
+    if (paused || s.manual) {
+      body.push(note("Le thermostat conserve sa propre consigne."));
+    } else if (s.source === "forced") {
+      body.push(note("Le profil forcé est prioritaire sur le planning, le mode maison et les règles."));
+    } else if (a?.definition === info.definition) {
+      if (room.plans.length > 1)
+        body.push(checks("Variantes", room.plans.slice(1), a.variants, t, a.standard, s, true));
+      if (a.base && room.rules.length)
+        body.push(checks("Règles par ordre de priorité", room.rules, a.rules, t, a.slot, s, false));
+      if (a.base && !room.rules.length)
+        body.push(el("div", "checks", note(sources[s.source] || name(s))));
+    } else
+      body.push(
+        el(
+          "div",
+          "checks",
+          note(
+            name(s) +
+              " · " +
+              (a
+                ? "Configuration modifiée depuis cette décision."
+                : "Détail des conditions non enregistré."),
+          ),
+        ),
+      );
+    const ok = s.actual != null && s.actual === s.target;
+    const verdict = paused
+      ? "Aucun ordre transmis"
+      : s.manual
+        ? "Suivi suspendu"
+        : s.pending
+          ? "Confirmation en attente"
+          : ok
+            ? "Consigne conforme"
+            : "Écart de consigne";
+    if (s.error) body.push(alertBox(s.error, "warning"));
+    body.push(
+      el(
+        "div",
+        "proof",
+        icon(
+          s.manual || paused
+            ? "mdi:information-outline"
+            : s.pending
+              ? "mdi:clock-outline"
+              : ok
+                ? "mdi:check-circle-outline"
+                : "mdi:alert-outline",
+        ),
+        el(
+          "div",
+          "spacer",
+          verdict,
+          note(
+            a?.definition === info.definition
+              ? room.climate + " · Consigne relevée"
+              : "Consigne relevée",
+          ),
+        ),
+        el("span", "amount", temp(s.actual)),
+      ),
+    );
+    details.replaceChildren(...body);
+  }
+  function receive({ states }) {
+    if (signal.aborted) return;
+    for (const [id, rows] of Object.entries(states || {})) {
+      const buffer = history.get(id);
+      if (!buffer) continue;
+      for (const row of rows) {
+        const t = Math.max(start, Math.floor(row.lu * 1000));
+        if (t < end) buffer.set(t, row);
+      }
+    }
+    if (!redraw)
+      redraw = requestAnimationFrame(() => {
+        redraw = null;
+        update();
+      });
+  }
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (stop) stop();
+      clearTimeout(timer);
+      cancelAnimationFrame(redraw);
+    },
+    { once: true },
+  );
+  if (live) {
+    // Recorder can be behind the live state on first open. Merge by timestamp.
+    for (const id of ids) {
+      const state = panel.ha.states[id];
+      if (state)
+        history.get(id).set(Math.max(start, Date.parse(state.last_updated)), {
+          s: state.state,
+          a: state.attributes,
+        });
+    }
+    const tick = () => {
+      if (Date.now() >= end) return panel.render();
+      timer = setTimeout(
+        () => {
+          if (!document.hidden) update();
+          tick();
+        },
+        Math.min(60000, end - Date.now() + 100),
+      );
+    };
+    tick();
+    update();
+  } else graph.replaceChildren(note("Chargement de l’historique…"));
+  panel.ha.connection
+    .subscribeMessage(receive, {
+      type: "history/stream",
+      entity_ids: ids,
+      start_time: new Date(start).toISOString(),
+      end_time: new Date(end).toISOString(),
+      significant_changes_only: false,
+    })
+    .then((unsubscribe) => {
+      if (signal.aborted) unsubscribe();
+      else stop = unsubscribe;
+    })
+    .catch(() => {
+      if (signal.aborted) return;
+      notice.replaceChildren(note("Historique Home Assistant indisponible."));
+      update();
+    });
+}

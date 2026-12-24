@@ -71,13 +71,10 @@ def _parse(text):
     return data["config"]
 
 
-async def preview(hass, current, text):
+async def preview(hass, text):
     """Check all rooms without starting a controller or enabling a thermostat."""
     draft = await hass.async_add_executor_job(_parse, text)
-    active = {(r["id"], r["climate"]) for r in current["rooms"] if not r["simulation"]}
     for room in draft["rooms"]:
-        if (room["id"], room["climate"]) not in active:
-            room["simulation"] = True
         checks = Conditions()
         try:
             await checks.prepare(hass, room)

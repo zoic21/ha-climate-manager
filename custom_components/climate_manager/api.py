@@ -76,7 +76,7 @@ async def handle(hass, connection, msg):
         elif action == "import":
             result = {
                 "revision": result["revision"],
-                "config": await preview(hass, result["config"], msg["yaml"]),
+                "config": await preview(hass, msg["yaml"]),
             }
         connection.send_result(msg["id"], result)
     except (ValueError, KeyError, TypeError) as err:

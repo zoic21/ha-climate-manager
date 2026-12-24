@@ -21,7 +21,14 @@ const sources = {
   window: "Fenêtre ouverte",
   rule: "Règle",
   manual: "Manuel",
+  forced: "Profil forcé",
+  disabled: "Pilotage global arrêté",
   pending: "En attente",
+};
+const pilotState = (status) => {
+  if (!status) return "À enregistrer";
+  if (!status.enabled) return sources.disabled;
+  return status.manual ? "Suivi suspendu" : "Pilotage actif";
 };
 const colors = new Map(
   Object.entries({
@@ -193,7 +200,7 @@ function roomIcon(hass, room) {
   if (/bureau/.test(name)) return "mdi:desk";
   if (/enfant/.test(name)) return "mdi:teddy-bear";
   if (/chambre/.test(name)) return "mdi:bed-double";
-  if (/bain|douche|sdb/.test(name)) return "mdi:shower-head";
+  if (/bain|douche|sdb|salle d.eau/.test(name)) return "mdi:shower-head";
   return "mdi:home-thermometer-outline";
 }
 
@@ -265,7 +272,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .mode::part(label){margin:0;font:500 14px/1.2 var(--primary-font-family,sans-serif)}
 .room-title{flex:1}
 .room-title h2{font-size:18px;line-height:1.25}
-.room-title .sim{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
+.room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
 .values{gap:12px;margin:18px 0 10px}
 .value{flex:1;display:grid;line-height:1.3;gap:2px}
 .value+.value{padding-left:22px;border-left:1px solid var(--divider-color)}
@@ -297,7 +304,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 }
 .sheet-picker small{display:flex;align-items:center;gap:6px}
 .sheet-picker small::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--success-color)}
-.sheet-picker small.sim::before{background:var(--primary-color)}
+.sheet-picker small.paused::before{background:var(--primary-color)}
 .sheet{gap:14px}
 .sheet-side{display:grid;gap:14px}
 .sheet ha-card{gap:0;padding:0;overflow:hidden;--ha-row-item-gap:10px;--ha-row-item-padding-inline:16px;--ha-row-item-padding-block:10px}
@@ -447,6 +454,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.ha && !this.session) this.connect();
   }
   disconnectedCallback() {
+    this.analysis?.abort();
     clearTimeout(this.clockTimer);
     this.session = null;
     this.unsubscribe?.();
@@ -465,13 +473,15 @@ class ClimateManagerPanel extends HTMLElement {
         (update) => {
           if (this.session !== token || this.busy) return;
           if (this.revision !== update.revision) {
+            if (!this.dirty && !this.detail && !this.shadowRoot.querySelector("ha-dialog"))
+              return this.reload();
             this.message(
               "Configuration modifiée ailleurs. Rechargez pour obtenir la nouvelle version.",
             );
             return;
           }
           this.status = update.status;
-          if ([0, 3].includes(this.tab) && !this.dirty && !this.detail) this.render();
+          if (this.tab === 0 && !this.dirty && !this.detail) this.render();
         },
         { type: "climate_manager/subscribe" },
       );
@@ -491,6 +501,8 @@ class ClimateManagerPanel extends HTMLElement {
   load(data) {
     this.detail = null;
     this.revision = data.revision;
+    this.saved = data.config;
+    this.analysisInfo = data.analysis;
     this.config = structuredClone(data.config);
     this.status = data.status;
     this.dirty = false;
@@ -550,10 +562,10 @@ class ClimateManagerPanel extends HTMLElement {
         this.tab = 0;
         this.scrollTop = 0;
       });
-    if (this.config.rooms.some((r) => !r.simulation)) {
+    if (this.config.rooms.length) {
       this.dialog(
         "Confirmer le pilotage",
-        "Les pièces hors simulation pourront être pilotées immédiatement. Avez-vous arrêté leurs anciens automatismes ?",
+        "Une consigne peut être envoyée immédiatement. Avez-vous arrêté les anciens automatismes des pièces concernées ?",
         "Enregistrer",
         save,
       );
@@ -575,6 +587,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.nav.children[this.tab].scrollIntoView({ block: "nearest", inline: "center" });
   }
   render() {
+    this.analysis?.abort();
     clearTimeout(this.clockTimer);
     this.readings.clear();
     const rooms = this.config.rooms;
@@ -695,10 +708,46 @@ class ClimateManagerPanel extends HTMLElement {
       );
       return;
     }
-    if (this.tab === 0 || this.tab === 3) {
-      this.overview();
+    if (this.tab === 3) {
+      if (this.dirty) this.main.append(note("Analyse de la dernière configuration enregistrée."));
+      const current = this.saved.rooms.find((r) => r.id === room.id);
+      if (!current) {
+        this.main.append(
+          card("Analyse", note("Enregistrez cette pièce pour commencer son historique.")),
+        );
+        return;
+      }
+      const host = el("div", "inspection", note("Chargement de l’historique…"));
+      this.main.append(host);
+      const { signal } = (this.analysis = new AbortController());
+      import("./analysis.js")
+        .then(({ showAnalysis }) => {
+          if (!signal.aborted)
+            showAnalysis(this, current, host, signal, {
+              el,
+              icon,
+              iconButton,
+              dropdown,
+              button,
+              note,
+              symbol,
+              roomIcon,
+              temp,
+              profile,
+              profileIcons,
+              trackColor,
+              sources,
+              alertBox,
+              localTime,
+            });
+        })
+        .catch(() => {
+          if (!signal.aborted)
+            host.replaceChildren(alertBox("Analyse indisponible. Rechargez le panneau."));
+        });
       return;
     }
+    if (this.tab === 0) return this.overview();
     if (this.tab === 1) return this.roomEditor(room);
     this.planning(room);
   }
@@ -736,13 +785,13 @@ class ClimateManagerPanel extends HTMLElement {
     };
     if (!this.dirty) tick(today);
     this.main.append(
-      el("h1", "", this.tab === 3 ? "Analyse des décisions" : "Chauffage par pièce"),
+      el("h1", "", "Chauffage par pièce"),
       grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))),
     );
   }
   roomCard(r, i, today) {
     const s = this.status[r.id] || {};
-    const simulation = s.simulation ?? r.simulation;
+    const paused = s.enabled === false;
     const mode = el("ha-switch", "mode", s.manual ? "Manuel" : "Auto");
     mode.checked = !s.manual;
     mode.disabled = this.dirty || !this.status[r.id];
@@ -765,8 +814,8 @@ class ClimateManagerPanel extends HTMLElement {
         el("h2", "", r.name),
         el(
           "small",
-          simulation ? "sim" : "",
-          simulation ? "Simulation" : s.manual ? "Suivi suspendu" : "Pilotage actif",
+          paused ? "paused" : "",
+          pilotState(this.status[r.id]),
         ),
       ),
       mode,
@@ -783,17 +832,19 @@ class ClimateManagerPanel extends HTMLElement {
       el(
         "div",
         "value",
-        el("small", "", s.manual ? "Consigne relevée" : "Consigne"),
-        el("strong", "", temp(s.manual ? s.actual : s.target)),
+        el("small", "", paused || s.manual ? "Consigne relevée" : "Consigne"),
+        el("strong", "", temp(paused || s.manual ? s.actual : s.target)),
       ),
       el("div", "value", el("small", "", "Mesurée"), measured),
     );
-    const source = s.rule || sources[s.source] || "À enregistrer";
+    const source = paused ? "Aucune commande" : s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile && profile(s.profile);
     const caption = name && name !== source ? name + " · " + source : source;
     const reason = row(
       el("span", "", caption),
-      !s.manual && s.actual !== s.target ? el("small", "", "Relevée " + temp(s.actual)) : null,
+      !paused && !s.manual && s.actual !== s.target
+        ? el("small", "", "Relevée " + temp(s.actual))
+        : null,
       s.pending ? el("ha-badge", "", "En attente") : null,
     );
     reason.classList.add("reason");
@@ -825,25 +876,6 @@ class ClimateManagerPanel extends HTMLElement {
       reason,
       info,
       s.error ? alertBox(s.error) : null,
-      this.tab === 3 ? note(r.climate + " · Consigne relevée " + temp(s.actual)) : null,
-      this.tab === 3
-        ? note(
-            "Planning · " +
-              (s.plan || "—") +
-              " · " +
-              (s.pending
-                ? "Confirmation en attente"
-                : s.manual
-                  ? "Suivi suspendu"
-                  : simulation
-                    ? "Aucun ordre transmis"
-                    : s.error
-                      ? "Contrôle nécessaire"
-                      : s.actual === s.target
-                        ? "Consigne conforme"
-                        : "Écart de consigne"),
-          )
-        : null,
       el("div", "room-actions", settings, planning),
     );
     room.style.setProperty(
@@ -972,7 +1004,6 @@ class ClimateManagerPanel extends HTMLElement {
         climate: "",
         contacts: [],
         delay: 2,
-        simulation: true,
         profiles: { home: 20.5, idle: 19, night: 19, away: 18.5 },
         advance: 0,
         plans: [{ name: "Standard", conditions: [], week: newWeek() }],
@@ -1098,7 +1129,7 @@ class ClimateManagerPanel extends HTMLElement {
     );
   }
   pilot(r, creating = false) {
-    const data = { name: r.name, climate: r.climate, simulation: r.simulation };
+    const data = { name: r.name, climate: r.climate };
     this.openDetail(
       creating ? "Ajouter une pièce" : "Pilotage",
       () => [
@@ -1106,25 +1137,15 @@ class ClimateManagerPanel extends HTMLElement {
           [
             { name: "name", label: "Nom de la pièce", required: true, selector: { text: {} } },
             { ...entityField("climate", "Thermostat", "climate"), required: true },
-            {
-              name: "simulation",
-              label: "Simulation · aucune commande",
-              selector: { boolean: {} },
-            },
           ],
           { ...data },
-          ({ name, climate, simulation }, form) => {
+          ({ name, climate }) => {
             data.name = name || "";
-            data.simulation = !!simulation;
-            if ((climate || "") !== data.climate) {
-              data.climate = climate || "";
-              data.simulation = true;
-              form.data = { ...data };
-            }
+            data.climate = climate || "";
           },
         ),
         alertBox(
-          "Avant de désactiver la simulation, arrêtez l’ancien pilotage de cette pièce.",
+          "Arrêtez l’ancien pilotage de cette pièce avant d’enregistrer.",
           "info",
         ),
       ],
@@ -1361,12 +1382,6 @@ class ClimateManagerPanel extends HTMLElement {
     plan.classList.add("plan-button");
     plan.prepend(icon("mdi:calendar-month", "start"));
     const status = this.status[r.id];
-    const pending = r.simulation !== (status?.simulation ?? true);
-    const state = r.simulation
-      ? "Simulation"
-      : status?.manual
-        ? "Suivi suspendu"
-        : "Pilotage actif";
     return el(
       "ha-card",
       "sheet-top",
@@ -1375,11 +1390,7 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "sheet-picker",
         choose,
-        el(
-          "small",
-          r.simulation || pending ? "sim" : "",
-          pending ? (r.simulation ? "Simulation à confirmer" : "Pilotage à confirmer") : state,
-        ),
+        el("small", status?.enabled === false ? "paused" : "", pilotState(status)),
       ),
       plan,
       options,
@@ -1910,7 +1921,7 @@ class ClimateManagerPanel extends HTMLElement {
             "div",
             "",
             el("strong", "", r.name),
-            note(r.climate + (r.simulation ? " · Simulation" : " · Pilotage actif")),
+            note(r.climate),
           ),
         ),
       );

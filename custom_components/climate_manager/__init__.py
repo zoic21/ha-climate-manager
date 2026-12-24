@@ -10,10 +10,18 @@ from homeassistant.helpers import config_validation as cv
 
 from . import api
 from .const import DOMAIN, PANEL
+from .entity import setup_devices
 from .manager import Manager, storage_path
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.SWITCH,
+    Platform.SELECT,
+    Platform.NUMBER,
+    Platform.BUTTON,
+]
 
 
 async def async_setup(hass, config):
@@ -21,10 +29,11 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
-                f"/{DOMAIN}/panel.js",
-                str(Path(__file__).parent / "www/panel.js"),
+                f"/{DOMAIN}/{script}",
+                str(Path(__file__).parent / "www" / script),
                 False,
             )
+            for script in ("panel.js", "analysis.js")
         ]
     )
     api.register(hass)
@@ -35,6 +44,7 @@ async def async_setup_entry(hass, entry):
     manager = Manager(hass, entry.entry_id)
     await manager.load()
     entry.runtime_data = manager
+    setup_devices(hass, entry)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL,

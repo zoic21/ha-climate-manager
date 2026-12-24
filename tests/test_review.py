@@ -24,7 +24,6 @@ def config():
         "id": "office",
         "name": "Bureau",
         "climate": "climate.office",
-        "simulation": False,
         "contacts": [],
         "delay": 2,
         "profiles": {"home": 20.5, "idle": 18, "night": 17, "away": 16},
@@ -43,9 +42,9 @@ def config():
     return {"mode_entity": "", "return_entity": "", "rooms": [room]}
 
 
-def test_reject_duplicate_heater_even_in_simulation(config):
+def test_reject_duplicate_heater(config):
     other = deepcopy(config["rooms"][0])
-    other.update(id="other", name="Autre", simulation=True)
+    other.update(id="other", name="Autre")
     config["rooms"].append(other)
     with pytest.raises(ValueError):
         validate(config)
@@ -54,8 +53,7 @@ def test_reject_duplicate_heater_even_in_simulation(config):
 @pytest.mark.parametrize(
     "change",
     [
-        {"simulation": "false"},
-        {"simulation": 0},
+        {"unknown": True},
         {"climate": "sensor.office"},
         {"advance": -1},
         {"advance": 24.5},
@@ -184,11 +182,8 @@ async def test_missing_contact_blocks_heating_and_stopped_controller_stays_stopp
     await hass.async_block_till_done()
     assert orders(journal) == ["set_temperature"]
     await stop()
-    config["rooms"][0]["simulation"] = True
-    controller = await start()
     hass.states.async_set("binary_sensor.window", "on", timestamp=time.time() - 130)
     await hass.async_block_till_done()
-    assert controller.status["office"]["target"] == "off"
     assert orders(journal) == ["set_temperature"]
 
 
@@ -213,13 +208,7 @@ async def test_unsupported_target_never_sent(rig, changes):
 async def test_import_never_enables_a_thermostat(rig, config):
     hass, journal, *_ = rig
     backup = export_yaml(config)
-    assert await preview(hass, config, backup) == config
-    for changes in ({"simulation": True}, {"id": "new"}, {"climate": "climate.other"}):
-        current = deepcopy(config)
-        current["rooms"][0].update(changes)
-        draft = await preview(hass, current, backup)
-        assert draft["rooms"][0]["simulation"]
-    assert not config["rooms"][0]["simulation"]
+    assert await preview(hass, backup) == config
     assert not journal
 
 
@@ -247,12 +236,6 @@ async def test_failed_activation_cannot_silently_enable_heating(
     await manager.load()
     await manager.start()
     try:
-        draft = deepcopy(config)
-        draft["rooms"][0]["simulation"] = True
-        await manager.replace(0, draft)
-        with pytest.raises(ValueError):
-            await manager.replace(0, config)  # another editor still has revision 0
-        assert manager.config == draft
         real_save = manager_module.save_json
         writes = 0
 
@@ -270,7 +253,7 @@ async def test_failed_activation_cannot_silently_enable_heating(
             # A rejected edit must not switch to real control on the next boot.
             restored = Manager(hass, "review")
             await restored.load()
-            assert restored.config["rooms"][0]["simulation"] is True
+            assert not restored.config["rooms"]
         else:
             assert manager.ctrl.status["office"]["error"]
         await hass.async_block_till_done()
@@ -289,10 +272,7 @@ async def test_failed_activation_cannot_silently_enable_heating(
         await restored.start()
         await hass.async_block_till_done()
         assert not orders(journal)
-        assert (
-            restored.config["rooms"][0]["simulation"]
-            or restored.ctrl.status["office"]["manual"]
-        )
+        assert not restored.config["rooms"] or restored.ctrl.status["office"]["manual"]
     finally:
         await restored.stop()
 
@@ -309,10 +289,9 @@ async def test_renaming_room_preserves_house_mode_stabilization(rig, config, tmp
     await manager.load()
     await manager.start()
     try:
-        draft = deepcopy(config)
-        draft["rooms"][0]["simulation"] = True
-        await manager.replace(0, draft)
-        await manager.replace(manager.revision, config)
+        await manager.replace(0, config)
+        with pytest.raises(ValueError, match="ailleurs"):
+            await manager.replace(0, config)
         hass.states.async_set("input_select.house", "Absent")
         await hass.async_block_till_done()
         assert not orders(journal)

@@ -12,7 +12,7 @@ from custom_components.climate_manager.engine import control
 
 
 def cycle(memory, actual, now, target=20.5, **overrides):
-    status = {"target": target, "simulation": False, "error": None, **overrides}
+    status = {"target": target, "error": None, **overrides}
     return control(memory, actual, status, now)
 
 
@@ -39,7 +39,7 @@ def test_missed_intervals_do_not_cause_bursts_or_loop_at_timeout():
     memory, sent, wake = cycle(memory, 18, 98)
     assert (sent, wake) == (20.5, 120)
     assert cycle(memory, 18, 100)[1:] == (None, 120)
-    status = {"target": 20.5, "simulation": False, "error": None}
+    status = {"target": 20.5, "error": None}
     assert control(memory, 18, status, 120)[1:] == (None, 1800)
     assert status["error"]
     assert cycle(memory, 18, 1800)[1:] == (20.5, 1830)
@@ -51,7 +51,6 @@ def test_new_target_gets_own_deadlines_and_tolerates_previous_reply():
     assert (sent, wake) == ("off", 40)
     assert cycle(memory, 20.5, 20, target="off")[1:] == (None, 40)
     assert cycle(memory, 22, 20, target="off")[0] == {"manual": True}
-    assert cycle(memory, 18, 40, simulation=True) == ({}, None, None)
 
 
 @pytest_asyncio.fixture
@@ -65,7 +64,6 @@ async def clock(tmp_path, monkeypatch):
     room = {
         "id": "a",
         "climate": "climate.a",
-        "simulation": False,
         "contacts": [],
         "delay": 0,
         "plans": [{"name": "Normal", "week": [[]] * 7, "conditions": []}],
