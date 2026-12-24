@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.0.0-dev.8
+
+### Noms longs sur mobile
+
+- Dans **Plannings**, **Pièces** et **Analyse**, les commandes passent à la ligne quand le nom de la pièce manque de place. Sur un écran de 402 px, « Chambre principale » reste sur une ligne au-dessus du sélecteur « Standard ».
+- Sur l’accueil et dans les profils, l’interrupteur ou le réglage de température peut descendre sous un libellé long. Dans le comparatif des plannings, le nom de la variante s’affiche sous celui de la pièce.
+- La graduation **24 h** reste dans la barre du planning du jour. Le libellé **Planning** tient dans la navigation des petits écrans.
+
+Cette préversion inclut l’affichage **Planning en pause** de la dev.7. Après la mise à jour, redémarrez Home Assistant puis rouvrez le panneau.
+
 ## 1.0.0-dev.7
 
 ### Planning en pause
