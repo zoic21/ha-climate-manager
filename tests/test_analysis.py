@@ -76,13 +76,19 @@ async def test_history(climate_server, monkeypatch, engine, width):
     record(sensor, "schedule", dict(idle, pending=False, actual=18), 641)
     attrs = hass.states.get("climate.room_0").attributes
     for m in range(5, 1440, 5):
+        # Two cycles straddling a manual adjustment, gaps and an automatic rule.
+        action = "idle"
+        if 305 <= m < 330:
+            action = "preheating"
+        elif 550 <= m < 585:
+            action = "heating"
         record(
             "climate.room_0",
             "heat",
             {
                 **attrs,
                 "current_temperature": 18 + (m % 120) / 120,
-                "hvac_action": "heating" if 560 <= m < 620 else "idle",
+                "hvac_action": action,
             },
             m,
         )
@@ -171,7 +177,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await panel.get_by_role("button", name="7 j", exact=True).click()
         await expect(rows.first.locator(".totals strong")).to_have_text("1 h 00")
         await expect(rows.first.locator(".unknown").first).to_be_attached()
-        await expect(rows.first.locator(".heating")).to_have_count(1)
+        await expect(rows.first.locator(".heating")).to_have_count(2)
         await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
         await rows.first.click()
@@ -201,6 +207,40 @@ async def test_history(climate_server, monkeypatch, engine, width):
         }
         assert dt_util.parse_datetime(query["start_time"]) == start
         assert query["significant_changes_only"] is False
+
+        async def areas(series):
+            return await chart.evaluate(
+                """(el, [id, start]) => {
+                    const minutes = t => (t - start) / 60000;
+                    return el.data.find(s => s.id === id).markArea.data.map(
+                        ([a, b]) => [minutes(a.xAxis), minutes(b.xAxis), b.yAxis]
+                    );
+                }""",
+                [series, start.timestamp() * 1000],
+            )
+
+        assert await areas("target") == [
+            [310, 311, 20.5],
+            [312, 315, 20.5],
+            [315, 320, 21],
+            [325, 330, 20.5],
+            [550, 560, 18],
+            [560, 585, 19],
+        ]
+        assert [span[:2] for span in await areas("heat")] == [
+            [305, 310],
+            [311, 312],
+            [320, 325],
+        ]
+        heat = panel.get_by_role("button", name="Chauffe · 1 h 00")
+        await heat.click()
+        assert await areas("target") == []
+        await heat.click()
+        target = panel.locator(".keys ha-button").filter(has_text="Consigne")
+        await target.click()
+        assert [span[:2] for span in await areas("heat")] == [[305, 330], [550, 585]]
+        await target.click()
+
         # Both the chart and its native tooltip must use HA time even when
         # the browser is in a different time zone.
         assert await chart.evaluate(
@@ -212,9 +252,12 @@ async def test_history(climate_server, monkeypatch, engine, width):
             (start + timedelta(minutes=560)).timestamp() * 1000,
         ) == ["09:20", "09:20"]
         # A grouped row never replaces the raw reading under the chart cursor.
-        for minute, message in [
-            (311, "Thermostat ou consigne indisponible"),
-            (641, "Consigne conforme"),
+        for minute, message, value in [
+            (310, "Pilotage manuel", "20,5 °C"),
+            (311, "Thermostat ou consigne indisponible", "—"),
+            (315, "Pilotage manuel", "21 °C"),
+            (640, "Confirmation en attente", "18 °C"),
+            (641, "Consigne conforme", "18 °C"),
         ]:
             await chart.evaluate(
                 """(el, start) => el.dispatchEvent(new CustomEvent("chart-select",
@@ -222,6 +265,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
                 (start + timedelta(minutes=minute)).timestamp() * 1000,
             )
             await expect(panel.locator(".explanation")).to_contain_text(message)
+            await expect(target).to_have_text(f"Consigne · {value}")
         await fits(panel, editing=False)
         if width < 600:
             await panel.get_by_role("button", name="Décision précédente").tap()

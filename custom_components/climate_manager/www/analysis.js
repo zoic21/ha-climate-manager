@@ -4,6 +4,7 @@ const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString(
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
 const numeric = (value) =>
   value !== null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
+const setpoint = (s) => (s.manual || s.source === "disabled" ? s.actual : s.target);
 
 // Find the first instant of the HA calendar date. A day can last 23 or 25 hours.
 function midnight(date, localDate) {
@@ -250,6 +251,30 @@ function heatWindow(samples, start, end) {
   return { spans, heatedMs, knownMs };
 }
 
+// A setpoint may change mid-cycle, independently of the valve's activity.
+// Split the fill at those instants. Without a visible setpoint, use the
+// activity axis for a small band instead of inventing a temperature.
+function heatingAreas(spans, targets, color) {
+  const area = (opacity) => ({
+    silent: true, label: { show: false }, itemStyle: { color, opacity }, data: [],
+  });
+  const target = area(0.28);
+  const heat = area(0.86);
+  for (const { from, until, value } of spans) {
+    if (value !== 1) continue;
+    let t = from;
+    while (t < until) {
+      const i = indexAt(targets, t);
+      const end = Math.min(until, targets[i + 1]?.[0] ?? until);
+      const degrees = targets[i]?.[1];
+      const section = degrees == null ? heat : target;
+      section.data.push([{ xAxis: t }, { xAxis: end, yAxis: degrees ?? 0.055 }]);
+      t = end;
+    }
+  }
+  return { target, heat };
+}
+
 function showHeating(panel, host, signal, ui) {
   const { el, note, button, comparisonRow } = ui;
   const hours = panel.historyHours ?? 24;
@@ -462,7 +487,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   const ids = [...new Set([decision, room.climate, humidity, ...inputs].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
-  let readings, target;
+  let readings, target, heating;
   const hidden = new Set();
   const chart = el("ha-chart-base");
   chart.height = "240px";
@@ -515,9 +540,18 @@ export function showAnalysis(panel, room, host, signal, ui) {
       );
       snapshots = decisions.filter(([, s]) => s);
       events = journalEvents(snapshots);
-      target = decisions.map(([t, s]) => [t, typeof s?.target === "number" ? s.target : null]);
+      target = [];
+      for (const [t, s] of decisions) {
+        const degrees = s ? numeric(setpoint(s)) : null;
+        const last = target.at(-1)?.[1];
+        if (degrees === last) continue;
+        // ECharts ends a step at the preceding sample when it encounters null.
+        // Hold the last setpoint up to the gap, never across it.
+        if (degrees === null && last != null) target.push([t, last]);
+        target.push([t, degrees]);
+      }
     }
-    const { heatedMs } = heatWindow(activity, start, until);
+    heating = heatWindow(activity, start, until);
     series = [
       ["temp", "Température", "#238acf", air],
       ["target", "Consigne", "#e58b25", target],
@@ -533,7 +567,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         data: sequence(points, until),
         format: (v) =>
           id === "heat"
-            ? durationLabel(heatedMs)
+            ? durationLabel(heating.heatedMs)
             : v == null
               ? "—"
               : id === "humidity"
@@ -601,6 +635,12 @@ export function showAnalysis(panel, room, host, signal, ui) {
 
   function renderChart(stamp) {
     const visible = series.filter((s) => !hidden.has(s.id));
+    const heat = visible.find((s) => s.id === "heat");
+    const areas = heatingAreas(
+      heat ? heating.spans : [],
+      visible.find((s) => s.id === "target")?.points ?? [],
+      heat?.color,
+    );
     const max = Math.min(end, Date.now());
     const min = Math.max(start, Math.min(max - 3600000, ...visible.map((s) => s.points[0][0])));
     const ink = "#788b98";
@@ -668,12 +708,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         type: s.id === "target" ? "dashed" : "solid",
         opacity: s.id === "humidity" ? 0.6 : 1,
       },
-      ...(s.id === "heat"
-        ? {
-            data: s.data.map(([t, v]) => [t, v == null ? null : v * 0.055]),
-            areaStyle: { opacity: 0.86 },
-          }
-        : {}),
+      markArea: areas[s.id],
       tooltip: {
         valueFormatter: (v) =>
           s.id === "heat" ? (v == null ? "—" : v ? "Oui" : "Non") : s.format(v),
@@ -734,7 +769,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const entries = events.slice(page * pageSize, page * pageSize + pageSize).map(([t, s], n) => {
       const start = el("time", "", time(t));
       start.slot = "start";
-      const degrees = s.manual || s.source === "disabled" ? s.actual : s.target;
+      const degrees = setpoint(s);
       const mark = symbol(
         s.rule ? "mdi:tune-variant" : "mdi:thermometer",
         temperatureColor(s.strategy ?? room.strategy, degrees),

@@ -125,7 +125,11 @@ Sélectionner la ligne d’une pièce, puis choisir le jour à examiner. Toucher
 
 Le journal regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher le graphique permet de consulter les relevés d’origine, y compris pendant cette interruption.
 
-Le graphique natif superpose la température mesurée et la consigne calculée. Les bandes de chauffe et le cumul reposent exclusivement sur les périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
+Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel** ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
+
+La zone orange sous la consigne et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Quand la consigne est inconnue ou que sa courbe est masquée, une bande en bas du graphique indique ces périodes.
+
+L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
 L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur **Origine de la consigne**, le thermostat et les sondes utiles, avec **Historique** activé. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 
