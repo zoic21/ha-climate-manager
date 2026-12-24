@@ -5,6 +5,7 @@ import os
 from datetime import timedelta
 from time import perf_counter
 from unittest.mock import AsyncMock
+from urllib.parse import urljoin
 
 import pytest
 from benchmark_conditions import setup_rooms
@@ -92,7 +93,17 @@ async def test_history(climate_server, monkeypatch, engine, width):
             lambda ws: ws.on("framesent", lambda msg: frames.append(json.loads(msg))),
         )
         page.set_default_timeout(10000)
+        # Simulate the unversioned panel remaining in an open tab after an upgrade.
+        await page.add_init_script(
+            "customElements.define('climate-manager-panel', class extends HTMLElement {});"
+        )
+        scripts = set()
+        page.on("request", lambda req: scripts.add(req.url))
         panel = await open_panel(page, hass, url)
+        module = await panel.evaluate("el => el.panel.config._panel_custom.module_url")
+        assert url + module in scripts
+        assert urljoin(url + module, "drawer.js") in scripts
+        assert urljoin(url + module, "analysis.js") not in scripts
 
         def streams():
             return [
@@ -134,6 +145,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(rows.first.locator(".heat-track span").first).to_be_attached()
         await fits(panel, editing=False)
         assert len(streams()) == 1
+        assert urljoin(url + module, "analysis.js") in scripts
         assert set(streams()[0]["entity_ids"]) == {r["climate"] for r in rooms}
         await panel.get_by_role("button", name="7 j", exact=True).click()
         await expect(rows.first.locator(".totals strong")).to_have_text("1 h 00")

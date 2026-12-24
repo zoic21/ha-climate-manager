@@ -2,11 +2,15 @@
 
 import asyncio
 from types import SimpleNamespace
+from urllib.parse import urljoin
 
 import aiohttp
 import pytest
 import yaml
+from homeassistant.components import frontend
+from homeassistant.loader import async_get_integration
 
+from custom_components.climate_manager import _panel_name
 from custom_components.climate_manager.config_yaml import MAX_BYTES, _parse
 from custom_components.climate_manager.formats import STORAGE, YAML, DocumentFormat
 
@@ -26,13 +30,35 @@ async def request(hass, action, **kwargs):
     return await asyncio.wait_for(result, 10)
 
 
+@pytest.mark.parametrize("script", ["panel.js", "analysis.js", "drawer.js"])
+def test_panel_identity(tmp_path, script):
+    """A changed dependency invalidates the entire module graph and element."""
+    for filename in ("panel.js", "analysis.js", "drawer.js"):
+        (tmp_path / filename).write_text("original")
+    name = _panel_name(tmp_path, "1.0.0-dev.3")
+    assert name == _panel_name(tmp_path, "1.0.0-dev.3")
+    assert name != _panel_name(tmp_path, "1.0.0-dev.4")
+    (tmp_path / script).write_text("modified")
+    assert name != _panel_name(tmp_path, "1.0.0-dev.3")
+
+
 @pytest.mark.asyncio
 async def test_entry_and_yaml(climate_server):
     hass, entry, url = climate_server
+    panels = hass.data[frontend.DATA_PANELS]
+    panel = panels["climate-manager"].config["_panel_custom"]
+    version = (await async_get_integration(hass, "climate_manager")).manifest["version"]
+    name = panel["name"]
+    assert name.startswith("climate-manager-panel-")
+    assert panel["module_url"] == f"/climate_manager/{version}/{name}/panel.js"
     async with aiohttp.ClientSession() as session:
-        async with session.get(f"{url}/climate_manager/panel.js") as response:
-            assert response.status == 200
-            assert "climate-manager-panel" in await response.text()
+        for script in ("panel.js", "drawer.js", "analysis.js"):
+            async with session.get(
+                urljoin(url + panel["module_url"], script)
+            ) as response:
+                assert response.status == 200
+                assert "javascript" in response.content_type
+                assert "max-age=" in response.headers["Cache-Control"]
     hass.states.async_set(
         "climate.test",
         "heat",
@@ -141,6 +167,7 @@ config:
         )
     assert (await request(hass, "get"))["revision"] == 1
     assert await hass.config_entries.async_reload(entry.entry_id)
+    assert panels["climate-manager"].config["_panel_custom"] == panel
     await hass.async_block_till_done()
     assert (await request(hass, "get"))["status"]["test"]["manual"]
     assert hass.states.get(sensor).state == "manual"

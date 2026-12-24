@@ -2288,5 +2288,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
 }
 
-if (!customElements.get("climate-manager-panel"))
-  customElements.define("climate-manager-panel", ClimateManagerPanel);
+// HA can reconnect in a tab where the previous custom element is still registered.
+// The integration uses the versioned directory name as the element name.
+const panelName = new URL(import.meta.url).pathname.split("/").at(-2);
+if (!customElements.get(panelName)) customElements.define(panelName, ClimateManagerPanel);

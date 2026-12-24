@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
+from homeassistant.components import frontend
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
 
@@ -28,7 +29,8 @@ async def open_panel(page, hass, url):
         "localStorage.setItem('selectedLanguage', JSON.stringify('fr'));}"
     )
     await page.goto(url + "/climate-manager", wait_until="domcontentloaded")
-    panel = page.locator("climate-manager-panel")
+    config = hass.data[frontend.DATA_PANELS]["climate-manager"].config["_panel_custom"]
+    panel = page.locator(config["name"])
     await panel.locator("ha-card").first.wait_for()
     return panel
 

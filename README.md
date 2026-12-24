@@ -20,6 +20,10 @@ Pour une version disponible sur la branche principale ou publiée sur GitHub, ou
 
 Pour essayer une branche de développement, télécharger le code de cette branche. Copier le dossier complet `custom_components/climate_manager` dans le répertoire `custom_components` de la configuration Home Assistant. Le manifeste doit se trouver dans `custom_components/climate_manager/manifest.json`, à partir du dossier qui contient `configuration.yaml`.
 
+### Après une mise à jour
+
+Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le volet et l’analyse utilisent une adresse commune qui change avec la version de l’intégration ou le contenu de l’un des trois scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
+
 ### Ajouter l’intégration
 
 1. Redémarrer Home Assistant, puis actualiser le navigateur.

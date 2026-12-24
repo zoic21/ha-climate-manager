@@ -1,17 +1,23 @@
 """Climate Manager, local scheduling for existing thermostats."""
 
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
+from homeassistant.loader import async_get_integration
+from homeassistant.util.hass_dict import HassKey
 
 from . import api
 from .const import DOMAIN, PANEL
 from .entity import setup_devices
 from .manager import Manager, storage_path
+
+_FRONTEND = HassKey[tuple[str, str]](f"{DOMAIN}_frontend")
+_SCRIPTS = ("panel.js", "analysis.js", "drawer.js")
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [
@@ -24,18 +30,29 @@ PLATFORMS = [
 ]
 
 
+def _panel_name(directory: Path, version: str) -> str:
+    """Identify the whole UI, even when installing main without a version bump."""
+    digest = sha256(version.encode())
+    for script in _SCRIPTS:
+        digest.update(script.encode())
+        digest.update((directory / script).read_bytes())
+    return f"climate-manager-panel-{digest.hexdigest()[:16]}"
+
+
 async def async_setup(hass, config):
     """Routes live for the lifetime of the HA instance, including entry reloads."""
+    directory = Path(__file__).parent / "www"
+    version = (await async_get_integration(hass, DOMAIN)).manifest["version"]
+    name = await hass.async_add_executor_job(_panel_name, directory, version)
+    # A query string on panel.js would not propagate to its relative imports.
+    base = f"/{DOMAIN}/{version}/{name}"
     await hass.http.async_register_static_paths(
         [
-            StaticPathConfig(
-                f"/{DOMAIN}/{script}",
-                str(Path(__file__).parent / "www" / script),
-                False,
-            )
-            for script in ("panel.js", "analysis.js", "drawer.js")
+            StaticPathConfig(f"{base}/{script}", str(directory / script), True)
+            for script in _SCRIPTS
         ]
     )
+    hass.data[_FRONTEND] = (name, f"{base}/panel.js")
     api.register(hass)
     return True
 
@@ -45,13 +62,14 @@ async def async_setup_entry(hass, entry):
     await manager.load()
     entry.runtime_data = manager
     setup_devices(hass, entry)
+    name, module_url = hass.data[_FRONTEND]
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL,
-        webcomponent_name="climate-manager-panel",
+        webcomponent_name=name,
         sidebar_title="Climate Manager",
         sidebar_icon="mdi:home-thermometer",
-        module_url=f"/{DOMAIN}/panel.js",
+        module_url=module_url,
         require_admin=True,
     )
     try:
