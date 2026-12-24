@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/zoic21/ha-climate-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.0.0-dev.10"
+  "version": "1.0.0"
 }

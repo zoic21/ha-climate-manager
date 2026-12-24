@@ -1,5 +1,28 @@
 # Climate Manager
 
+## 1.0.0
+
+Première version stable de **Climate Manager** pour le chauffage dans Home Assistant. Chaque pièce conserve son thermostat et dispose de ses propres profils, plannings et règles.
+
+### Au quotidien
+
+- La vue d’ensemble affiche la consigne, la température mesurée, l’humidité disponible et le prochain changement. Une flamme indique la chauffe. Si le thermostat annonce une consigne différente, la pastille bleue précise sa valeur.
+- Les boutons **−** et **+** permettent de prendre la main sur une pièce. L’interrupteur **Auto** réactive le suivi sans modifier le planning.
+- Les variantes de planning, les règles et les modes de la maison permettent d’adapter les consignes. Le journal des décisions et les graphiques expliquent les changements à partir de l’historique de Home Assistant.
+
+### Ouvertures et reprises
+
+- Sous le nom de la pièce, une pastille affiche le délai avant la coupure puis, si elle a eu lieu, le délai avant la reprise. Refermer la fenêtre avant la coupure annule immédiatement le décompte. Un contact déjà fermé qui revient fermé après une indisponibilité ne déclenche aucun nouveau délai.
+- Le pilotage automatique attend 60 secondes après le démarrage de Home Assistant. Une vanne qui redevient disponible bénéficie de 30 secondes de stabilisation. Les valeurs provisoires ne font plus basculer la pièce entre Auto et Manuel.
+- Un bref aller-retour du mode maison conserve la dérogation manuelle. Une mise à jour de la vanne pendant l’enregistrement ne fait plus perdre une demande de reprise automatique.
+- Les températures aberrantes sont écartées avant l’écriture du journal. Si une autre session réorganise les pièces, le panneau conserve la pièce sélectionnée.
+
+### Installation et mise à jour
+
+Home Assistant **2026.12.3** est la version minimale déclarée pour HACS. Cette version pilote le chauffage en degrés Celsius. Le thermostat doit accepter une consigne simple en mode `heat` et le mode `off` pour la coupure sur ouverture.
+
+Depuis la **1.0.0-dev.10**, les réglages et le journal restent au même format. Après installation, redémarrez Home Assistant puis actualisez le panneau. Lors d’une première installation, désactivez l’ancien automatisme de chauffage avant d’enregistrer la pièce.
+
 ## 1.0.0-dev.10
 
 ### Accueil et réglages
