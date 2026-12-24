@@ -2,7 +2,6 @@
 
 from homeassistant.components.select import DOMAIN, SelectEntity
 
-from .const import profile_name
 from .entity import ManagerEntity, setup_entities
 
 
@@ -15,15 +14,25 @@ def selectors(entry, room):
         yield ForcedProfile(entry, room, "forced", "Profil forcé")
 
 
+def option(name):
+    """Keep the Auto action distinct, even if a profile is called Auto."""
+    return (
+        f"Profil · {name}" if name == "Auto" or name.startswith("Profil · ") else name
+    )
+
+
 class ForcedProfile(ManagerEntity, SelectEntity):
     _attr_icon = "mdi:account-clock-outline"
 
     def read(self, ctrl, status):
         profiles = ctrl.planners[self.key].room["profiles"]
-        self.choices = {"Auto": None, **{profile_name(k): k for k in profiles}}
+        self.choices = {
+            "Auto": None,
+            **{option(v["name"]): k for k, v in profiles.items()},
+        }
         self._attr_options = list(self.choices)
         key = ctrl.forced.get(self.key)
-        self._attr_current_option = profile_name(key) if key else "Auto"
+        self._attr_current_option = option(profiles[key]["name"]) if key else "Auto"
         return self._attr_current_option, self._attr_options
 
     async def async_select_option(self, option):

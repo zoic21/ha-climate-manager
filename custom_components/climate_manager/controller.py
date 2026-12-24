@@ -418,6 +418,9 @@ class Controller:
                 Decision("disabled").publish(status)
             elif status["manual"]:
                 Decision("manual").publish(status)
+            for field in ("profile", "next_profile"):
+                profile = planner.room["profiles"].get(status[field])
+                status[field + "_name"] = profile["name"] if profile else None
             if self.status.get(key) != status:
                 self.status[key] = status
                 self._changed = True

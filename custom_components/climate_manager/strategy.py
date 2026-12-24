@@ -48,8 +48,6 @@ class Decision:
 
 def resolve(profiles, key):
     """Resolve a profile reference or a fixed setpoint without copying the profile."""
-    if key is None:
-        key = "idle"
     if isinstance(key, str):
         return key, profiles[key]["temperature"]
     return "fixed", key
@@ -73,7 +71,7 @@ class Heating:
     def valid_profile(self, profile):
         return (
             isinstance(profile, dict)
-            and profile.keys() == {"temperature", "tolerance"}
+            and profile.keys() == {"name", "temperature", "tolerance"}
             and self.valid_temperature(profile["temperature"])
             and type(profile["tolerance"]) in (int, float)
             and profile["tolerance"] == 0

@@ -30,13 +30,19 @@ def room():
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
+        "assignments": {
+            "idle": "idle",
+            "night": "night",
+            "away": "away",
+            "vacation": "vacances",
+        },
         "profiles": {
-            "home": {"temperature": 20.5, "tolerance": 0},
-            "idle": {"temperature": 18, "tolerance": 0},
-            "night": {"temperature": 17, "tolerance": 0},
-            "away": {"temperature": 16, "tolerance": 0},
-            "vacances": {"temperature": 15, "tolerance": 0},
-            "Lecture": {"temperature": 21, "tolerance": 0},
+            "home": {"name": "Confort", "temperature": 20.5, "tolerance": 0},
+            "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
+            "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
+            "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
+            "vacances": {"name": "Vacances", "temperature": 15, "tolerance": 0},
+            "Lecture": {"name": "Lecture", "temperature": 21, "tolerance": 0},
         },
         "advance": 3.5,
         "plans": [
@@ -375,6 +381,92 @@ async def test_explanation_respects_short_circuit_and_cache(
     ],
 )
 def test_reject_unsupported_profile(room, invalid):
+    if isinstance(invalid, dict):
+        invalid = {"name": "Confort", **invalid}
     room["profiles"]["home"] = invalid
     with pytest.raises(ValueError, match="Profil invalide"):
         validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+
+
+@pytest.mark.asyncio
+async def test_one_shared_profile_without_any_builtins(room, conditions_hass, planners):
+    room["profiles"] = {"p": {"name": "Repos", "temperature": 17.5, "tolerance": 0}}
+    room["assignments"] = dict.fromkeys(room["assignments"], "p")
+    room["plans"][0]["week"][0] = [slot(target=21)]
+    planner = await plan(room, conditions_hass, planners)
+    mode = "Présent"
+    sensors = {
+        "input_select.mode": state(mode),
+        "input_datetime.back": state(
+            "2026-12-21 17:00:00",
+            has_date=True,
+            has_time=True,
+            timestamp=(MONDAY + timedelta(hours=10)).timestamp(),
+        ),
+    }
+    decision, raw, _ = planner.evaluate(MONDAY, sensors.get)
+    assert (raw, decision["profile"], decision["target"]) == (21, "fixed", 21)
+    assert (decision["next_profile"], decision["next_target"]) == ("p", 17.5)
+    for mode, source in [
+        ("Présent", "schedule"),
+        ("Nuit", "night"),
+        ("Absent", "vacation"),
+    ]:
+        sensors["input_select.mode"] = state(mode)
+        decision, raw, _ = planner.evaluate(MONDAY.replace(hour=9), sensors.get)
+        assert raw is None and planner.explain()["slot"] is None
+        assert planner.explain()["planned_name"] == "Repos"
+        assert (decision["source"], decision["profile"], decision["target"]) == (
+            source,
+            "p",
+            17.5,
+        )
+    room["assignments"]["vacation"] = None
+    planner = await plan(room, conditions_hass, planners)
+    decision, _, _ = planner.evaluate(MONDAY, sensors.get)
+    assert (decision["source"], decision["target"]) == ("away", 17.5)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r["profiles"].clear(),
+        lambda r: r["profiles"]["home"].update(name="ÉCO"),
+        lambda r: r["profiles"]["home"].update(name="  "),
+        lambda r: r["profiles"]["home"].pop("name"),
+        lambda r: r["assignments"].pop("away"),
+        lambda r: r["assignments"].update(idle=None),
+        lambda r: r["assignments"].update(night=["away"]),
+        lambda r: r["assignments"].update(vacation="missing"),
+    ],
+)
+def test_invalid_profile_mapping(room, change):
+    change(room)
+    with pytest.raises(ValueError):
+        validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+
+
+@pytest.mark.asyncio
+async def test_unknown_profile_in_nested_schedule_condition(
+    room, conditions_hass, planners
+):
+    room["rules"] = [
+        {
+            "nom": "Télétravail",
+            "profil": "home",
+            "conditions": [
+                {
+                    "or": [
+                        {
+                            "condition": "state",
+                            "entity_id": ["schedule.internal"],
+                            "attribute": "target",
+                            "state": ["idle", "deleted"],
+                        }
+                    ]
+                }
+            ],
+        }
+    ]
+    with pytest.raises(ValueError, match="Profil de planning inconnu"):
+        await plan(room, conditions_hass, planners)

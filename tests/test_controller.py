@@ -77,11 +77,17 @@ async def clock(tmp_path, monkeypatch):
         "plans": [{"name": "Normal", "week": [[]] * 7, "conditions": []}],
         "rules": [],
         "strategy": "heating",
+        "assignments": {
+            "idle": "idle",
+            "night": "night",
+            "away": "away",
+            "vacation": None,
+        },
         "profiles": {
-            "idle": {"temperature": 20, "tolerance": 0},
-            "away": {"temperature": 16, "tolerance": 0},
-            "night": {"temperature": 17, "tolerance": 0},
-            "home": {"temperature": 21, "tolerance": 0},
+            "idle": {"name": "Éco", "temperature": 20, "tolerance": 0},
+            "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
+            "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
+            "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
         },
         "advance": 0,
     }

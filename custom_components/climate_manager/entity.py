@@ -68,6 +68,17 @@ def setup_entities(hass, entry, add, domain, factory):
                     if uid not in entities:
                         entities[uid] = entity
                         new.append(entity)
+                    elif entities[uid].name != entity.name:
+                        # Keep the entity ID and any name chosen in HA on profile edits.
+                        current = entities[uid]
+                        current._attr_name = entity.name
+                        current._last = None
+                        if entity_id := registry.async_get_entity_id(
+                            domain, DOMAIN, uid
+                        ):
+                            registry.async_update_entity(
+                                entity_id, original_name=entity.name
+                            )
             for uid in entities.keys() - wanted:
                 del entities[uid]
                 if entity_id := registry.async_get_entity_id(domain, DOMAIN, uid):

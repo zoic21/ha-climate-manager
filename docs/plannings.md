@@ -6,12 +6,12 @@ Le planning indique le profil ou la température à appliquer chaque jour. Une *
 
 Dans **Plannings**, choisir une pièce et un planning. À la première ouverture, le jour sélectionné correspond à la date locale de Home Assistant. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
 
-Les plages hachurées **Éco par défaut** sont libres. La pièce suit alors la température Éco, mais une condition sur le profil Éco ne se déclenche que pour un créneau Éco explicite.
+Les plages hachurées sont libres. Elles suivent le profil choisi dans **Pièces → Profils par situation → Hors créneau**, initialement **Éco**. Une condition sur ce profil demande un créneau explicite. La couleur indique la température, y compris pour les consignes fixes.
 
 - Toucher une plage libre ou utiliser **+** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
 - Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation, puis valider. Les deux parties gardent la même cible jusqu’à modification. Si la journée est complète, **+** propose directement de diviser un créneau.
 - **Copier** remplace les créneaux des jours sélectionnés. Choisir les jours un par un ou utiliser **Lun. – ven.** ou **Week-end**, puis confirmer.
-- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. Les profils reprennent les températures de la pièce de destination. Les températures fixes restent inchangées. Créer les éventuels profils manquants dans la destination avant la copie.
+- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. La copie retrouve les profils par leur nom dans la pièce de destination et conserve leurs températures locales. Les températures fixes restent inchangées. Créer les éventuels profils manquants dans la destination avant la copie.
 
 Les copies sont indépendantes. **Valider** met à jour le brouillon. **Enregistrer** applique les modifications. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
 
@@ -38,7 +38,7 @@ Une condition peut dépendre d’un état maintenu pendant une durée fixe, du s
 ]
 ```
 
-La première variante dont toutes les conditions sont réunies remplace la semaine standard. Sans variante active, la semaine standard reprend. Une plage vide dans la variante active suit Éco, même si la semaine standard contient une plage Confort à cette heure.
+La première variante dont toutes les conditions sont réunies remplace la semaine standard. Sans variante active, la semaine standard reprend. Une plage vide dans la variante active suit le profil **Hors créneau**, même si la semaine standard contient une plage Confort à cette heure.
 
 ## Exemple de minimum pendant le séchage
 
@@ -67,6 +67,6 @@ Pour remplacer un créneau Éco explicite lorsque le calendrier est actif, chois
 ]
 ```
 
-`schedule.internal` est une référence interne. En dehors des créneaux, la température de repli est celle d’Éco, mais aucun créneau Éco explicite n’est actif. Pour viser spécifiquement une période vide, tester `schedule.internal` à l’état `"off"` sans préciser d’attribut.
+`schedule.internal` est une référence interne. Dans cet exemple, le profil **Hors créneau** est Éco, mais aucun créneau Éco explicite n’est actif. Pour viser spécifiquement une période vide, tester `schedule.internal` à l’état `"off"` sans préciser d’attribut.
 
 La [référence des conditions](api.md#conditions-des-règles-et-variantes) détaille les combinaisons ET, OU, NON et les données indisponibles.

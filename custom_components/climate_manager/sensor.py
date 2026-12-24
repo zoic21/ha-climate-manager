@@ -56,6 +56,8 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                 value = datetime.fromisoformat(value)
             elif self.field == "target" and value == "off":
                 value = None
+            elif self.field == "profile":
+                attrs = {"profile_name": status.get("profile_name")}
             elif self.field == "source" and status:
                 # A single Recorder stream keeps each decision and its explanation
                 # together, even when only a rule or the reported setpoint changes.
@@ -68,6 +70,7 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "plan",
                         "rule",
                         "profile",
+                        "profile_name",
                         "strategy",
                         "base_target",
                         "correction",
@@ -83,7 +86,9 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                 attrs["room_id"] = self.key
                 attrs["analysis"] = ctrl.planners[self.key].explain()
             elif self.field == "next_target":
-                attrs = {"next_profile": status.get("next_profile")}
+                attrs = {
+                    k: status.get(k) for k in ("next_profile", "next_profile_name")
+                }
         self._attr_native_value = value
         self._attr_extra_state_attributes = attrs
         return value, attrs

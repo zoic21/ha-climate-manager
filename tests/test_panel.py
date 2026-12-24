@@ -170,6 +170,16 @@ async def test_create_edit_and_compare(
         await expect(native.get_by_role("heading")).to_have_count(2)
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Ne pas garder")
         await click("Annuler")
+        # The same setpoint shares a color even when the profile names differ.
+        markers = panel.locator(".profile .room-symbol")
+
+        async def colors():
+            return await markers.evaluate_all(
+                'items => items.map(el => el.style.getPropertyValue("--room-color"))'
+            )
+
+        before = await colors()
+        assert len(before) == 5 and before[1] == before[2] != before[0]
         # A profile change should immediately update the collapsed rule's target.
         await activate(
             panel.locator("ha-control-number-buttons").first.locator(".plus")
@@ -178,6 +188,7 @@ async def test_create_edit_and_compare(
             "aria-valuenow", "21"
         )
         await expect(button("Nouvelle règle Confort · 21 °C")).to_be_visible()
+        assert (await colors())[0] != before[0]
         # Move a new rule to the first position without editing the original.
         await click("Ajouter une règle")
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Présence")
@@ -191,11 +202,15 @@ async def test_create_edit_and_compare(
                 "button", name="Présence"
             )
         ).to_be_visible()
-        await section("Vacances")
-        await activate(panel.locator("ha-switch"))
+        await section("Profils par situation")
+        await fits(panel)
+        await choose(panel.locator(".detail ha-select").nth(1), "Éco · 19 °C")
         await panel.get_by_role("spinbutton", name="Anticipation du retour").fill("3")
         await click("Valider")
-        await expect(button("Vacances 16 °C · Retour anticipé de 3 h")).to_be_visible()
+        await expect(panel.get_by_role("button", name="Nuit → Éco")).to_be_visible()
+        await click("Nuit")
+        await click("Retirer le profil")
+        await expect(markers).to_have_count(4)
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Planning")
@@ -206,6 +221,29 @@ async def test_create_edit_and_compare(
             await click("Voir la semaine")
         await click("Lundi")
         await fits(panel)
+        # Exercise both display scales on a detached calendar. No cooling command.
+        assert await panel.evaluate("""el => {
+            const room = el.config.rooms[0];
+            const palette = (strategy) => {
+                const week = Array.from({length: 7}, () => [
+                    {start: 0, end: 480, target: 19},
+                    {start: 480, end: 960, target: "idle"},
+                    {start: 960, end: 1440, target: 24},
+                ]);
+                const view = el.calendar({...room, strategy}, {week});
+                return [...view.querySelectorAll(".legend span")].map(s => {
+                    const ctx = document.createElement("canvas").getContext("2d");
+                    ctx.fillStyle = s.style.backgroundColor;
+                    ctx.fillRect(0, 0, 1, 1);
+                    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+                    return [r, g, b];
+                });
+            };
+            const [low, eco, high] = palette("heating");
+            const [cold, , mild] = palette("cooling");
+            return low.join() === eco.join() && low[0] > low[2] && high[1] < low[1] &&
+                cold[2] > cold[0] && cold[1] < mild[1];
+        }""")
         await click("Ajouter un créneau")
         start = panel.get_by_role("textbox", name="Début")
         end = panel.get_by_role("textbox", name="Fin")
@@ -292,7 +330,13 @@ async def test_create_edit_and_compare(
         room = manager.config["rooms"][0]
         assert room["name"] == "Bureau"
         assert room["strategy"] == "heating"
-        assert room["profiles"]["home"] == {"temperature": 21, "tolerance": 0}
+        assert room["profiles"]["home"] == {
+            "name": "Confort",
+            "temperature": 21,
+            "tolerance": 0,
+        }
+        assert "night" not in room["profiles"]
+        assert room["assignments"]["night"] == room["assignments"]["idle"] == "idle"
         assert (
             room["profiles"]["vacances"]["temperature"] == 16 and room["advance"] == 3
         )
@@ -341,7 +385,7 @@ async def test_create_edit_and_compare(
         await download.save_as(backup)
         assert backup.suffix == ".yaml"
         assert yaml.safe_load(backup.read_text()) == {
-            "version": 2,
+            "version": 3,
             "config": manager.config,
         }
         await panel.get_by_role("tab", name="Pièces").click()
@@ -351,6 +395,16 @@ async def test_create_edit_and_compare(
         )
         await click("Annuler")
         await expect(panel.locator("footer")).to_be_hidden()
+        # Renaming a profile used by slots, conditions and rules keeps its key.
+        await click("Confort")
+        await click("Retirer le profil")
+        await panel.get_by_text("Remplacez d’abord ce profil", exact=False).wait_for()
+        await panel.get_by_role("textbox", name="Nom du profil").fill("Journée")
+        await click("Valider")
+        await expect(button("Nouvelle règle Journée · 21 °C")).to_be_visible()
+        draft = await panel.evaluate("el => el.config.rooms[0]")
+        assert draft["profiles"]["home"]["name"] == "Journée"
+        assert draft["plans"] == room["plans"] and draft["rules"] == room["rules"]
         await click("Créer un profil")
         await panel.get_by_role("textbox", name="Nom du profil").fill("Sport")
         await click("Valider")

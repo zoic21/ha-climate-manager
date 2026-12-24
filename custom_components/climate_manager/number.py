@@ -8,7 +8,6 @@ from homeassistant.components.number import (
 )
 from homeassistant.const import UnitOfTemperature
 
-from .const import profile_name
 from .entity import ManagerEntity, setup_entities
 
 
@@ -32,7 +31,7 @@ class ProfileTemperature(ManagerEntity, NumberEntity):
             entry,
             room,
             f"temperature:{profile}",
-            f"Température {profile_name(profile)}",
+            f"Température {room['profiles'][profile]['name']}",
         )
         self.profile = profile
 
