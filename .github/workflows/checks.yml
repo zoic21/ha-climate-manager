@@ -6,6 +6,15 @@ on:
 permissions:
   contents: read
 jobs:
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        with:
+          category: integration
+          comment: "false"
+
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -21,3 +30,34 @@ jobs:
       - run: ruff check . && ruff format --check .
       - run: node --check custom_components/climate_manager/www/panel.js
       - run: python -m pytest -q
+
+  prerelease:
+    name: Publier la préversion
+    needs: [hacs, integration]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      startsWith(github.event.head_commit.message, 'Préversion Climate Manager ')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Publier la version testée
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version' custom_components/climate_manager/manifest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]
+          [[ "$MESSAGE" == "Préversion Climate Manager $version" ]]
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v heading="## $version" '
+            /^## / { if (found) exit; found = ($0 == heading); next }
+            found { print }
+          ' CHANGELOG.md > "$notes"
+          grep -q '[^[:space:]]' "$notes"
+          gh release create "$version" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Climate Manager $version" --notes-file "$notes"

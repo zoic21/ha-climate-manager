@@ -1,6 +1,7 @@
 {
   "domain": "climate_manager",
   "name": "Climate Manager",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@zoic21"],
   "config_flow": true,
   "dependencies": ["climate", "panel_custom", "websocket_api"],
@@ -10,5 +11,5 @@
   "issue_tracker": "https://github.com/zoic21/ha-climate-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.0.0-beta.1"
+  "version": "1.0.0-dev.1"
 }
