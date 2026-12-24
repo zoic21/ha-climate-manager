@@ -302,6 +302,15 @@ async def test_create_edit_and_compare(
             await section.locator("ha-entity-picker").first.click()
             await page.get_by_text(name, exact=True).last.click()
 
+        async def thermostat(name, entity_id):
+            form = panel.locator("ha-form").first
+            await entity(form, name)
+            # On mobile HA applies the selection as its picker sheet closes.
+            # Wait for the new value before submitting the enclosing form.
+            await expect(form.locator("ha-entity-picker")).to_have_js_property(
+                "value", entity_id
+            )
+
         async def choose(section, option):
             await section.click()
             await section.get_by_text(option, exact=True).last.click()
@@ -309,8 +318,7 @@ async def test_create_edit_and_compare(
         await click("Ajouter une pièce")
         room_name = panel.get_by_role("textbox", name="Nom de la pièce")
         await room_name.fill("Bureau")
-        await entity(panel.locator("ha-form").first, "Bureau")
-        await panel.get_by_text("Bureau", exact=True).first.wait_for()
+        await thermostat("Bureau", "climate.office")
         await click("Valider")
         await fits(panel)
         sheet = panel.locator(".grid.sheet")
@@ -686,7 +694,7 @@ async def test_create_edit_and_compare(
         await dialog.get_by_role("button", name="Annuler").click()
         await dialog.wait_for(state="detached")
         await section("Pilotage")
-        await entity(panel.locator("ha-form").first, "Chambre")
+        await thermostat("Chambre", "climate.bedroom")
         await click("Valider")
         await click("Enregistrer")
         await dialog.get_by_role("button", name="Enregistrer").click()
