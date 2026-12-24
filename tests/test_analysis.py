@@ -65,6 +65,10 @@ async def test_history(climate_server, monkeypatch, engine, width):
             },
             m,
         )
+    # Both sides of this two-hour recording are unknown. Only one hour is heating.
+    record("climate.room_1", "heat", {"hvac_action": "heating"}, 600)
+    record("climate.room_1", "heat", {"hvac_action": "idle"}, 660)
+    record("climate.room_1", "unavailable", {}, 720)
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
 
@@ -97,8 +101,47 @@ async def test_history(climate_server, monkeypatch, engine, width):
                 if isinstance(msg, dict) and msg.get("type") == "history/stream"
             ]
 
+        nav = panel.locator("hass-tabs-subpage nav")
+        assert await nav.evaluate("el => el.classList.contains('bottom-bar')") == (
+            width < 600
+        )
+        await nav.locator('a[href="/climate-manager/rooms"]').click()
+        profiles = panel.locator(".profiles-view .comparison-row")
+        await expect(profiles).to_have_count(len(rooms))
+        await expect(profiles.nth(1)).to_contain_text("21°")
+        await fits(panel, editing=False)
+        await profiles.nth(1).click()
+        await expect(panel.locator(".sheet-picker ha-button")).to_have_text("Bureau 1")
+        await panel.get_by_role("button", name="Toutes les pièces", exact=True).click()
+        await expect(profiles).to_have_count(len(rooms))
+        await nav.locator('a[href="/climate-manager/schedules"]').click()
+        await panel.get_by_role("button", name="Lundi").click()
+        schedules = panel.locator(".schedules-view .comparison-row")
+        await expect(schedules).to_have_count(len(rooms))
+        await expect(schedules.nth(2).locator(".track")).to_contain_text("18°")
+        await fits(panel, editing=False)
+        await schedules.nth(2).click()
+        await expect(panel.locator(".sheet-picker ha-button")).to_have_text("Bureau 2")
+        await expect(panel.locator(".schedule .sheet-title h2").last).to_have_text(
+            "Lundi"
+        )
+        await panel.get_by_role("button", name="Toutes les pièces", exact=True).click()
+        await expect(panel.locator(".schedules-view .selected")).to_have_text("Lun")
         assert not streams()
-        await panel.get_by_role("tab", name="Analyse").click()
+        await nav.locator('a[href="/climate-manager/analysis"]').click()
+        rows = panel.locator(".heat-view .comparison-row")
+        await expect(rows).to_have_count(len(rooms))
+        await expect(rows.first.locator(".heat-track span").first).to_be_attached()
+        await fits(panel, editing=False)
+        assert len(streams()) == 1
+        assert set(streams()[0]["entity_ids"]) == {r["climate"] for r in rooms}
+        await panel.get_by_role("button", name="7 j", exact=True).click()
+        await expect(rows.first.locator(".totals strong")).to_have_text("1 h 00")
+        await expect(rows.first.locator(".unknown").first).to_be_attached()
+        await expect(rows.first.locator(".heating")).to_have_count(1)
+        await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
+        await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
+        await rows.first.click()
         await panel.locator("ha-chart-base").wait_for()
         begin = perf_counter()
         await panel.get_by_role("button", name="Jour précédent").click()
@@ -106,7 +149,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await panel.get_by_role("button", name="Chauffe · 1 h 00").wait_for()
         await chart.locator("canvas").first.wait_for()
         print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
-        assert len(streams()) == 2
+        assert len(streams()) == 4
         query = streams()[-1]
         assert set(query["entity_ids"]) == {
             sensor,
@@ -147,8 +190,8 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await panel.locator(".rule-button").first.click()
         await expect(panel.locator(".rule-info").first).to_be_visible()
         await fits(panel, editing=False)
-        assert len(streams()) == 2
-        await panel.get_by_role("tab", name="Pièces").click()
+        assert len(streams()) == 4
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
         await page.wait_for_timeout(150)
         unsubscribed = {
             msg["subscription"]

@@ -38,13 +38,17 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-Sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
+Dans **Pièces**, comparer les consignes des profils et l’avance du retour de vacances. Les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce ou une avance désactivée. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
+
+**Pilotage**, **Ouvertures**, les profils et les règles ouvrent un volet à droite. Faire glisser son bord gauche pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
+
+Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
 
 Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. Toucher le nom d’un profil pour le renommer ou le retirer. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Avant de retirer un profil, remplacer ses références dans les situations, les plannings et les règles.
 
 Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors créneau, la nuit, en absence et en vacances. Par exemple, dans le bureau, un seul profil **Repos** à 17 °C peut servir la nuit et en absence. Régler ici l’anticipation du retour ou désactiver l’association **Vacances** pour suivre **Absent** pendant tout le séjour.
 
-La couleur suit la consigne. Plus le chauffage est réglé haut, plus la couleur passe du jaune au rouge. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
+La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
 **Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Les boutons − et + des températures modifient directement le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
 
@@ -107,9 +111,11 @@ Le pilotage global et les profils forcés sont conservés au redémarrage. Le fo
 
 ### Comprendre une décision
 
-Dans **Analyse**, choisir la pièce et le jour. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+Dans **Analyse**, comparer les périodes de chauffe des pièces sur les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. L’orange indique la chauffe et le gris le repos. Les hachures signalent les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage.
 
-Le graphique natif superpose la température mesurée et la consigne calculée. Les bandes de chauffe et le cumul reposent exclusivement sur les périodes où le thermostat signale `hvac_action: heating`. L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
+Sélectionner la ligne d’une pièce, puis choisir le jour à examiner. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+
+Le graphique natif superpose la température mesurée et la consigne calculée. Les bandes de chauffe et le cumul reposent exclusivement sur les périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). L’humidité provient d’une sonde liée aux conditions de la pièce, d’une sonde du même appareil ou de `current_humidity` sur le thermostat. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
 L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur **Origine de la consigne**, le thermostat et les sondes utiles, avec **Historique** activé. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 

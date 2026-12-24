@@ -4,7 +4,9 @@ Le planning indique le profil ou la température à appliquer chaque jour. Une *
 
 ## Construire la semaine
 
-Dans **Plannings**, choisir une pièce et un planning. À la première ouverture, le jour sélectionné correspond à la date locale de Home Assistant. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
+Dans **Plannings**, sélectionner un jour pour comparer toutes les pièces sur le même axe de 0 à 24 h. Aujourd’hui, le repère suit l’heure de Home Assistant et chaque ligne reprend le planning actif de la pièce. Pour les autres jours ou en présence d’un brouillon, la vue affiche le planning standard. Les conditions des variantes sont évaluées en temps réel.
+
+Sélectionner une ligne pour ouvrir le planning de cette pièce sur le jour affiché. La flèche de retour ramène à la comparaison. Depuis l’accueil, le bouton **Planning** de la pièce ouvre directement sa journée. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
 
 Les plages hachurées sont libres. Elles suivent le profil choisi dans **Pièces → Profils par situation → Hors créneau**, initialement **Éco**. Une condition sur ce profil demande un créneau explicite. La couleur indique la température, y compris pour les consignes fixes.
 

@@ -91,7 +91,7 @@ async def test_create_edit_and_compare(
             color_scheme="dark" if mobile else "light",
         )
         errors = []
-        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("pageerror", lambda e: errors.append(e.stack or str(e)))
         page.set_default_timeout(12000)
         panel = await open_panel(page, hass, url)
 
@@ -126,6 +126,22 @@ async def test_create_edit_and_compare(
         await click("Valider")
         await fits(panel)
         await section("Ouvertures")
+        drawer = panel.locator(".drawer")
+        await expect(drawer).to_be_visible()
+        await expect(panel.locator(".grid.sheet")).to_be_visible()
+        if mobile:
+            await expect(panel.locator("ha-snap-bottom-sheet .drawer")).to_be_visible()
+        else:
+            handle = drawer.get_by_role("separator", name="Largeur du volet")
+            before_width = await drawer.evaluate("el => el.clientWidth")
+            await handle.press("ArrowRight")
+            assert await drawer.evaluate("el => el.clientWidth") == before_width - 24
+            box = await handle.bounding_box()
+            await page.mouse.move(box["x"] + 10, box["y"] + 100)
+            await page.mouse.down()
+            await page.mouse.move(box["x"] - 14, box["y"] + 100)
+            await page.mouse.up()
+            assert await drawer.evaluate("el => el.clientWidth") == before_width
         await entity(panel.locator("ha-entities-picker"), "Fenêtre")
         await panel.get_by_text("Fenêtre", exact=True).first.wait_for()
         await fits(panel)
@@ -214,9 +230,9 @@ async def test_create_edit_and_compare(
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Planning")
-        await expect(panel.get_by_role("tab", name="Plannings")).to_be_in_viewport(
-            ratio=0.95
-        )
+        await expect(
+            panel.locator('nav a[href="/climate-manager/schedules"]')
+        ).to_be_in_viewport(ratio=0.95)
         if mobile:
             await click("Voir la semaine")
         await click("Lundi")
@@ -367,7 +383,8 @@ async def test_create_edit_and_compare(
         assert variant["conditions"][0]["entity_id"] == "schedule.internal"
         assert variant["week"][0] == week[0]
         assert variant["week"][1] == week[1][:1]
-        await panel.get_by_role("tab", name="Analyse").click()
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".heat-view .comparison-row").click()
         await panel.get_by_text(
             "climate.office · Consigne relevée", exact=False
         ).wait_for()
@@ -376,7 +393,7 @@ async def test_create_edit_and_compare(
             "Télétravail"
         )
         await fits(panel, editing=False)
-        await panel.get_by_role("tab", name="Configuration").click()
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
         await fits(panel, editing=False)
         async with page.expect_download() as downloaded:
             await click("Exporter YAML")
@@ -388,7 +405,9 @@ async def test_create_edit_and_compare(
             "version": 3,
             "config": manager.config,
         }
-        await panel.get_by_role("tab", name="Pièces").click()
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await expect(panel.locator(".profiles-view")).to_be_visible()
+        await panel.locator(".profiles-view .comparison-row").click()
         await click("Options de la pièce")
         await activate(
             panel.locator("ha-dropdown-item").filter(has_text="Ajouter une pièce").last
@@ -412,7 +431,7 @@ async def test_create_edit_and_compare(
         await section("Pilotage")
         await room_name.fill("Nouveau")
         await click("Valider")
-        await panel.get_by_role("tab", name="Vue d’ensemble").click()
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(card.get_by_role("switch")).to_be_disabled()
         await click("Réglages")
         await section("Pilotage")
@@ -462,8 +481,8 @@ async def test_create_edit_and_compare(
         assert not manager.ctrl.status[manager.config["rooms"][0]["id"]]["manual"]
         # Sunday in the browser, Monday at 00:30 in Home Assistant.
         await page.clock.set_fixed_time("2026-12-20T23:30:00Z")
-        await panel.get_by_role("tab", name="Pièces").click()
-        await panel.get_by_role("tab", name="Vue d’ensemble").click()
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(card.locator(".timeline")).to_have_attribute(
             "aria-label", "Planning du jour · Standard · Lundi"
         )

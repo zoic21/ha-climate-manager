@@ -33,7 +33,7 @@ async def async_setup(hass, config):
                 str(Path(__file__).parent / "www" / script),
                 False,
             )
-            for script in ("panel.js", "analysis.js")
+            for script in ("panel.js", "analysis.js", "drawer.js")
         ]
     )
     api.register(hass)

@@ -1,4 +1,4 @@
-// Loaded only while inspecting a room. Recorder owns both retention and live updates.
+// Loaded only in the Analysis tab. Recorder owns both retention and live updates.
 const DAY = 86400000;
 const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
@@ -41,6 +41,28 @@ function humiditySensor(ha, room, entities) {
 }
 
 const css = `
+.inspection .explanation>.muted{margin:0 15px 13px}
+.heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,minmax(45px,1fr))}
+.heat-view .compare-grid{grid-template-columns:24% minmax(0,1fr) 120px 18px}
+.heat-view .totals{display:flex;justify-content:end;align-items:center;gap:8px;white-space:nowrap}
+.heat-view .totals strong{font-weight:500}
+.heat-view .totals small{text-align:right;min-width:42px}
+.heat-view .heat-track{display:flex;border-radius:6px;overflow:hidden;height:18px;color:var(--secondary-text-color);font-size:13px}
+.heat-view .heat-track>span{flex:none}
+.heat-view .heating{background:#db7437}
+.heat-view .resting{background:color-mix(in srgb,var(--primary-text-color) 9%,var(--card-background-color))}
+.heat-view .unknown{background:repeating-linear-gradient(120deg,transparent 0 4px,var(--secondary-text-color) 4px 5px)}
+.heat-view>.muted{text-align:right;padding:4px 6px}
+@container(max-width:665px){
+ .heat-view .compare-grid{grid-template-columns:minmax(0,1fr) auto 16px}
+ .heat-view .heat-track{grid-column:1/-1;grid-row:2;height:15px}
+ .heat-view .totals{font-size:14px;gap:4px}
+ .heat-view .compare-grid.axis .totals{display:none}
+ .heat-view>.muted{text-align:start;padding-inline:0}
+ .heat-view .scale{font-size:12px}
+ .heat-view .tools{gap:4px}
+}
+
 .inspection{container-type:inline-size}
 .inspection .history{padding:0 12px 10px;gap:0}
 .inspection .sheet-top{padding:6px 0;flex-wrap:wrap;gap:6px}
@@ -117,7 +139,177 @@ const css = `
 @container(max-width:335px){.inspection .keys ha-button::part(label){line-height:1.35}.inspection .sheet-picker ha-button::part(base){font-size:15px}.inspection .dates{max-width:100%;margin-inline-start:auto}}
 `;
 
+function heatingAction(state) {
+  if (!known(state)) return null;
+  if (state.s === "off") return 0;
+  switch (state.a?.hvac_action) {
+    case "heating":
+    case "preheating":
+      return 1;
+    case "off":
+    case "idle":
+    case "cooling":
+    case "fan":
+    case "drying":
+    case "defrosting":
+      return 0;
+    default:
+      return null;
+  }
+}
+
+function durationLabel(ms) {
+  const minutes = Math.round(ms / 60000);
+  return Math.floor(minutes / 60) + " h " + String(minutes % 60).padStart(2, "0");
+}
+
+function streamHistory(panel, signal, ids, start, end, receive, failed) {
+  if (!ids.length) return;
+  panel.ha.connection
+    .subscribeMessage(receive, {
+      type: "history/stream",
+      entity_ids: ids,
+      start_time: new Date(start).toISOString(),
+      ...(end ? { end_time: new Date(end).toISOString() } : {}),
+      significant_changes_only: false,
+    })
+    .then((unsubscribe) => {
+      if (signal.aborted) unsubscribe();
+      else signal.addEventListener("abort", () => unsubscribe(), { once: true });
+    })
+    .catch(() => { if (!signal.aborted) failed(); });
+}
+
+// Merge adjacent actions, retaining gaps instead of counting them as idle time.
+function heatWindow(samples, start, end) {
+  const spans = [];
+  let from = start, value = null, knownMs = 0, heatedMs = 0;
+  const append = (until) => {
+    if (until <= from) return;
+    if (value !== null) knownMs += until - from;
+    if (value === 1) heatedMs += until - from;
+    spans.push({ from, until, value });
+    from = until;
+  };
+  for (const [t, next] of samples) {
+    if (t > end) break;
+    if (next === value) continue;
+    append(t);
+    value = next;
+  }
+  append(end);
+  return { spans, heatedMs, knownMs };
+}
+
+function showHeating(panel, host, signal, ui) {
+  const { el, note, button, comparisonRow } = ui;
+  const hours = panel.historyHours ?? 24;
+  const period = hours * 3600000;
+  const format = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: panel.ha.config.time_zone,
+    ...(hours === 168 ? { day: "2-digit", month: "2-digit" } :
+      { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+  });
+  const open = (i) => {
+    panel.historyDate = null;
+    panel.navigate(3, i);
+  };
+  const periods = [6, 24, 168].map((n) => {
+    const control = button(n === 168 ? "7 j" : n + " h", () => {
+      if (hours === n) return;
+      panel.historyHours = n;
+      panel.render();
+    });
+    control.variant = "neutral";
+    control.classList.toggle("selected", hours === n);
+    control.ariaPressed = hours === n;
+    return control;
+  });
+  const ticks = Array.from({ length: 5 }, () => el("span"));
+  const notice = note("Chargement de l’historique…");
+  const legend = ["En chauffe", "Au repos", "Sans données"];
+  const classes = ["heating", "resting", "unknown"];
+  const buffers = new Map();
+  const saved = new Map(panel.saved.rooms.map((r) => [r.id, r]));
+  const rows = panel.config.rooms.map((r, i) => {
+    const room = saved.get(r.id);
+    const track = el("span", "heat-track");
+    const duration = el("strong", "", "—"), percent = el("small", "", "—");
+    const line = comparisonRow(room || r, track, () => open(i), el("span", "totals", duration, percent));
+    if (room) buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, room });
+    else track.textContent = "À enregistrer";
+    return line;
+  });
+  const card = el(
+    "ha-card", "comparison heat-view",
+    el("div", "tools", panel.allRooms(open), el("div", "weekdays", ...periods)),
+    el("div", "compare-grid axis", el("span", "", "Pièce"), el("div", "scale", ...ticks), el("span", "totals", "Chauffe")),
+    ...rows,
+    el("div", "legend", ...legend.map((name, i) => el("small", "", el("span", classes[i]), name))),
+    note("Pourcentages calculés sur les périodes renseignées."),
+    notice,
+  );
+  host.replaceChildren(el("style", "", css), card);
+  if (!buffers.size) {
+    notice.textContent = "Enregistrez les pièces pour commencer leur historique.";
+    return;
+  }
+  let frame, timer;
+  function paint() {
+    frame = null;
+    if (signal.aborted) return;
+    const end = Date.now(), start = end - period;
+    ticks.forEach((tick, i) => { tick.textContent = format.format(start + i * period / 4); });
+    for (const data of buffers.values()) {
+      const { samples, track, duration, percent, line, room } = data;
+      if (!data.points) data.points = [...samples].sort(([a], [b]) => a - b);
+      // A rolling window needs only one state from before its left edge.
+      const first = indexAt(data.points, start);
+      if (first > 0) {
+        for (const [t] of data.points.splice(0, first)) samples.delete(t);
+      }
+      const { spans, knownMs, heatedMs } = heatWindow(data.points, start, end);
+      duration.textContent = knownMs ? durationLabel(heatedMs) : "—";
+      percent.textContent = knownMs ? Math.round(100 * heatedMs / knownMs) + " %" : "—";
+      line.accessibleLabel = room.name + " · " + (knownMs
+        ? "Chauffe " + duration.textContent + " · " + percent.textContent : "Sans données");
+      track.replaceChildren(...spans.map(({ from, until, value }) => {
+        const index = value === null ? 2 : 1 - value;
+        const segment = el("span", classes[index]);
+        segment.style.width = (until - from) / period * 100 + "%";
+        segment.title = legend[index] + " · " + format.format(from) + " – " + format.format(until);
+        return segment;
+      }));
+    }
+  }
+  function queue() {
+    if (!frame && !signal.aborted && !document.hidden) frame = requestAnimationFrame(paint);
+  }
+  document.addEventListener("visibilitychange", queue, { signal });
+  timer = setInterval(queue, 60000);
+  signal.addEventListener("abort", () => {
+    clearInterval(timer);
+    cancelAnimationFrame(frame);
+  }, { once: true });
+  streamHistory(panel, signal, [...buffers.keys()], Date.now() - period, null, ({ states }) => {
+    if (signal.aborted) return;
+    notice.hidden = true;
+    for (const [id, rows] of Object.entries(states || {})) {
+      const data = buffers.get(id);
+      if (!data) continue;
+      for (const state of rows) data.samples.set(Math.floor(state.lu * 1000), heatingAction(state));
+      data.points = null;
+    }
+    queue();
+  }, () => {
+    notice.hidden = false;
+    notice.textContent = "Historique Home Assistant indisponible.";
+    queue();
+  });
+}
+
 export function showAnalysis(panel, room, host, signal, ui) {
+  if (!room) return showHeating(panel, host, signal, ui);
   const {
     el,
     icon,
@@ -186,6 +378,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const top = el(
     "div",
     "sheet-top",
+    panel.backToList(),
     symbol(roomIcon(panel.ha, room), "var(--primary-color)"),
     el("div", "sheet-picker", dropdown(picker, rooms)),
     el(
@@ -233,7 +426,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
     series = [],
     selected = null,
     page = 0,
-    stop,
     redraw,
     timer;
   const pageSize = 7;
@@ -264,19 +456,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const wet = humidity
       ? pointsFor(humidity, (s) => numeric(s.s))
       : pointsFor(room.climate, (s) => numeric(s.a?.current_humidity));
-    const activity = pointsFor(room.climate, (s) =>
-      s.a?.hvac_action == null ? null : Number(s.a.hvac_action === "heating"),
-    );
+    const activity = pointsFor(room.climate, heatingAction);
     const decisions = pointsFor(decision, (s) =>
       s.a?.room_id === room.id ? { ...s.a, source: s.s } : null,
     );
     events = decisions.filter(([, s]) => s);
     const target = decisions.map(([t, s]) => [t, typeof s?.target === "number" ? s.target : null]);
-    let heatMs = 0;
-    for (let i = 0; i < activity.length; i++) {
-      if (activity[i][1]) heatMs += (activity[i + 1]?.[0] ?? until) - activity[i][0];
-    }
-    const duration = Math.round(heatMs / 60000);
+    const { heatedMs } = heatWindow(activity, start, until);
     series = [
       ["temp", "Température", "#238acf", air],
       ["target", "Consigne", "#e58b25", target],
@@ -292,7 +478,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         data: sequence(points, until),
         format: (v) =>
           id === "heat"
-            ? Math.floor(duration / 60) + " h " + String(duration % 60).padStart(2, "0")
+            ? durationLabel(heatedMs)
             : v == null
               ? "—"
               : id === "humidity"
@@ -809,7 +995,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
   signal.addEventListener(
     "abort",
     () => {
-      if (stop) stop();
       clearTimeout(timer);
       cancelAnimationFrame(redraw);
     },
@@ -838,21 +1023,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
     tick();
     update();
   } else graph.replaceChildren(note("Chargement de l’historique…"));
-  panel.ha.connection
-    .subscribeMessage(receive, {
-      type: "history/stream",
-      entity_ids: ids,
-      start_time: new Date(start).toISOString(),
-      end_time: new Date(end).toISOString(),
-      significant_changes_only: false,
-    })
-    .then((unsubscribe) => {
-      if (signal.aborted) unsubscribe();
-      else stop = unsubscribe;
-    })
-    .catch(() => {
-      if (signal.aborted) return;
-      notice.replaceChildren(note("Historique Home Assistant indisponible."));
-      update();
-    });
+  streamHistory(panel, signal, ids, start, end, receive, () => {
+    notice.replaceChildren(note("Historique Home Assistant indisponible."));
+    update();
+  });
 }
