@@ -71,6 +71,8 @@ async def async_setup_entry(hass, entry):
         sidebar_icon="mdi:home-thermometer",
         module_url=module_url,
         require_admin=True,
+        # hass-tabs-subpage already applies the safe insets to its toolbar and tabs.
+        handle_safe_area=True,
     )
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

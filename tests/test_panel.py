@@ -71,6 +71,25 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
             service_workers="block",
         )
         panel = await open_panel(page, hass, url)
+        if width < 600:
+            # Reproduce the Companion app's status bar and home indicator.
+            await page.add_style_tag(
+                content=""":root {
+                    --app-safe-area-inset-top: 62px !important;
+                    --app-safe-area-inset-bottom: 34px !important;
+                }"""
+            )
+            shell = panel.locator("hass-tabs-subpage")
+            toolbar = await shell.locator(".toolbar-content").bounding_box()
+            assert toolbar["y"] == 62
+            tabs = shell.locator("nav.bottom-bar a")
+            await expect(tabs).to_have_count(5)
+            for tab in await tabs.all():
+                await expect(tab).to_be_in_viewport(ratio=1)
+                bounds = await tab.bounding_box()
+                assert (
+                    bounds["y"] + bounds["height"] <= page.viewport_size["height"] - 34
+                )
         card = panel.locator("ha-card.compact").first
         timer = card.get_by_role("timer")
         await expect(card.locator(".value strong").first).to_have_text("18 °C")
