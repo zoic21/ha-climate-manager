@@ -126,7 +126,9 @@ Consulter une décision passée ne rejoue aucune règle et n’envoie aucune com
 
 Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
 
-La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient l’adaptation thermique en 1.1, l’apprentissage en 1.2, l’anticipation en 1.3, la climatisation en 1.4 et la coordination du chaud et du froid en 2.0. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
+La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
+
+Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.1** l’adaptation thermique et trois réglages facultatifs par zone (sonde indépendante, hystérésis et décalage de consigne). L’apprentissage suivra en 1.2 et l’anticipation en 1.3. La **1.4** réutilisera cette régulation pour la climatisation, avec ventilation et oscillation facultatives par profil. La 2.0 coordonnera le chaud et le froid.
 
 ## Vérifier le code
 

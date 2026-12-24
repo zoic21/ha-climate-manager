@@ -52,10 +52,23 @@ Le planificateur sélectionne le créneau, le mode maison et la première règle
 
 | Version | Livraison | Critère de passage |
 |---|---|---|
-| 1.1 | Plage par profil et correction bornée selon extérieur, soleil, orientation, volets, tendance et humidité | Tolérance nulle identique à la V1. Pas de cumul injustifié des effets solaires. Repli, lissage et pas matériel vérifiés par des tests. |
-| 1.2 | Apprentissage local des vitesses de chauffe, pertes et inertie par pièce | Données insuffisantes signalées, apprentissage réinitialisable, erreurs comparées sur des périodes distinctes. |
+| 1.1 | Plage par profil et correction bornée selon l’extérieur, le soleil, l’orientation, les volets, la tendance et l’humidité. Régulation facultative par zone avec sonde indépendante, hystérésis et décalage de consigne. | Retrouver la V1 sans sonde avec tolérance et décalage nuls. Tester les seuils, le repli, le lissage et le pas matériel. Éviter de compter deux fois les apports solaires. |
+| 1.2 | Apprentissage local des vitesses de chauffe, des pertes et de l’inertie par pièce | Données insuffisantes signalées, apprentissage réinitialisable, erreurs comparées sur des périodes distinctes. |
 | 1.3 | Heure de confort et anticipation du retour, prévisions facultatives | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
-| 1.4 | Climatisation par zone. Sonde d’ambiance indépendante, seuils de démarrage et de maintien selon la météo et la présence, ventilation et oscillation selon les capacités de l’appareil. | Tester une zone couvrant plusieurs pièces, les ouvertures temporisées, la canicule, le démarrage au passage en Nuit et les dérogations manuelles. Distinguer une commande infrarouge supposée reçue d’une activité mesurée. |
+| 1.4 | Climatisation par zone avec la régulation commune de la 1.1, le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
 | 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
 
 Les exceptions datées et le raccordement des cartes seront évalués séparément de la reprise du planning hebdomadaire. Aucune version ne doit contourner les protections des équipements.
+
+### 1.1 · Régulation commune par zone
+
+- Sans sonde indépendante, le thermostat conserve sa régulation native. Avec une sonde, réévaluer la zone à chaque nouvelle mesure. En cas d’indisponibilité, suspendre les commandes qui dépendent de la mesure et signaler le problème.
+- Distinguer la température du profil, la cible de confort après adaptation et la consigne envoyée à l’équipement. La tolérance du profil limite l’adaptation. L’hystérésis détermine les seuils de marche et d’arrêt autour de la cible de confort. Le décalage signé s’ajoute uniquement à la consigne de l’appareil.
+- En chauffage, démarrer au seuil bas et arrêter au seuil haut. Entre les deux, conserver l’état de marche ou d’arrêt. Respecter le délai minimal entre deux cycles, les limites et le pas de l’appareil. Vérifier la reprise après une ouverture, une mesure indisponible ou un redémarrage.
+
+### 1.4 · Climatisation
+
+- Réutiliser la régulation de la 1.1 en inversant les seuils. En mode `cool`, démarrer au seuil haut et arrêter au seuil bas. Pour une cible de 26 °C, une hystérésis de 0,5 °C et un décalage de −1 °C, démarrer à 26,5 °C, envoyer 25 °C au climatiseur et arrêter à 25,5 °C.
+- Par profil, laisser la ventilation et l’oscillation inchangées ou choisir une valeur fixe parmi celles que l’appareil accepte. Envoyer uniquement les changements nécessaires.
+- Réutiliser les plannings, les modes maison, les ouvertures temporisées et les dérogations. Permettre la cible **Arrêt** dans les profils et les règles. Utiliser les conditions Home Assistant existantes pour la canicule, la température extérieure ou le surplus solaire.
+- Vérifier le comportement d’une zone couvrant plusieurs pièces, notamment la réévaluation après fermeture d’une fenêtre la nuit. Distinguer une commande infrarouge supposée reçue d’une activité mesurée.
