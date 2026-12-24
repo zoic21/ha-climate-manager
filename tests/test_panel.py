@@ -94,7 +94,13 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         timer = card.get_by_role("timer")
         await expect(card.locator(".value strong").first).to_have_text("18 °C")
         await expect(panel.get_by_text("Chauffage par pièce")).to_have_count(0)
-        await expect(card).to_have_class("compact auto")
+        await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(card.locator(".timeline .track span").first).to_be_visible()
+        colors = """el => {
+            const style = getComputedStyle(el);
+            return [style.backgroundColor, style.borderColor, style.boxShadow];
+        }"""
+        auto_colors = await card.evaluate(colors)
         if width >= 1200:
             positions = await panel.locator("ha-card.compact").evaluate_all(
                 """cards => cards.slice(0, 3).map(c =>
@@ -110,11 +116,28 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await fits(panel, editing=False)
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).to_have_text("Manuel")
-        await expect(card).to_have_class("compact")
+        assert await card.evaluate(colors) == auto_colors
+        await expect(card.locator(".room-title small")).to_have_text("Pilotage manuel")
+        await expect(card.locator(".reason")).to_have_text("Planning en pause")
+        await expect(card.locator(".reason ha-icon")).to_have_js_property(
+            "icon", "mdi:pause-circle-outline"
+        )
+        track = card.locator(".timeline .track")
+        await expect(track.locator("span")).to_have_count(0)
+        assert "repeating-linear-gradient" in await track.evaluate(
+            "el => getComputedStyle(el).backgroundImage"
+        )
         await expect(timer).to_have_count(0)
         await expect(card.locator("ha-alert")).to_have_count(0)
         hass.states.async_set(window, "unavailable")
         await expect(card.locator("ha-alert")).to_contain_text("Contact indisponible")
+        await manager.ctrl.async_enable(False)
+        await expect(card.locator(".room-title small")).to_have_text(
+            "Pilotage global arrêté"
+        )
+        await expect(card.locator(".reason")).to_have_text("Aucune commande")
+        await manager.ctrl.async_enable(True)
+        await expect(card.locator(".reason")).to_have_text("Planning en pause")
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
         profiles = panel.locator(".profiles-view")
         await expect(profiles.locator(".advance")).to_have_text("(3 h)")
@@ -443,9 +466,13 @@ async def test_create_edit_and_compare(
         await expect(mode).to_be_checked()
         await activate(card.locator("ha-switch"))
         await expect(card.locator(".mode")).to_have_text("Manuel")
+        await expect(card.locator(".reason")).to_have_text("Planning en pause")
+        await expect(card.locator(".track.suspended")).to_be_visible()
         await expect(card.locator(".value strong").first).to_have_text("18 °C")
         await activate(card.locator("ha-switch"))
         await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(card.locator(".suspended")).to_have_count(0)
+        await expect(card.locator(".reason .source")).to_be_visible()
         await expect(mode).to_be_checked()
         manager = entry.runtime_data
         room = manager.config["rooms"][0]

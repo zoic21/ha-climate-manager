@@ -77,7 +77,7 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. Un fond teinté et une bordure de couleur indiquent les pièces en **Auto** avec le pilotage global actif. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. La barre représente les créneaux du planning actif pour la journée. Le repère indique l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. Si la consigne du thermostat diffère de la consigne calculée, elle apparaît sous **Relevée**. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
 Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
 

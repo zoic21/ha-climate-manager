@@ -34,7 +34,7 @@ const sources = {
 const pilotState = (status) => {
   if (!status) return "À enregistrer";
   if (!status.enabled) return sources.disabled;
-  return status.manual ? "Suivi suspendu" : "Pilotage actif";
+  return status.manual ? "Pilotage manuel" : "Pilotage actif";
 };
 const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0 });
 const climateRange = { min: 10, max: 25, step: 0.5 };
@@ -310,14 +310,12 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 @supports (grid-template-rows:subgrid){
  ha-card.compact{display:grid;grid-template-rows:subgrid;grid-row:span 5}
 }
-ha-card.compact.auto{background:color-mix(in srgb,var(--primary-color) 7%,var(--card-background-color));border-color:var(--primary-color);box-shadow:inset 0 0 0 1px var(--primary-color)}
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.values,.mode,.next,.room-actions{display:flex;align-items:center}
 .room-top{gap:10px;align-items:flex-start}
 .mode{flex-shrink:0;min-height:44px}
 .mode::part(base){flex-direction:row-reverse;gap:7px}
-.mode::part(label){margin:0;color:var(--secondary-text-color);background:var(--secondary-background-color);padding:5px 8px;border-radius:8px;font:500 14px/1.2 var(--primary-font-family,sans-serif)}
-.auto .mode::part(label){color:white;background:color-mix(in srgb,var(--primary-color) 65%,black);font-weight:600}
+.mode::part(label){margin:0;color:var(--primary-text-color);font:500 14px/1.2 var(--primary-font-family,sans-serif)}
 .room-title{flex:1}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
@@ -328,10 +326,12 @@ ha-card.compact.auto{background:color-mix(in srgb,var(--primary-color) 7%,var(--
 .value+.value strong{font-weight:400}
 .reason{gap:8px;font-size:14px;font-weight:500;align-self:start}
 .reason>span{display:flex;align-items:center;gap:8px}
-.reason>span::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
+.reason>.source::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
+.reason>.suspended{color:var(--secondary-text-color);--mdc-icon-size:17px}
 .reason small{margin-left:auto;font-weight:400}
 .mini-info{display:grid;align-content:start;gap:12px;margin:15px 0}
 .mini-info .track{height:7px;border-radius:4px}
+.mini-info .track.suspended{--room-color:var(--secondary-text-color)}
 .timeline{position:relative;margin:2px 0;overflow:visible}
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
@@ -960,6 +960,9 @@ class ClimateManagerPanel extends HTMLElement {
   roomCard(r, i, today) {
     const s = this.status[r.id] || {};
     const paused = s.enabled === false;
+    const suspended = paused || s.manual;
+    const planLabel = suspended ? "Planning en pause" : "Planning du jour";
+    const setpoint = suspended ? s.actual : s.target;
     const mode = el("ha-switch", "mode", s.manual ? "Manuel" : "Auto");
     mode.checked = !s.manual;
     mode.disabled = this.dirty || !this.status[r.id];
@@ -1000,17 +1003,19 @@ class ClimateManagerPanel extends HTMLElement {
       el(
         "div",
         "value",
-        el("small", "", paused || s.manual ? "Consigne relevée" : "Consigne"),
-        el("strong", "", temp(paused || s.manual ? s.actual : s.target)),
+        el("small", "", suspended ? "Consigne relevée" : "Consigne"),
+        el("strong", "", temp(setpoint)),
       ),
       el("div", "value", el("small", "", "Mesurée"), measured),
     );
-    const source = paused ? "Aucune commande" : s.rule || sources[s.source] || "À enregistrer";
+    const source = s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile_name || (s.profile && profile(r, s.profile));
     const caption = name && name !== source ? name + " · " + source : source;
     const reason = row(
-      el("span", "", caption),
-      !paused && !s.manual && s.actual !== s.target
+      suspended
+        ? el("span", "suspended", icon("mdi:pause-circle-outline"), paused ? "Aucune commande" : planLabel)
+        : el("span", "source", caption),
+      !suspended && s.actual !== s.target
         ? el("small", "", "Relevée " + temp(s.actual))
         : null,
       s.pending ? el("ha-badge", "", "En attente") : null,
@@ -1019,9 +1024,10 @@ class ClimateManagerPanel extends HTMLElement {
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
     const info = el("div", "mini-info");
     if (plan) {
-      const bar = el("div", "timeline", dayTrack(r, plan.week[today.day]));
+      const track = suspended ? el("div", "track suspended") : dayTrack(r, plan.week[today.day]);
+      const bar = el("div", "timeline", track);
       bar.setAttribute("role", "img");
-      bar.setAttribute("aria-label", "Planning du jour · " + s.plan + " · " + days[today.day]);
+      bar.setAttribute("aria-label", [planLabel, s.plan, days[today.day]].join(" · "));
       info.append(bar);
     }
     let next = "Aucun changement prévu";
@@ -1033,7 +1039,7 @@ class ClimateManagerPanel extends HTMLElement {
         (s.next_profile_name || profile(r, s.next_profile)) + " · " + temp(s.next_target);
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
-    if (!this.dirty && s.wait_until && !s.fault && !paused && !s.manual) {
+    if (!this.dirty && s.wait_until && !s.fault && !suspended) {
       const time = el("time");
       time.dataset.until = s.wait_until;
       time.setAttribute("role", "timer");
@@ -1055,11 +1061,7 @@ class ClimateManagerPanel extends HTMLElement {
       info,
       el("div", "room-actions", settings, planning),
     );
-    room.classList.toggle("auto", !!s.enabled && !s.manual);
-    room.style.setProperty(
-      "--room-color",
-      temperatureColor(r.strategy, paused || s.manual ? s.actual : s.target),
-    );
+    room.style.setProperty("--room-color", temperatureColor(r.strategy, setpoint));
     return room;
   }
 
