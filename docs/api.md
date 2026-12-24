@@ -194,6 +194,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
 | `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
 | `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
+| `window` | Ouvrant concerné par `contact`, sous la forme `{"name":"Baie du séjour","open":true}`, ou `null`. Le booléen `open` indique l’état lu. Si `source` vaut `window`, l’ouverture est confirmée et un éventuel `wait_until` concerne la stabilisation du thermostat. |
 
 Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation`, `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 

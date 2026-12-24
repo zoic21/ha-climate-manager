@@ -181,7 +181,11 @@ class Planner:
             elif contact.reading == "on":
                 opened = opened or name
         if opened:
-            status.update(error=None, contact=f"Fenêtre ouverte · {opened}")
+            status.update(
+                error=None,
+                contact=f"Fenêtre ouverte · {opened}",
+                window={"name": opened, "open": True},
+            )
             return Decision("window", "off", command=Command(hvac_mode="off"))
 
         if status["error"]:
@@ -192,7 +196,10 @@ class Planner:
             until, name = min(opening) if opening else max(closing)
             direction = "Ouverture" if opening else "Fermeture"
             status.update(
-                error=CONTACT_WAIT, wait_until=until, contact=f"{direction} · {name}"
+                error=CONTACT_WAIT,
+                wait_until=until,
+                contact=f"{direction} · {name}",
+                window={"name": name, "open": bool(opening)},
             )
             if stopped:
                 return Decision("pending", command=Command(hvac_mode="off"))
@@ -251,6 +258,7 @@ class Planner:
             "error": None,
             "wait_until": None,
             "contact": None,
+            "window": None,
         }
         mode = get_state(self.mode) if self.mode else None
         if self.mode and (not mode or mode.state in MISSING):

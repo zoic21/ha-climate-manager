@@ -498,6 +498,7 @@ class Controller:
             if status["fault"] or not self.enabled or status["manual"]:
                 status["wait_until"] = None
                 status["contact"] = None
+                status["window"] = None
             for field in ("profile", "next_profile"):
                 profile = planner.room["profiles"].get(status[field])
                 status[field + "_name"] = profile["name"] if profile else None

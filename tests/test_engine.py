@@ -186,12 +186,15 @@ async def test_window_deadlines_and_initial_readings(room, conditions_hass, plan
     sensors[a] = state("off", at(140))
     assert decision(140)["wait_until"] == at(145).timestamp()
     assert decision(140)["target"] == "off"
+    assert decision(140)["window"] == {"name": b, "open": True}
     assert decision(145)["target"] == "off"
     sensors[b] = state("off", at(160))
     assert decision(160)["wait_until"] == at(280).timestamp()
     assert decision(160)["contact"] == f"Fermeture · {b}"
+    assert decision(160)["window"] == {"name": b, "open": False}
     assert decision(279)["command"] is None
     assert decision(280)["target"] == 20.5
+    assert decision(280)["window"] is None
     assert planner.explain()["closed"]
 
 

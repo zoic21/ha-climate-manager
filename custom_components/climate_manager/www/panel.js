@@ -176,6 +176,19 @@ function countdown(until) {
   time.setAttribute("role", "timer");
   return time;
 }
+function windowPill(status, until) {
+  const { open } = status.window;
+  const pill = el(
+    "span", "status-pill window-pill " + (open ? "open" : "closed"),
+    icon(open ? "mdi:window-open-variant" : "mdi:window-closed-variant"),
+    until ? (open ? "Ouverte" : "Fermée") : "Fenêtre ouverte",
+    until ? countdown(until) : null,
+  );
+  if (until) pill.classList.add("wait");
+  pill.role = "group";
+  pill.ariaLabel = pill.title = status.contact;
+  return pill;
+}
 const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
 const intervalLabel = (s) => clock(s.start) + " – " + clock(s.end);
 // Visual gaps must never become explicit slots for schedule.internal.
@@ -384,11 +397,14 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .room-title{flex:1 1 min-content;overflow-wrap:break-word;max-width:calc(100% - 54px)}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
-.heat-label,.valve{display:flex;align-items:center;gap:4px;margin-top:2px;font:500 13px/16px var(--primary-font-family,sans-serif);--mdc-icon-size:16px}
+.heat-label,.status-pill{display:flex;align-items:center;gap:4px;margin-top:2px;font:500 13px/16px var(--primary-font-family,sans-serif);--mdc-icon-size:16px}
 .heat-label{color:color-mix(in srgb,var(--flame) 65%,var(--primary-text-color))}
 .heat-label ha-icon{color:var(--flame)}
-.valve{width:fit-content;max-width:100%;margin-top:1px;padding:2px 6px;border-radius:12px;font-size:12px;--mdc-icon-size:14px;--blue:var(--blue-color,#2196f3);color:color-mix(in srgb,var(--blue) 57%,var(--primary-text-color));background:color-mix(in srgb,var(--blue) 12%,transparent)}
-.valve ha-icon,.heat-label ha-icon{flex:none}
+.status-pill{width:fit-content;max-width:100%;margin-top:1px;padding:2px 6px;border-radius:12px;font-size:12px;--mdc-icon-size:14px;--tint:var(--blue-color,#2196f3);color:color-mix(in srgb,var(--tint) 57%,var(--primary-text-color));background:color-mix(in srgb,var(--tint) 12%,transparent)}
+.status-pill ha-icon,.heat-label ha-icon{flex:none}
+.window-pill.open{--tint:var(--flame)}
+.window-pill.closed{--tint:var(--green-color,#4caf50)}
+.window-pill time::before{content:"·";margin-inline-end:4px}
 .values{container-type:inline-size;margin:18px 0 10px;min-height:50px;line-height:1.2;font-variant-numeric:tabular-nums}
 .value{display:grid;align-content:center;gap:2px;white-space:nowrap}
 .setpoint{flex:1}
@@ -413,7 +429,9 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
  .setpoint.adjustable{justify-content:center;gap:40px}
 }
 .reason{gap:8px;min-height:20px;font-size:14px;font-weight:500;align-self:start}
-.reason>span{display:flex;align-items:center;gap:8px}
+.reason>.source,.reason>.suspended{display:flex;align-items:center;gap:8px}
+.reason:has(.valve){column-gap:5px}
+.reason .valve{margin:0 0 0 auto}
 .reason>.source::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
 .reason>.suspended{color:var(--secondary-text-color);--mdc-icon-size:17px}
 .mini-info{display:grid;align-content:start;gap:12px;margin:15px 0}
@@ -423,7 +441,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
 main>ha-alert.wait{display:block}
-.wait{color:var(--primary-text-color);--mdc-icon-size:18px}
+.wait:not(.window-pill){color:var(--primary-text-color);--mdc-icon-size:18px}
 .next.wait>ha-icon,.next.wait>time{flex:none}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
 .room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
@@ -1026,7 +1044,10 @@ class ClimateManagerPanel extends HTMLElement {
         if (left <= 0) continue;
         step = 1000;
         const minutes = Math.floor(left / 60);
-        time.textContent = (minutes ? minutes + " min " : "") + (left % 60) + " s";
+        const seconds = left % 60;
+        time.textContent = time.parentElement.classList.contains("window-pill")
+          ? minutes + ":" + String(seconds).padStart(2, "0")
+          : (minutes ? minutes + " min " : "") + seconds + " s";
       }
       this.clockTimer = setTimeout(
         () => tick(localTime(this.formatter, new Date())),
@@ -1165,8 +1186,13 @@ class ClimateManagerPanel extends HTMLElement {
     const flame = el("span", "heat-badge", icon("mdi:fire"));
     const heating = el("span", "heat-label", icon("mdi:fire"), "En chauffe");
     heating.setAttribute("aria-hidden", "true"); // The room symbol already announces activity.
+    const until = !this.dirty && !s.fault && !suspended && s.wait_until;
+    // A confirmed opening can coincide with a separate valve recovery timer.
+    const windowWait = s.window && s.source !== "window" && until;
+    const contact = s.window && (s.source === "window" || windowWait)
+      ? windowPill(s, windowWait) : null;
     const valve = el(
-      "span", "valve", icon("mdi:clock-outline"),
+      "span", "status-pill valve", icon("mdi:clock-outline"),
       s.actual === "off" ? "Vanne à l’arrêt" : "Vanne à " + temp(s.actual),
     );
     valve.role = "status";
@@ -1182,7 +1208,7 @@ class ClimateManagerPanel extends HTMLElement {
         "room-title",
         el("h2", "", r.name),
         heating,
-        valve,
+        contact || valve,
         paused ? el("small", "paused", sources.disabled) : null,
       ),
       mode,
@@ -1207,9 +1233,10 @@ class ClimateManagerPanel extends HTMLElement {
       const heat = s.enabled && !s.manual
         ? heatingAction(device?.state, device?.attributes.hvac_action)
         : null;
-      // Share the second line with the valve reading without losing the flame.
-      heating.hidden = heat !== 1 || !valve.hidden;
-      flame.hidden = heat !== 1 || valve.hidden;
+      // Move the flame onto the room icon whenever a pill uses the subtitle.
+      const hasPill = contact !== null || !valve.hidden;
+      heating.hidden = heat !== 1 || hasPill;
+      flame.hidden = heat !== 1 || !hasPill;
       mark.dataset.activity = heat === 1 ? "heating" : heat === 0 ? "idle" : "inactive";
       mark.ariaLabel = mark.title = heat === 1 ? "En chauffe" : heat === 0 ? "Au repos"
         : suspended ? planLabel : "État de chauffe inconnu";
@@ -1222,13 +1249,15 @@ class ClimateManagerPanel extends HTMLElement {
       control.node,
       el("div", "value measurements", air, wet),
     );
-    const source = (s.source === "window" && s.contact) || s.rule || sources[s.source] || "À enregistrer";
+    const source = s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile_name || (s.profile && profile(r, s.profile));
-    const caption = name && name !== source ? name + " · " + source : source;
+    const caption = contact && s.target === "off" ? s.window.name
+      : name && name !== source ? name + " · " + source : source;
     const reason = row(
       suspended
         ? el("span", "suspended", icon("mdi:pause-circle-outline"), paused ? "Aucune commande" : planLabel)
         : el("span", "source", caption),
+      contact ? valve : null,
     );
     reason.classList.add("reason");
     const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
@@ -1249,9 +1278,9 @@ class ClimateManagerPanel extends HTMLElement {
         (s.next_profile_name || profile(r, s.next_profile)) + " · " + temp(s.next_target);
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
-    if (!this.dirty && s.wait_until && !s.fault && !suspended) {
+    if (until && !windowWait) {
       info.append(el("div", "next wait",
-        icon("mdi:timer-outline"), el("span", "", s.contact || s.error), countdown(s.wait_until),
+        icon("mdi:timer-outline"), el("span", "", s.error), countdown(until),
       ));
     }
     if (s.fault && s.error) info.append(alertBox(s.error));

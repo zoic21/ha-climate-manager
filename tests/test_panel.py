@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import time
 from unittest.mock import AsyncMock
 
@@ -252,6 +253,11 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
     window = "binary_sensor.window"
     rooms[0].update(contacts=[window], rules=[])
     hass.states.async_set(window, "off")
+
+    async def accept_stop(call):
+        assert call.data["hvac_mode"] == "off"
+
+    hass.services.async_register("climate", "set_hvac_mode", accept_stop)
     await manager.replace(0, {**manager.config, "rooms": rooms})
     manager.ctrl.startup_until = time.time() + 60
     async with async_playwright() as pw:
@@ -351,24 +357,62 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
             )
             assert positions[0] == positions[1] == positions[2]
         await expect(timer).to_have_count(0)
-        hass.states.async_set(window, "on", {"friendly_name": "Fenêtre du bureau"})
+        pill = card.locator(".room-title .window-pill")
+        contact = {"friendly_name": "Fenêtre du bureau"}
+        hass.states.async_set(window, "on", contact)
         await expect(timer).to_be_visible()
-        await expect(card.locator(".wait")).to_contain_text(
-            "Ouverture · Fenêtre du bureau"
+        await expect(pill).to_have_accessible_name("Ouverture · Fenêtre du bureau")
+        await expect(pill).to_contain_text("Ouverte")
+        await expect(pill.get_by_role("timer")).to_have_text(
+            re.compile(r"^\d:[0-5]\d$")
         )
+        await expect(card.locator(".next.wait")).to_have_count(0)
+        await expect(card.locator(".heat-label")).to_be_hidden()
+        await expect(card.locator(".heat-badge")).to_be_visible()
         await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
-        await expect(card.locator(".reason")).to_have_text("Éco · Planning")
+        await expect(card.locator(".reason .source")).to_have_text("Éco · Planning")
         await expect(card.locator(".valve")).to_be_hidden()
         await expect(timer).not_to_have_text(await timer.inner_text())
         await expect(card.locator("ha-alert")).to_have_count(0)
         await fits(panel, editing=False)
         hass.states.async_set(window, "off")
         await expect(timer).to_have_count(0)
+        await expect(pill).to_have_count(0)
+        await expect(card.locator(".heat-label")).to_be_visible()
         await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
-        hass.states.async_set(window, "on")
-        await expect(timer).to_be_visible()
+
+        # A confirmed opening replaces the timer, even before the valve echoes.
+        hass.states.async_set(window, "on", contact, timestamp=time.time() - 130)
+        await expect(pill).to_have_text("Fenêtre ouverte")
+        await expect(timer).to_have_count(0)
+        await expect(card.locator(".setpoint strong")).to_have_text("Arrêt")
+        await expect(card.locator(".reason .source")).to_have_text("Fenêtre du bureau")
+        await expect(card.locator(".reason .valve")).to_have_text("Vanne à 18 °C")
+        await expect(card.locator(".heat-badge")).to_be_visible()
+        await fits(panel, editing=False)
+        hass.states.async_set(thermostat, "off", dict(attrs, hvac_action="off"))
+        await expect(card.locator(".valve")).to_be_hidden()
+        await expect(card.locator(".heat-badge")).to_be_hidden()
+
+        # The valve's own recovery must not count down as a window transition.
+        hass.states.async_set(thermostat, "unavailable")
+        await expect(card.locator("ha-alert")).to_be_visible()
+        hass.states.async_set(thermostat, "off", dict(attrs, hvac_action="off"))
+        await expect(pill).to_have_text("Fenêtre ouverte")
+        await expect(card.locator(".next.wait")).to_contain_text(
+            "En attente de stabilisation"
+        )
+        await expect(pill.get_by_role("timer")).to_have_count(0)
+        hass.states.async_set(window, "off", contact, timestamp=time.time() - 70)
+        await expect(pill).to_have_accessible_name("Fermeture · Fenêtre du bureau")
+        await expect(pill).to_contain_text("Fermée")
+        await expect(pill.get_by_role("timer")).to_have_text(re.compile(r"^0:[0-5]\d$"))
+        await expect(card.locator(".next.wait")).to_have_count(0)
+        await expect(card.locator(".setpoint strong")).to_have_text("Arrêt")
+        await fits(panel, editing=False)
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).to_have_text("Manuel")
+        await expect(pill).to_have_count(0)
         assert await card.evaluate(colors) == auto_colors
         await expect(card.locator(".heat-label")).to_be_hidden()
         await expect(card.locator(".heat-badge")).to_be_hidden()
