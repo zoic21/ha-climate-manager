@@ -81,6 +81,8 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 Dans **Vue d’ensemble**, chaque carte affiche la consigne à côté de la température mesurée. Sous la mesure, une goutte indique l’humidité relative du thermostat (`current_humidity`) ou, à défaut, celle de l’unique sonde d’humidité du même appareil Home Assistant. La ligne disparaît en l’absence de valeur valide.
 
+Toucher une valeur ouvre sa fiche Home Assistant sans changer le réglage. La température et l’humidité intégrée ouvrent le thermostat. Si l’humidité provient d’une sonde séparée, sa propre fiche s’ouvre. En **Auto**, toucher la consigne numérique ouvre le capteur **Consigne calculée** et son historique. Si ce capteur est absent, en **Manuel** ou en pause, le panneau ouvre le thermostat. La pastille bleue de la vanne ouvre toujours le thermostat.
+
 En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
 
 Les boutons **−** et **+** règlent directement la consigne affichée sur la carte. En **Auto**, l’envoi d’une nouvelle consigne passe uniquement cette pièce en **Manuel**. Les profils et le planning restent inchangés. Les boutons suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. Plusieurs appuis rapides envoient une seule consigne. Revenir à la valeur de départ avant l’envoi conserve le mode en cours. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.

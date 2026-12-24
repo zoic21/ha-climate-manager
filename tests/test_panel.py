@@ -95,6 +95,12 @@ async def test_manual_temperature_and_humidity(
     rooms = setup_rooms(hass)[:3]
     rooms[0].update(name="Séjour", climate=climate, rules=[])
     await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    target = "sensor.cible_salon"
+    registry.async_update_entity(
+        "sensor.climate_manager_sejour_consigne_calculee", new_entity_id=target
+    )
+    await hass.async_block_till_done()
     calls = asyncio.Queue()
     hass.services.async_register("climate", "set_temperature", calls.put)
     async with async_playwright() as pw:
@@ -116,6 +122,7 @@ async def test_manual_temperature_and_humidity(
         value = card.locator(".setpoint strong")
         wet = card.locator(".humidity")
         await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(card.locator(".reason")).to_have_text("Éco")
         await expect(card.get_by_text("Consigne", exact=True)).to_have_count(0)
         await expect(cards.nth(1).locator(".adjustable")).to_be_visible()
         await expect(cards.nth(1).locator(".room-title .valve")).to_have_text(
@@ -128,15 +135,47 @@ async def test_manual_temperature_and_humidity(
         await fits(panel, editing=False)
         height = (await card.bounding_box())["height"]
         measured = await card.locator(".measurements strong").bounding_box()
-        percent = await wet.bounding_box()
+        percent = await wet.locator("span").bounding_box()
         assert percent["y"] >= measured["y"] + measured["height"] - 1
         assert percent["height"] < measured["height"]
+        # A reading opens HA's native dialog without stepping the setpoint.
+        air = card.get_by_role("button", name="Température mesurée · 21,9 °C")
+        if width < 600:
+            await air.tap()
+        else:
+            await air.click()
+        dialog = page.locator("ha-more-info-dialog more-info-climate")
+        await expect(dialog).to_be_visible()
+        assert await dialog.evaluate("el => el.stateObj.entity_id") == climate
+        await page.keyboard.press("Escape")
+        await expect(dialog).to_be_hidden()
+        # Capture subsequent requests before the frontend opens another modal.
+        await page.evaluate("""() => {
+            window.openedEntities = [];
+            window.addEventListener("hass-more-info", e => {
+                e.stopPropagation();
+                window.openedEntities.push(e.detail.entityId);
+            }, true);
+        }""")
+        await card.get_by_role("button", name="Consigne calculée · 18 °C").press(
+            "Enter"
+        )
+        await wet.click()
+        await cards.nth(1).locator(".valve").click()
+        assert await page.evaluate("window.openedEntities") == [
+            target,
+            climate,
+            rooms[1]["climate"],
+        ]
+        assert calls.empty()
         # Fall back to the same device's probe and update it independently.
         attrs.pop("current_humidity")
         hass.states.async_set(climate, "heat", attrs)
         await expect(wet).to_have_text("42 %")
         hass.states.async_set(sensor, "0", probe)
         await expect(wet).to_have_text("0 %")
+        await wet.click()
+        assert await page.evaluate("window.openedEntities.at(-1)") == sensor
         hass.states.async_set(sensor, "unavailable", probe)
         await expect(wet).to_be_hidden()
         assert (await card.bounding_box())["height"] == height
@@ -177,6 +216,9 @@ async def test_manual_temperature_and_humidity(
         await expect(valve).to_be_hidden()
         await expect(plus).to_be_disabled()
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
+        assert await page.evaluate("window.openedEntities.length") == 4
+        await value.click()
+        assert await page.evaluate("window.openedEntities.at(-1)") == climate
         if width < 600:
             await minus.tap()
         else:
@@ -213,6 +255,7 @@ async def test_manual_temperature_and_humidity(
         await expect(unavailable.locator(".valve")).to_be_hidden()
         await expect(unavailable.locator(".setpoint")).to_have_text("19 °C")
         await expect(unavailable.locator(".adjustable")).to_have_count(0)
+        await expect(unavailable.locator(".measurements button").first).to_be_disabled()
         # The second valve still reports 18, but the displayed Auto target is
         # 19. A late echo of 19 must not replace the requested 18.5.
         second = cards.nth(1)
@@ -370,7 +413,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(card.locator(".heat-label")).to_be_hidden()
         await expect(card.locator(".heat-badge")).to_be_visible()
         await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
-        await expect(card.locator(".reason .source")).to_have_text("Éco · Planning")
+        await expect(card.locator(".reason .source")).to_have_text("Éco")
         await expect(card.locator(".valve")).to_be_hidden()
         await expect(timer).not_to_have_text(await timer.inner_text())
         await expect(card.locator("ha-alert")).to_have_count(0)

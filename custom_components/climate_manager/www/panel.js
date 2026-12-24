@@ -170,6 +170,15 @@ function el(tag, cls, ...children) {
 const row = (...items) => el("div", "row", ...items);
 const grid = (...items) => el("div", "grid", ...items);
 const note = (text) => el("p", "muted", text);
+function linkReading(button, label, entityId) {
+  button.type = "button";
+  button.title = label;
+  button.ariaLabel = label + " · " + button.textContent;
+  button.disabled = !entityId;
+  button.onclick = entityId ? () => button.dispatchEvent(new CustomEvent("hass-more-info", {
+    bubbles: true, composed: true, detail: { entityId },
+  })) : null;
+}
 function countdown(until) {
   const time = el("time");
   time.dataset.until = until;
@@ -397,6 +406,10 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .room-title{flex:1 1 min-content;overflow-wrap:break-word;max-width:calc(100% - 54px)}
 .room-title h2{font-size:18px;line-height:1.25}
 .room-title .paused{color:var(--ha-color-text-primary-normal,var(--primary-color));font-weight:500}
+.reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit}
+.reading:enabled{cursor:pointer;touch-action:manipulation}
+.reading:enabled:hover{color:var(--primary-color);text-decoration:underline;text-underline-offset:3px}
+.reading:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
 .heat-label,.status-pill{display:flex;align-items:center;gap:4px;margin-top:2px;font:500 13px/16px var(--primary-font-family,sans-serif);--mdc-icon-size:16px}
 .heat-label{color:color-mix(in srgb,var(--flame) 65%,var(--primary-text-color))}
 .heat-label ha-icon{color:var(--flame)}
@@ -408,18 +421,23 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .values{container-type:inline-size;margin:18px 0 10px;min-height:50px;line-height:1.2;font-variant-numeric:tabular-nums}
 .value{display:grid;align-content:center;gap:2px;white-space:nowrap}
 .setpoint{flex:1}
+.setpoint .reading{min-height:44px;justify-self:start}
 .setpoint strong{font-size:clamp(20px,7.6cqi,26px);font-weight:600;letter-spacing:-.4px}
 .setpoint.adjustable{display:flex;align-items:center;justify-content:space-between;margin-inline-end:clamp(4px,3cqi,16px)}
-.adjustable ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:28px;flex:none;touch-action:manipulation}
+/* HA paints its hover halo with currentColor. Only tint the inner 34px disc. */
+.adjustable ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:28px;flex:none;touch-action:manipulation;color:transparent}
 .adjustable ha-icon-button:first-child{--adjust-color:var(--blue-color,#2196f3)}
 .adjustable ha-icon-button:last-child{--adjust-color:var(--red-color,#f44336)}
-.adjustable ha-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--adjust-color) 24%,transparent);color:color-mix(in srgb,var(--adjust-color) 85%,var(--primary-text-color))}
+.adjustable ha-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--adjust-color) var(--adjust-tint,24%),transparent);color:color-mix(in srgb,var(--adjust-color) 85%,var(--primary-text-color))}
+@media (hover:hover){
+ .adjustable ha-icon-button:not([disabled]):hover{--adjust-tint:32%}
+}
 .adjustable ha-icon-button[disabled]{opacity:.4}
-.measurements{flex:0 0 max(34%,100px);border-inline-start:1px solid var(--divider-color);min-height:42px;padding-inline-start:clamp(8px,4cqi,22px);color:color-mix(in srgb,var(--primary-text-color) 68%,var(--secondary-text-color))}
-.measurements>span,.humidity{display:flex;align-items:center;gap:5px;--mdc-icon-size:20px}
+.measurements{flex:0 0 max(34%,100px);border-inline-start:1px solid var(--divider-color);min-height:42px;gap:0;padding-inline-start:clamp(8px,4cqi,22px);color:color-mix(in srgb,var(--primary-text-color) 68%,var(--secondary-text-color))}
+.measurements .reading{display:flex;align-items:center;min-height:24px;gap:5px;--mdc-icon-size:20px}
 .measurements strong{font-size:clamp(17px,5.8cqi,21px);font-weight:400}
 .measurements ha-icon{flex:none}
-.humidity{font-size:13px;line-height:1.25;--mdc-icon-size:16px;padding-inline-start:2px;gap:7px}
+.measurements .humidity{font-size:13px;line-height:1.25;--mdc-icon-size:16px;padding-inline-start:2px;gap:7px;color:var(--secondary-text-color)}
 @container (max-width:295px){
  .setpoint.adjustable{margin-inline-end:4px}
  .setpoint strong{font-size:19px}
@@ -1127,12 +1145,22 @@ class ClimateManagerPanel extends HTMLElement {
     }, 350);
   }
   roomSetpoint(room, status, target) {
-    const value = el("strong", "", temp(target));
-    const label = status.manual || status.enabled === false ? "Consigne relevée" : "Consigne";
+    const value = el("strong");
+    const reading = el("button", "reading", value);
+    const reported = status.manual || status.enabled === false;
+    const sensor = this.analysisInfo[room.id]?.target_sensor;
+    const show = (pending) => {
+      const displayed = pending?.temperature ?? target;
+      value.textContent = temp(displayed);
+      const label = pending ? "Consigne demandée" : reported ? "Consigne relevée" : "Consigne calculée";
+      const calculated = !reported && !pending && Number.isFinite(target) && this.ha.states[sensor];
+      linkReading(reading, label, displayed == null ? null : calculated ? sensor : room.climate);
+      return displayed;
+    };
     if (!status.enabled || this.dirty || !Number.isFinite(target) || !Number.isFinite(status.actual)) {
       this.clearAdjustment(room.id);
-      value.title = label;
-      return { node: el("div", "value setpoint", value) };
+      show();
+      return { node: el("div", "value setpoint", reading) };
     }
     const step = (direction) => {
       const current = this.adjustments.get(room.id)?.temperature ?? target;
@@ -1159,14 +1187,11 @@ class ClimateManagerPanel extends HTMLElement {
           this.clearAdjustment(room.id);
       }
       const pending = this.adjustments.get(room.id);
-      const displayed = pending?.temperature ?? target;
-      value.textContent = temp(displayed);
-      value.title = pending ? "Consigne demandée" : label;
       minus.disabled = !!pending?.sent || step(-1) === null;
       plus.disabled = !!pending?.sent || step(1) === null;
-      return displayed;
+      return show(pending);
     };
-    return { node: el("div", "value setpoint adjustable", minus, value, plus), refresh };
+    return { node: el("div", "value setpoint adjustable", minus, reading, plus), refresh };
   }
   roomCard(r, i, today) {
     const s = this.status[r.id] || {};
@@ -1196,11 +1221,11 @@ class ClimateManagerPanel extends HTMLElement {
     const contact = s.window && (s.source === "window" || windowWait)
       ? windowPill(s, windowWait) : null;
     const valve = el(
-      "span", "status-pill valve", icon("mdi:clock-outline"),
+      "button", "reading status-pill valve", icon("mdi:clock-outline"),
       s.actual === "off" ? "Vanne à l’arrêt" : "Vanne à " + temp(s.actual),
     );
-    valve.role = "status";
-    valve.title = "Consigne indiquée par le thermostat";
+    valve.setAttribute("aria-live", "polite");
+    linkReading(valve, "Consigne indiquée par le thermostat", r.climate);
     const mark = el("div", "room-symbol", icon(roomIcon(this.ha, r)), flame);
     mark.role = "img";
     const top = el(
@@ -1220,20 +1245,21 @@ class ClimateManagerPanel extends HTMLElement {
     const control = this.roomSetpoint(r, s, setpoint);
     const measured = el("strong");
     const percent = el("span");
-    const wet = el("small", "humidity", icon("mdi:water-outline"), percent);
-    wet.title = "Humidité relative";
-    const air = el("span", "", icon("mdi:thermometer"), measured);
-    air.title = "Température mesurée";
+    const wet = el("button", "reading humidity", icon("mdi:water-outline"), percent);
+    const air = el("button", "reading", icon("mdi:thermometer"), measured);
     const update = (sensor = this.humiditySensor(r.climate)) => {
       const device = this.ha.states[r.climate];
       const displayed = control.refresh?.() ?? setpoint;
-      measured.textContent = temp(device?.attributes.current_temperature);
+      const temperature = device?.attributes.current_temperature;
+      measured.textContent = temp(temperature);
+      linkReading(air, "Température mesurée", Number.isFinite(temperature) ? r.climate : null);
       const available = device && !["unknown", "unavailable"].includes(device.state);
       valve.hidden = !available || s.actual == null || displayed == null || s.actual === displayed;
-      const rh = (available ? humidity(device.attributes.current_humidity) : null) ??
-        humidity(this.ha.states[sensor]?.state);
+      const integrated = available ? humidity(device.attributes.current_humidity) : null;
+      const rh = integrated ?? humidity(this.ha.states[sensor]?.state);
       wet.hidden = rh === null;
       percent.textContent = rh === null ? "" : Math.round(rh) + " %";
+      linkReading(wet, "Humidité relative", integrated !== null ? r.climate : sensor);
       const heat = s.enabled && !s.manual
         ? heatingAction(device?.state, device?.attributes.hvac_action)
         : null;
@@ -1256,6 +1282,7 @@ class ClimateManagerPanel extends HTMLElement {
     const source = s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile_name || (s.profile && profile(r, s.profile));
     const caption = contact && s.target === "off" ? s.window.name
+      : s.source === "schedule" && name ? name
       : name && name !== source ? name + " · " + source : source;
     const reason = row(
       suspended

@@ -144,6 +144,9 @@ class Manager:
                     "sensor": registry.async_get_entity_id(
                         "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:source"
                     ),
+                    "target_sensor": registry.async_get_entity_id(
+                        "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:target"
+                    ),
                     "definition": planner.definition,
                     "entities": sorted(planner.conditions.entities),
                 }

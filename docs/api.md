@@ -200,7 +200,7 @@ Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipati
 
 ## Diagnostic et historique
 
-Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Le champ `sensor` est l’identifiant du capteur **Origine de la consigne** issu du registre, `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
+Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Les champs `sensor` et `target_sensor` donnent les identifiants des capteurs **Origine de la consigne** et **Consigne calculée** dans le registre Home Assistant. Chacun vaut `null` si le capteur correspondant est absent du registre. Le champ `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
 
 Le capteur conserve la stratégie, la consigne de base, la correction, son motif et la commande. Il porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue, `planned_name` le nom du profil au moment de la décision et `base` donne le couple origine et consigne avant les règles, ou `null` si le calcul s’est interrompu plus tôt.
 

@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.0.1
+
+- Dans **Vue d’ensemble**, toucher la température, l’humidité ou la consigne ouvre la fiche correspondante dans Home Assistant. L’humidité renvoie à la sonde qui fournit la mesure ou au thermostat si elle est intégrée.
+- En **Auto**, la consigne ouvre le capteur **Consigne calculée**. En **Manuel** ou en pause, elle ouvre le thermostat. La pastille bleue de la vanne permet aussi de consulter sa fiche.
+- Au survol des boutons **−** et **+**, seul le bleu ou le rouge du bouton change légèrement, sans halo autour.
+- Quand le planning fixe la consigne, la carte affiche uniquement le profil, par exemple **Éco**. Les noms des règles restent visibles.
+
 ## 1.0.0
 
 Première version stable de **Climate Manager** pour le chauffage dans Home Assistant. Chaque pièce conserve son thermostat et dispose de ses propres profils, plannings et règles.
