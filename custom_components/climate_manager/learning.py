@@ -5,7 +5,6 @@ import logging
 from collections import defaultdict
 from datetime import timedelta
 from heapq import merge
-from math import isfinite
 
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
@@ -22,12 +21,13 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .conditions import MISSING
+from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, WATER, device_key
 from .thermal import MAX_GAP, MAX_RECORDS, SERIES, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
+ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
 
 
 def learning_store(hass, entry_id):
@@ -37,11 +37,9 @@ def learning_store(hass, entry_id):
 
 
 def _degrees(value, unit=None):
-    if isinstance(value, bool):
-        return None
     try:
-        n = float(value)
-    except ValueError, TypeError, OverflowError:
+        n = number(value)
+    except ValueError:
         return None
     if unit == "°F":
         n = (n - 32) / 1.8
@@ -49,7 +47,7 @@ def _degrees(value, unit=None):
         n -= 273.15
     elif unit not in (None, "°C"):
         return None
-    return round(n, 3) if isfinite(n) and -90 <= n <= 150 else None
+    return round(n, 3) if -90 <= n <= 150 else None
 
 
 def _sensor(get, entity):
@@ -69,20 +67,29 @@ def _identity(room):
     ]
 
 
+def _watched(room):
+    yield room["climate"]
+    if room.get("temperature_sensor"):
+        yield room["temperature_sensor"]
+    yield from room["contacts"]
+
+
+def _activity(state):
+    if not state or state.state in MISSING:
+        return None
+    action = state.attributes.get("hvac_action")
+    return ACTIVITY.get(action) if isinstance(action, str) else None
+
+
 def _other_heating(config, room, get):
     """Count reported activity only, never infer it from heat mode."""
-    count = 0
-    known = False
-    for other in config["rooms"]:
-        if other["id"] == room["id"] or not (s := get(other["climate"])):
-            continue
-        if s.state in MISSING:
-            continue
-        action = s.attributes.get("hvac_action")
-        if action in ("heating", "preheating", "idle", "off"):
-            known = True
-            count += action in ("heating", "preheating")
-    return count if known else None
+    known = [
+        active
+        for other in config["rooms"]
+        if other["id"] != room["id"]
+        and (active := _activity(get(other["climate"]))) is not None
+    ]
+    return sum(known) if known else None
 
 
 def _observe(model, room, config, get, stamp, decision, *, live=False):
@@ -120,20 +127,12 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     if decision.get("pending") or actual != target or decision.get("actual") != target:
         model.interrupt(awaiting_confirmation=True)
         return False
-    action = climate.attributes.get("hvac_action")
-    heating = (
-        True
-        if action in ("heating", "preheating")
-        else False
-        if action in ("idle", "off")
-        else None
-    )
     return model.observe(
         Reading(
             stamp,
             air,
             target,
-            heating,
+            _activity(climate),
             valve,
             _sensor(get, config.get(OUTDOOR)),
             _sensor(get, config.get(WATER)),
@@ -152,14 +151,8 @@ def _replay_day(hass, config, specs, models, states, start, end):
     context = {config.get(OUTDOOR), config.get(WATER)} - {None, ""}
     context.update(r["climate"] for r in config["rooms"])
     for key, (room, source) in specs.items():
-        for entity in (
-            room["climate"],
-            room.get("temperature_sensor"),
-            source,
-            *room["contacts"],
-        ):
-            if entity:
-                watched[entity].add(key)
+        for entity in (*_watched(room), source):
+            watched[entity].add(key)
     history = get_significant_states(
         hass,
         start,
@@ -298,13 +291,8 @@ class Learning:
                     models[key] = RoomModel()
                     if stored is not None and saved is None:
                         self.loading.add(key)
-            for entity in (
-                room["climate"],
-                room.get("temperature_sensor"),
-                *room["contacts"],
-            ):
-                if entity:
-                    watched[entity].add(key)
+            for entity in _watched(room):
+                watched[entity].add(key)
         self.config, self.rooms, self.models = config, rooms, models
         self.loading.intersection_update(rooms)
         if watched:
@@ -313,18 +301,18 @@ class Learning:
             def change(event):
                 entity = event.data["entity_id"]
                 state = event.data["new_state"]
-                interrupted = False
-                for key in watched[entity]:
-                    if (
-                        not state
-                        or state.state in MISSING
-                        or (entity in rooms[key]["contacts"] and state.state != "off")
-                    ):
-                        interrupted |= self.models[key].previous is not None
+                # Even a brief opening must interrupt the cycle if the state
+                # has already changed back by the time the event is processed.
+                if (
+                    not state
+                    or state.state in MISSING
+                    or (entity.startswith("binary_sensor.") and state.state != "off")
+                ):
+                    for key in watched[entity]:
                         self.models[key].interrupt()
-                self.sample(watched[entity], event.time_fired_timestamp)
-                if interrupted:
                     async_dispatcher_send(self.hass, SIGNAL)
+                    return
+                self.sample(watched[entity], event.time_fired_timestamp)
 
             self.watch = async_track_state_change_event(self.hass, watched, change)
         if stored is None:

@@ -58,6 +58,65 @@ def test_forecast_uses_only_previous_comparable_cycles():
     assert RoomModel(model.history).summary() == model.summary()
 
 
+def test_inclusive_matching_limits_and_past_only_baseline():
+    model = RoomModel()
+    # 1.1 - 0.6 is slightly larger than 0.5 in binary floating point.
+    for day, duration in enumerate((20, 25, 30, 40, 45, 50, 55)):
+        stamp = day * DAY
+        for minute, air, target in (
+            (-1, 19.4, 19),
+            (0, 19.4, 20),
+            (15, 19.6, 20),
+            (duration, 20, 20),
+            (duration + 5, 20, 20),
+        ):
+            model.observe(
+                Reading(stamp + minute * MINUTE, air, target, None, 19, 3, 35)
+            )
+    # A clock correction or replay must not leak the seventh cycle into either estimate.
+    replay = RoomModel(model.history)
+    replay.observe(Reading(6 * DAY - MINUTE, 18.9, 18, None))
+    replay.observe(Reading(6 * DAY, 18.9, 20, None, 18.25, 8, 45))
+    assert replay.summary()["current"] == {"matches": 6, "minutes": 35, "baseline": 35}
+
+
+def test_durations_rates_and_dispersion_are_in_minutes_and_degrees_per_hour():
+    model = RoomModel()
+    for day, duration in enumerate((20, 30, 40, 60)):
+        rise(model, day, duration)
+    stats = model.summary()
+    assert stats["minutes"] == 35 and stats["spread"] == 10
+    # Median of the four individual rates (6, 4, 3, 2), including reaction time.
+    assert stats["speed"] == 3.5 and stats["delay"] == 10
+
+
+def test_first_idle_observation_starts_settling_and_uses_actual_duration():
+    model = RoomModel()
+    for minute, air in ((0, 20), (30, 19.8), (65, 19.5), (105, 19.05)):
+        model.observe(Reading(minute * MINUTE, air, 19, False, outdoor=-0.2))
+    stats = model.summary()
+    # A drop of 0.75 °C in 75 minutes after the 30-minute settling period.
+    assert stats["cooling"] == 0.6 and stats["rests"] == 1
+    assert stats["cooling_by_gap"][2] == {"count": 1, "rate": 0.6}
+    assert stats["peaks"] == 0
+
+
+def test_lower_target_at_stop_does_not_create_overshoot():
+    model = RoomModel()
+    model.observe(Reading(0, 20, 20, True))
+    for minute, air in ((1, 20), (11, 20.2), (31, 20)):
+        model.observe(Reading(minute * MINUTE, air, 17, False))
+    assert model.summary()["overshoot"] is None
+
+
+def test_restart_before_a_peak_can_be_measured_is_not_a_zero_gain():
+    model = RoomModel()
+    model.observe(Reading(0, 19, 20, True))
+    model.observe(Reading(10 * MINUTE, 19.5, 20, False))
+    model.observe(Reading(22 * MINUTE, 19.8, 20, True))
+    assert model.summary()["peaks"] == 0
+
+
 def test_hold_gaps_and_unreached_target():
     model = RoomModel()
 

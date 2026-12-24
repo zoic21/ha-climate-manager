@@ -44,9 +44,11 @@ jobs:
     name: Publier la version testée
     needs: [hacs, integration]
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      (startsWith(github.event.head_commit.message, 'Préversion Climate Manager ') ||
-       startsWith(github.event.head_commit.message, 'Version stable Climate Manager '))
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/dev' &&
+        startsWith(github.event.head_commit.message, 'Préversion Climate Manager ')) ||
+       (github.ref == 'refs/heads/main' &&
+        startsWith(github.event.head_commit.message, 'Version stable Climate Manager ')))
     runs-on: ubuntu-latest
     permissions:
       contents: write

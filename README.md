@@ -171,7 +171,7 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 |---|---|
 | Montée | Une hausse de consigne confirmée démarre une observation s’il manque au moins 0,3 °C. Le délai de réaction correspond à la première hausse de 0,1 °C maintenue 3 minutes. La cible doit être atteinte pendant 5 minutes. Le temps indiqué s’arrête au début de cette période. La vitesse moyenne inclut le délai de réaction et exclut les montées de moins de 5 minutes. |
 | Cibles atteintes | Seuls les cycles complets comptent. Une cible encore hors d’atteinte après 4 heures compte comme un échec. La dispersion est l’écart absolu médian des durées réussies par rapport à leur médiane. |
-| Inertie | Après un arrêt déclaré, l’apprentissage mesure la hausse jusqu’au pic, le délai correspondant et le dépassement de la cible. Il observe au plus 30 minutes et écarte les reprises de chauffe avant 10 minutes. |
+| Inertie | À consigne constante, l’apprentissage mesure la hausse après arrêt, le délai jusqu’au pic et le dépassement de la cible. Il observe au plus 30 minutes. Il écarte les reprises de chauffe avant 10 minutes et les arrêts sans mesure intermédiaire au repos. |
 | Refroidissement | Après 30 minutes au repos, la baisse est mesurée sur des périodes d’au moins une heure sans reprise de chauffe. Si la température extérieure est connue, les résultats sont aussi répartis selon l’écart entre intérieur et extérieur. |
 
 Une ouverture, une intervention manuelle, un changement de cible, une consigne non confirmée ou une interruption de mesure de plus de 45 minutes invalident le cycle en cours. Sans activité déclarée par le thermostat (`hvac_action`), la durée de montée reste mesurable. L’inertie et le refroidissement demandent un arrêt ou un repos explicite.
