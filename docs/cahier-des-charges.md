@@ -61,6 +61,11 @@ Le planificateur sélectionne le créneau, le mode maison et la première règle
 
 Les exceptions datées et le raccordement des cartes seront évalués séparément de la reprise du planning hebdomadaire. Aucune version ne doit contourner les protections des équipements.
 
+### 1.1 · Accès à la vue d’ensemble
+
+- Ouvrir le panneau aux utilisateurs non administrateurs, sans onglets ni boutons **Planning** ou **Réglages**. Conserver les mesures et la frise du jour. Appliquer les droits Home Assistant pour afficher les pièces et autoriser **Auto / Manuel** et **− / +**.
+- Vérifier les liens directs, l’absence de pièces, les comptes en lecture seule et les données transmises en temps réel. Réserver la configuration complète et les opérations YAML aux administrateurs.
+
 ### 1.1 · Régulation commune par zone
 
 - Sans sonde indépendante, le thermostat conserve sa régulation native. Avec une sonde, réévaluer la zone à chaque nouvelle mesure. En cas d’indisponibilité, suspendre les commandes qui dépendent de la mesure et signaler le problème.

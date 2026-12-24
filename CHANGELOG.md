@@ -1,5 +1,10 @@
 # Climate Manager
 
+## 1.1 · En développement
+
+- Les utilisateurs non administrateurs ont accès à la **Vue d’ensemble** sans onglets ni boutons **Planning** ou **Réglages**. Ils peuvent changer la consigne et basculer entre **Auto** et **Manuel** selon leurs droits Home Assistant.
+- Les liens directs vers les pages réservées ramènent ces utilisateurs à l’aperçu. Le serveur limite les données aux cartes autorisées et réserve l’édition, l’import et l’export aux administrateurs.
+
 ## 1.0.3
 
 - Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur affiché. La consigne ouvre toujours le thermostat.

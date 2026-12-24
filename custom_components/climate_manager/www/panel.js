@@ -38,7 +38,7 @@ const pilotState = (status) => {
 const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0 });
 const climateRange = { min: 10, max: 25, step: 0.5 };
 const profile = (room, key) =>
-  room.profiles[key]?.name ?? (key === "fixed" ? "Fixe" : key === "off" ? "Arrêt" : key || "—");
+  room.profiles?.[key]?.name ?? (key === "fixed" ? "Fixe" : key === "off" ? "Arrêt" : key || "—");
 const profileChoices = (room) =>
   Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
 const firstProfile = (room) => Object.keys(room.profiles)[0];
@@ -99,7 +99,7 @@ function temperatureColor(strategy, degrees) {
 
 function slotInfo(room, target) {
   const gap = target === undefined;
-  const key = gap ? room.assignments.idle : target;
+  const key = gap ? room.assignments?.idle ?? room.idle : target;
   const fixed = typeof key === "number";
   const degrees = fixed ? key : room.profiles[key].temperature;
   const label = fixed ? "Fixe" : profile(room, key) + (gap ? " par défaut" : "");
@@ -246,7 +246,7 @@ function dayTrack(room, slots, labels = false) {
   for (const s of slots) {
     const segment = el("span");
     const { label, degrees, color } = slotInfo(room, s.target);
-    segment.title = intervalLabel(s) + " · " + label + " · " + temp(degrees);
+    segment.title = intervalLabel(s) + " · " + (s.label ?? label) + " · " + temp(degrees);
     Object.assign(segment.style, {
       left: s.start / 14.4 + "%",
       width: (s.end - s.start) / 14.4 + "%",
@@ -399,9 +399,11 @@ ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
 ha-code-editor{--code-editor-max-height:50vh}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
 ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 6px #00000005;line-height:1.35}
+.page.overview-only{padding-bottom:var(--safe-area-inset-bottom,0px)}
 /* Share the header, temperatures, reason, timeline and actions within each row. */
 @supports (grid-template-rows:subgrid){
  ha-card.compact{display:grid;grid-template-rows:subgrid;grid-row:span 5}
+ .overview-only ha-card.compact{grid-row:span 4}
 }
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.values,.mode,.next,.room-actions{display:flex;align-items:center}
@@ -698,7 +700,7 @@ class ClimateManagerPanel extends HTMLElement {
     const changed = Boolean(value) !== Boolean(this._narrow);
     this._narrow = value;
     this.toggleAttribute("narrow", value);
-    if (changed && this.nav) this.nav.tabs = value ? narrowTabs : tabs;
+    if (changed && this.nav && this.admin) this.nav.tabs = value ? narrowTabs : tabs;
     if (changed && this.drawer) this.drawer.place();
     if (changed && value && this.ha) this.prepareSheet();
     for (const control of this.shadowRoot.querySelectorAll(
@@ -711,6 +713,7 @@ class ClimateManagerPanel extends HTMLElement {
     return this._narrow;
   }
   prepareSheet() {
+    if (!this.ha.user?.is_admin) return;
     this.sheetReady ??= loadSheet(this.ha).then(() => this.drawer?.place());
   }
   connectedCallback() {
@@ -737,6 +740,11 @@ class ClimateManagerPanel extends HTMLElement {
       const stop = await this.ha.connection.subscribeMessage(
         (update) => {
           if (this.session !== token || this.busy) return;
+          if (update.rooms) {
+            this.load(update);
+            return this.render();
+          }
+          if (!this.admin) return this.reload();
           if (this.revision !== update.revision) {
             if (!this.dirty && !this.detail && !this.shadowRoot.querySelector("ha-dialog"))
               return this.reload();
@@ -771,6 +779,15 @@ class ClimateManagerPanel extends HTMLElement {
   load(data) {
     if (data.version !== 4)
       throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
+    // Only an administrator receives an editable configuration from the server.
+    const admin = !!data.config;
+    if (this.admin !== admin) this.shadowRoot.replaceChildren();
+    this.admin = admin;
+    if (!admin) {
+      this.tab = 0;
+      this.initialRoom = null;
+      this.focusRoom = false;
+    }
     // A concurrent save may reorder or delete rooms. Never silently switch
     // the editor to the thermostat that happens to inherit this index.
     const id = this.initialRoom || (this.focusRoom && this.config?.rooms[this.index]?.id);
@@ -784,7 +801,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.revision = data.revision;
     this.saved = data.config;
     this.analysisInfo = data.analysis;
-    this.config = structuredClone(data.config);
+    this.config = admin ? structuredClone(data.config) : { rooms: data.rooms };
     this.status = data.status;
     this.startupUntil = data.startup_until;
     this.dirtyTabs.clear();
@@ -851,6 +868,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   // HA routes the native tab links. Room URLs also let Back return to the comparison.
   set route(route) {
+    if (this.admin === false) return this.syncPath();
     const path = (route.prefix + route.path).split(/[?#]/)[0].replace(/\/$/, "");
     const tab = tabs.findIndex((t) => t.path === path || path.startsWith(t.path + "/"));
     const id = tab > 0 && tab < 4 ? path.slice(tabs[tab].path.length + 1) : "";
@@ -875,6 +893,7 @@ class ClimateManagerPanel extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !push } }));
   }
   navigate(tab, index = null, { plan, day = this.day, acceptDetail = false } = {}) {
+    if (!this.admin) return this.syncPath();
     if (this.drawer && !acceptDetail)
       return this.leaveDrawer(() => this.navigate(tab, index, { plan, day }));
     if (!this.valid()) return false;
@@ -952,7 +971,7 @@ class ClimateManagerPanel extends HTMLElement {
     Object.assign(nav, {
       hass: this.ha,
       mainPage: true,
-      tabs: this.narrow ? narrowTabs : tabs,
+      tabs: this.admin ? (this.narrow ? narrowTabs : tabs) : [],
       route: { prefix: "", path: tabs[this.tab].path },
     });
     const title = el("span", "", "Climate Manager");
@@ -971,7 +990,9 @@ class ClimateManagerPanel extends HTMLElement {
       "accent",
     );
     this.page = el("div", "page ha-scrollbar", this.main);
-    nav.append(title, this.page, this.save);
+    this.page.classList.toggle("overview-only", !this.admin);
+    nav.append(title, this.page);
+    if (this.admin) nav.append(this.save);
     this.shadowRoot.replaceChildren(el("style", "", style), nav);
   }
   content(room) {
@@ -980,6 +1001,10 @@ class ClimateManagerPanel extends HTMLElement {
       return;
     }
     if (!room) {
+      if (!this.admin) {
+        this.main.append(card("Aucune pièce disponible"));
+        return;
+      }
       this.main.append(
         card(
           "Configurer le chauffage",
@@ -1061,7 +1086,7 @@ class ClimateManagerPanel extends HTMLElement {
     const waits = this.main.querySelectorAll(".wait time");
     const tick = (now) => {
       if (!this.isConnected) return;
-      if (now.date !== today.date) return this.render();
+      if (now.date !== today.date) return this.admin ? this.render() : this.reload();
       this.main.style.setProperty("--now", now.minute / 14.4 + "%");
       update?.(now);
       let step = 60000;
@@ -1169,7 +1194,8 @@ class ClimateManagerPanel extends HTMLElement {
       linkReading(reading, label, displayed == null ? null : room.climate);
       return displayed;
     };
-    if (!status.enabled || this.dirty || !Number.isFinite(target) || !Number.isFinite(status.actual)) {
+    if (room.can_control === false || !status.enabled || this.dirty ||
+        !Number.isFinite(target) || !Number.isFinite(status.actual)) {
       this.clearAdjustment(room.id);
       show();
       return { node: el("div", "value setpoint", reading) };
@@ -1213,7 +1239,7 @@ class ClimateManagerPanel extends HTMLElement {
     const setpoint = suspended ? s.actual : s.target;
     const mode = el("ha-switch", "mode", s.manual ? "Manuel" : "Auto");
     mode.checked = !s.manual;
-    mode.disabled = this.dirty || !this.status[r.id];
+    mode.disabled = r.can_control === false || this.dirty || !this.status[r.id];
     mode.accessibleLabel = "Pilotage automatique · " + r.name;
     mode.addEventListener("change", async () => {
       if (this.busy || mode.disabled) return;
@@ -1312,10 +1338,11 @@ class ClimateManagerPanel extends HTMLElement {
       contact ? valve : null,
     );
     reason.classList.add("reason");
-    const plan = !this.dirty && r.plans.find((p) => p.name === s.plan);
+    const plan = !this.dirty && r.plans?.find((p) => p.name === s.plan);
     const info = el("div", "mini-info");
-    if (plan) {
-      const track = suspended ? el("div", "track suspended") : dayTrack(r, plan.week[today.day]);
+    const slots = plan ? plan.week[today.day] : r.today;
+    if (slots || (!this.admin && suspended && s.plan)) {
+      const track = suspended ? el("div", "track suspended") : dayTrack(r, slots);
       const bar = el("div", "timeline", track);
       bar.setAttribute("role", "img");
       bar.setAttribute("aria-label", [planLabel, s.plan, days[today.day]].join(" · "));
@@ -1336,21 +1363,16 @@ class ClimateManagerPanel extends HTMLElement {
       ));
     }
     if (s.fault && s.error) info.append(alertBox(s.error));
-    const settings = button("Réglages", () => this.navigate(1, i), "mdi:cog-outline");
-    const planning = button(
-      "Planning",
-      () => this.navigate(2, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day }),
-      "mdi:calendar-month",
-    );
-    const room = el(
-      "ha-card",
-      "compact",
-      top,
-      values,
-      reason,
-      info,
-      el("div", "room-actions", settings, planning),
-    );
+    const room = el("ha-card", "compact", top, values, reason, info);
+    if (this.admin) {
+      const settings = button("Réglages", () => this.navigate(1, i), "mdi:cog-outline");
+      const planning = button(
+        "Planning",
+        () => this.navigate(2, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day }),
+        "mdi:calendar-month",
+      );
+      room.append(el("div", "room-actions", settings, planning));
+    }
     room.style.setProperty("--room-color", temperatureColor(r.strategy, setpoint));
     return room;
   }

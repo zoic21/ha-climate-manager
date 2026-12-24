@@ -1,17 +1,110 @@
-"""Admin-only WebSocket API shared by the panel and future dashboard cards."""
+"""WebSocket API for the household overview and the administrator panel."""
 
 import logging
 
 import probatio
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api as ws
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.util import dt as dt_util
 
 from .config_yaml import MAX_BYTES, export_yaml, preview
-from .const import DOMAIN
+from .const import DOMAIN, device_key
+from .formats import API_VERSION
+from .validation import MEASUREMENTS
 
 _LOGGER = logging.getLogger(__name__)
+
+_CARD_FIELDS = (
+    "enabled",
+    "manual",
+    "target",
+    "actual",
+    "source",
+    "rule",
+    "profile",
+    "profile_name",
+    "plan",
+    "next",
+    "next_profile",
+    "next_profile_name",
+    "next_target",
+    "fault",
+    "error",
+    "wait_until",
+    "window",
+    "contact",
+)
+
+
+def _can_control(manager, user, room):
+    """Changing Auto can issue an order to the thermostat as well."""
+    allowed = user.permissions.check_entity
+    if not allowed(room["climate"], POLICY_CONTROL):
+        return False
+    switch = er.async_get(manager.hass).async_get_entity_id(
+        "switch", DOMAIN, f"{device_key(manager.entry_id, room['id'])}:auto"
+    )
+    return not switch or allowed(switch, POLICY_CONTROL)
+
+
+def _today(room, plan_name, day):
+    """Resolve just the visible timeline, without sending the weekly schedules."""
+    for plan in room["plans"]:
+        if plan["name"] == plan_name:
+            for slot in plan["week"][day]:
+                profile = room["profiles"].get(slot["target"])
+                if profile:
+                    yield {
+                        **slot,
+                        "target": profile["temperature"],
+                        "label": profile["name"],
+                    }
+                else:
+                    yield slot
+            return
+
+
+def _panel_state(manager, user, *, live=False):
+    """Apply the same access checks to initial reads, mode replies and push events."""
+    if user.is_admin:
+        return manager.live_state() if live else manager.snapshot()
+
+    allowed = user.permissions.check_entity
+    day = dt_util.now().weekday()
+    rooms = []
+    status = {}
+    for room in manager.config["rooms"]:
+        if not allowed(room["climate"], POLICY_READ):
+            continue
+        key = room["id"]
+        card = {field: room[field] for field in ("id", "name", "climate", "strategy")}
+        card["can_control"] = _can_control(manager, user, room)
+        for field in MEASUREMENTS:
+            if (sensor := room.get(field)) and allowed(sensor, POLICY_READ):
+                card[field] = sensor
+        rooms.append(card)
+        if state := manager.ctrl.status.get(key):
+            visible = status[key] = {field: state[field] for field in _CARD_FIELDS}
+            if not all(allowed(entity, POLICY_READ) for entity in room["contacts"]):
+                visible["window"] = visible["contact"] = None
+                if state["error"] and state["error"].startswith("Contact indisponible"):
+                    visible["error"] = "Contact indisponible"
+            if state["enabled"] and not state["manual"]:
+                card["idle"] = room["profiles"][room["assignments"]["idle"]][
+                    "temperature"
+                ]
+                card["today"] = list(_today(room, state["plan"], day))
+    return {
+        "version": API_VERSION,
+        "revision": manager.revision,
+        "startup_until": manager.ctrl.startup_until,
+        "rooms": rooms,
+        "status": status,
+    }
 
 
 def register(hass):
@@ -30,7 +123,9 @@ def register(hass):
             probatio.Required("yaml"): probatio.All(str, probatio.Length(max=MAX_BYTES))
         },
     }.items():
-        handler = ws.require_admin(ws.async_response(handle))
+        handler = ws.async_response(handle)
+        if action not in ("get", "mode", "manual_temperature"):
+            handler = ws.require_admin(handler)
         ws.async_register_command(
             hass,
             ws.websocket_command(
@@ -41,15 +136,16 @@ def register(hass):
 
 
 @ws.websocket_command({probatio.Required("type"): f"{DOMAIN}/subscribe"})
-@ws.require_admin
 @callback
 def subscribe(hass, connection, msg):
-    """Push status only. Clients can spot a stale draft by its revision."""
+    """Recheck visibility on each update, including after a configuration change."""
 
     @callback
     def update():
         if manager := hass.data.get(DOMAIN):
-            connection.send_event(msg["id"], manager.live_state())
+            connection.send_event(
+                msg["id"], _panel_state(manager, connection.user, live=True)
+            )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, DOMAIN, update)
     connection.send_result(msg["id"])
@@ -68,6 +164,17 @@ async def handle(hass, connection, msg):
                 raise ValueError(
                     "Intégration arrêtée. Rechargez-la avant de poursuivre."
                 )
+            user = connection.user
+            if not user.is_admin and action in ("mode", "manual_temperature"):
+                planner = manager.ctrl.planners.get(msg["room_id"])
+                if (
+                    not planner
+                    or not user.permissions.check_entity(
+                        planner.room["climate"], POLICY_READ
+                    )
+                    or not _can_control(manager, user, planner.room)
+                ):
+                    raise Unauthorized
             if action == "export":
                 config = manager.config
             elif action == "import":
@@ -83,7 +190,7 @@ async def handle(hass, connection, msg):
                     await manager.replace(msg["revision"], msg["config"])
                 elif action == "mode":
                     await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
-                result = manager.snapshot()
+                result = _panel_state(manager, user)
         if action == "manual_temperature":
             # The controller handles this user service call like any other
             # manual override. Only the device state confirms the new target.
@@ -105,6 +212,8 @@ async def handle(hass, connection, msg):
         connection.send_result(msg["id"], result)
     except (ValueError, KeyError, TypeError) as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
+    except Unauthorized:
+        raise
     except HomeAssistantError, OSError:
         _LOGGER.exception("Climate Manager operation failed")
         connection.send_error(

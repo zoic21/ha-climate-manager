@@ -1,4 +1,4 @@
-"""Exercise an isolated HA Core entry, admin commands and YAML backups."""
+"""Exercise an isolated HA Core entry, permissions, commands and YAML backups."""
 
 import asyncio
 from types import SimpleNamespace
@@ -7,8 +7,9 @@ from urllib.parse import urljoin
 import aiohttp
 import pytest
 import yaml
-from benchmark_conditions import room
+from benchmark_conditions import room, setup_rooms
 from homeassistant.components import frontend
+from homeassistant.exceptions import Unauthorized
 from homeassistant.loader import async_get_integration
 
 from custom_components.climate_manager import _panel_name
@@ -16,11 +17,12 @@ from custom_components.climate_manager.config_yaml import MAX_BYTES, _parse
 from custom_components.climate_manager.formats import STORAGE, YAML, DocumentFormat
 
 
-async def request(hass, action, **kwargs):
+async def request(hass, action, *, user=None, **kwargs):
     msg = {"id": 1, "type": "climate_manager/" + action, **kwargs}
     result = asyncio.get_running_loop().create_future()
     conn = SimpleNamespace(
-        user=SimpleNamespace(is_admin=True),
+        user=user or SimpleNamespace(is_admin=True),
+        async_handle_exception=lambda _, error: result.set_exception(error),
         send_result=lambda _, value: result.set_result(value),
         send_error=lambda _, code, error: result.set_exception(
             ValueError(f"{code}: {error}")
@@ -29,6 +31,76 @@ async def request(hass, action, **kwargs):
     handler, schema = hass.data["websocket_api"][msg["type"]]
     handler(hass, conn, schema(msg) if schema else msg)
     return await asyncio.wait_for(result, 10)
+
+
+@pytest.mark.asyncio
+async def test_overview_permissions(climate_server):
+    """Keep the editor, hidden rooms and private sensor references out of all replies."""
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    office, other = rooms
+    office.update(
+        temperature_sensor="sensor.wall",
+        humidity_sensor="sensor.private",
+        contacts=["binary_sensor.private"],
+    )
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    readable = {office["climate"], "sensor.wall"}
+    user = SimpleNamespace(
+        is_admin=False,
+        permissions=SimpleNamespace(
+            check_entity=lambda entity, policy: entity in readable
+        ),
+    )
+    result = await request(hass, "get", user=user)
+    assert set(result) == {"version", "revision", "startup_until", "rooms", "status"}
+    assert set(result["status"]) == {office["id"]}
+    assert "private" not in str(result)
+    assert "command" not in result["status"][office["id"]]
+    (card,) = result["rooms"]
+    assert card["temperature_sensor"] == "sensor.wall"
+    assert not card["can_control"]  # The room's Auto switch is still restricted.
+    assert card["today"] == [{"start": 0, "end": 1440, "target": 18, "label": "Éco"}]
+    assert not {"profiles", "plans", "rules", "contacts", "assignments"} & card.keys()
+    for item in rooms:
+        with pytest.raises(Unauthorized):
+            await request(hass, "mode", user=user, room_id=item["id"], manual=True)
+        with pytest.raises(Unauthorized):
+            await request(
+                hass,
+                "manual_temperature",
+                user=user,
+                room_id=item["id"],
+                revision=1,
+                temperature=20,
+                auto_target=18,
+            )
+    assert not any(state["manual"] for state in manager.ctrl.status.values())
+    events = []
+    connection = SimpleNamespace(
+        user=user,
+        subscriptions={},
+        send_result=lambda _: None,
+        send_event=lambda _, event: events.append(event),
+    )
+    handler, _ = hass.data["websocket_api"]["climate_manager/subscribe"]
+    handler(hass, connection, {"id": 1, "type": "climate_manager/subscribe"})
+    assert events == [result]
+    try:
+        readable.clear()
+        manager.notify()
+        await hass.async_block_till_done()
+        assert events[-1]["rooms"] == [] and events[-1]["status"] == {}
+        user.permissions.check_entity = lambda entity, policy: True
+        reply = await request(hass, "mode", user=user, room_id=other["id"], manual=True)
+        assert reply["status"][other["id"]]["manual"]
+        assert "config" not in reply and "analysis" not in reply
+        assert reply["rooms"][1]["can_control"]
+        assert "today" not in reply["rooms"][1]
+    finally:
+        connection.subscriptions[1]()
 
 
 @pytest.mark.parametrize("script", ["panel.js", "analysis.js", "drawer.js"])

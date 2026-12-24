@@ -70,7 +70,7 @@ async def async_setup_entry(hass, entry):
         sidebar_title="Climate Manager",
         sidebar_icon="mdi:home-thermometer",
         module_url=module_url,
-        require_admin=True,
+        require_admin=False,
         # hass-tabs-subpage already applies the safe insets to its toolbar and tabs.
         handle_safe_area=True,
     )

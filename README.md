@@ -10,7 +10,7 @@ Climate Manager programme le chauffage pièce par pièce dans Home Assistant. Ch
 
 Climate Manager prend en charge uniquement la dernière version stable de Home Assistant, actuellement **2026.12.3**. Le panneau utilise les composants fournis par cette version de Home Assistant.
 
-Prévoir un compte administrateur et un thermostat de chauffage en degrés Celsius. La V1 commande exclusivement le chauffage. Enregistrer un appareil réversible peut le démarrer en mode chaud, même s’il est à l’arrêt. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
+Prévoir un compte administrateur pour l’installation et la configuration, ainsi qu’un thermostat de chauffage en degrés Celsius. La V1 commande exclusivement le chauffage. Enregistrer un appareil réversible peut le démarrer en mode chaud, même s’il est à l’arrêt. Le thermostat doit accepter une consigne simple en mode `heat`, et le mode `off` pour couper le chauffage sur ouverture. Vérifier ses températures minimale et maximale et le pas de réglage. Une cible incompatible est signalée sans arrondi automatique.
 
 ### Depuis HACS
 
@@ -29,6 +29,12 @@ Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le vol
 1. Redémarrer Home Assistant, puis actualiser le navigateur.
 2. Ouvrir **Paramètres → Appareils et services → Ajouter une intégration** et chercher **Climate Manager**.
 3. Ajouter une seule fois l’intégration pour toute la maison. Ouvrir **Climate Manager** dans la barre latérale avec un compte administrateur.
+
+## Accès au panneau
+
+Les autres utilisateurs de Home Assistant ouvrent directement la **Vue d’ensemble**. Ils voient les pièces dont ils peuvent lire le thermostat, les mesures disponibles, la frise du jour et le prochain changement. Les boutons **−** et **+** et l’interrupteur **Auto / Manuel** restent disponibles si le compte peut piloter le thermostat et l’interrupteur de suivi de la pièce. Un compte en lecture seule peut consulter les valeurs.
+
+Les onglets, les boutons **Planning** et **Réglages** et la gestion du fichier YAML sont réservés aux administrateurs. Un lien direct vers une autre page ramène les autres utilisateurs à la vue d’ensemble. Les droits sur les entités natives de Home Assistant restent inchangés.
 
 ## Configurer une première pièce
 

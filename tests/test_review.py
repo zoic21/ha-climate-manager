@@ -385,19 +385,11 @@ async def test_invalid_reported_temperature_cannot_break_next_start(rig, config,
 
 
 @pytest.mark.asyncio
-async def test_every_registered_command_is_admin_only(rig):
+async def test_configuration_commands_are_admin_only(rig):
     hass, *_ = rig
     api.register(hass)
     visitor = SimpleNamespace(user=SimpleNamespace(is_admin=False))
-    for action in (
-        "get",
-        "save",
-        "export",
-        "import",
-        "mode",
-        "manual_temperature",
-        "subscribe",
-    ):
+    for action in ("save", "export", "import"):
         name = f"climate_manager/{action}"
         handler, _ = hass.data["websocket_api"][name]
         with pytest.raises(Unauthorized):

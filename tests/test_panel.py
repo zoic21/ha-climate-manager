@@ -17,8 +17,12 @@ from homeassistant.helpers import entity_registry as er
 from playwright.async_api import async_playwright, expect
 
 
-async def open_panel(page, hass, url):
-    user = await hass.auth.async_create_user("Test", group_ids=["system-admin"])
+async def open_panel(page, hass, url, *, group="system-admin", path=""):
+    # Home Assistant automatically makes the first user the owner.
+    if group != "system-admin":
+        await hass.auth.async_create_user("Owner", group_ids=["system-admin"])
+    user = await hass.auth.async_create_user("Test", group_ids=[group])
+    assert user.is_admin == (group == "system-admin")
     refresh = await hass.auth.async_create_refresh_token(user, client_id=url + "/")
     tokens = {
         "hassUrl": url,
@@ -34,7 +38,7 @@ async def open_panel(page, hass, url):
         f"localStorage.setItem('hassTokens', JSON.stringify({json.dumps(tokens)}));"
         "localStorage.setItem('selectedLanguage', JSON.stringify('fr'));}"
     )
-    await page.goto(url + "/climate-manager", wait_until="domcontentloaded")
+    await page.goto(url + "/climate-manager" + path, wait_until="domcontentloaded")
     config = hass.data[frontend.DATA_PANELS]["climate-manager"].config["_panel_custom"]
     panel = page.locator(config["name"])
     await panel.locator("ha-card").first.wait_for()
@@ -56,6 +60,130 @@ async def fits(panel, *, editing=True):
         await expect(
             panel.locator('ha-button[slot="fab"], .drawer > ha-button')
         ).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_household_overview(climate_server, monkeypatch, engine, width):
+    """Direct links, live updates and room controls use a real non-admin session."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:1]
+    rooms[0].update(temperature_sensor="sensor.wall")
+    climate = rooms[0]["climate"]
+    hass.states.async_set(
+        climate, "heat", dict(hass.states.get(climate).attributes, temperature=19)
+    )
+    hass.states.async_set("sensor.wall", "20.5", {"unit_of_measurement": "°C"})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        panel = await open_panel(page, hass, url, group="system-users", path="/config")
+
+        async def overview_only():
+            await expect(panel.locator("ha-tab, .room-actions")).to_have_count(0)
+            # Native icon and menu buttons have their own internal ha-button.
+            assert not await panel.evaluate(
+                "el => !!el.shadowRoot.querySelector('ha-button')"
+            )
+
+        await expect(page).to_have_url(url + "/climate-manager/overview")
+        await expect(panel.get_by_text("Aucune pièce disponible")).to_be_visible()
+        await overview_only()
+        await manager.replace(0, {**manager.config, "rooms": rooms})
+        await hass.async_block_till_done()
+        calls = asyncio.Queue()
+        hass.services.async_register("climate", "set_temperature", calls.put)
+        card = panel.locator("ha-card.compact")
+        await expect(card.locator(".measurements strong")).to_have_text("20,5 °C")
+        await expect(card.locator(".reason")).to_have_text("Fixe · Séchage")
+        await expect(card.locator(".track span")).to_have_attribute(
+            "title", "00:00 – 24:00 · Éco · 18 °C"
+        )
+        await fits(panel, editing=False)
+        for path in ("rooms/room_0", "schedules/room_0", "analysis/room_0", "config"):
+            await panel.evaluate(
+                """(el, path) => {
+                history.pushState(null, "", "/climate-manager/" + path);
+                window.dispatchEvent(new CustomEvent("location-changed"));
+            }""",
+                path,
+            )
+            await expect(page).to_have_url(url + "/climate-manager/overview")
+            await expect(card).to_be_visible()
+        await page.set_viewport_size(
+            {"width": 390 if width > 600 else 1280, "height": 812}
+        )
+        await expect(panel).to_have_js_property("narrow", width > 600)
+        await overview_only()
+        await fits(panel, editing=False)
+        mode = card.locator(".mode")
+        await mode.click()
+        await expect(mode).to_have_text("Manuel")
+        await expect(card.locator(".track.suspended")).to_be_visible()
+        await mode.click()
+        await expect(mode).to_have_text("Auto")
+        await overview_only()
+        await card.get_by_role(
+            "button", name="Augmenter la consigne · Bureau 0"
+        ).click()
+        call = await asyncio.wait_for(calls.get(), 5)
+        assert call.context.user_id and call.data == {
+            "entity_id": rooms[0]["climate"],
+            "temperature": 19.5,
+        }
+        await expect(mode).to_have_text("Manuel")
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_read_only_overview(climate_server, monkeypatch):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:1]
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = await browser.new_page(service_workers="block")
+        panel = await open_panel(
+            page, hass, url, group="system-read-only", path="/schedules/room_0"
+        )
+        await expect(page).to_have_url(url + "/climate-manager/overview")
+        await expect(panel.locator(".setpoint strong")).to_have_text("19 °C")
+        await expect(panel.locator(".mode")).to_have_js_property("disabled", True)
+        await expect(panel.locator("ha-tab, .adjustable, .room-actions")).to_have_count(
+            0
+        )
+        denied = await panel.evaluate("""async el => {
+            const actions = {
+                mode: {room_id: 'room_0', manual: true},
+                manual_temperature: {room_id: 'room_0', temperature: 20, auto_target: 19, revision: 1},
+                save: {config: {}, revision: 1},
+                import: {yaml: ''},
+                export: {},
+            };
+            return Promise.all(Object.entries(actions).map(([name, args]) =>
+                el.call(name, args).then(() => null, error => error.code)));
+        }""")
+        assert denied == ["unauthorized"] * 5
+        assert not manager.ctrl.status["room_0"]["manual"]
+        await browser.close()
 
 
 @pytest.mark.asyncio
