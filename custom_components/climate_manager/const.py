@@ -2,6 +2,8 @@
 
 DOMAIN = "climate_manager"
 PANEL = "climate-manager"
+OUTDOOR = "outdoor_temperature_sensor"
+WATER = "water_temperature_sensor"
 
 
 def device_key(entry_id, key):

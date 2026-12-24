@@ -159,6 +159,27 @@ Les graphiques utilisent en priorité les capteurs choisis dans **Mesures** ou d
 
 L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur **Origine de la consigne**, le thermostat et les sondes utiles, avec **Historique** activé. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 
+### Apprentissage thermique par pièce (1.1)
+
+Climate Manager observe les hausses de consigne habituelles en Auto, même panneau fermé. Il ne lance aucune chauffe de test. Pour une cible de 19 °C, la vanne reçoit toujours 19 °C. La vanne et la chaudière conservent leur régulation.
+
+1. Dans **Configuration → Apprentissage thermique**, choisir la **température extérieure**. Si une sonde mesure la température de l’eau au départ du circuit de chauffage, la sélectionner aussi. Une sonde du ballon d’eau chaude sanitaire ne convient pas. Sans ces mesures, la collecte continue avec les informations disponibles.
+2. Dans **Pièces → Réglages → Mesures**, choisir de préférence une sonde d’ambiance représentative. Sans choix explicite, l’apprentissage utilise la température du thermostat. Si la sonde choisie devient indisponible, l’observation s’interrompt pour éviter de mélanger deux sources.
+3. Dans **Analyse**, ouvrir une pièce sous **Apprentissage thermique**. Les données portent sur toutes les observations conservées, indépendamment de la période du graphique. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ.
+
+| Indicateur | Interprétation |
+|---|---|
+| Montée | Une hausse de consigne confirmée démarre une observation s’il manque au moins 0,3 °C. Le délai de réaction correspond à la première hausse de 0,1 °C maintenue 3 minutes. La cible doit être atteinte pendant 5 minutes. Le temps indiqué s’arrête au début de cette période. La vitesse moyenne inclut le délai de réaction et exclut les montées de moins de 5 minutes. |
+| Cibles atteintes | Seuls les cycles complets comptent. Une cible encore hors d’atteinte après 4 heures compte comme un échec. La dispersion est l’écart absolu médian des durées réussies par rapport à leur médiane. |
+| Inertie | Après un arrêt déclaré, l’apprentissage mesure la hausse jusqu’au pic, le délai correspondant et le dépassement de la cible. Il observe au plus 30 minutes et écarte les reprises de chauffe avant 10 minutes. |
+| Refroidissement | Après 30 minutes au repos, la baisse est mesurée sur des périodes d’au moins une heure sans reprise de chauffe. Si la température extérieure est connue, les résultats sont aussi répartis selon l’écart entre intérieur et extérieur. |
+
+Une ouverture, une intervention manuelle, un changement de cible, une consigne non confirmée ou une interruption de mesure de plus de 45 minutes invalident le cycle en cours. Sans activité déclarée par le thermostat (`hvac_action`), la durée de montée reste mesurable. L’inertie et le refroidissement demandent un arrêt ou un repos explicite.
+
+**Estimation indicative.** À chaque départ, Climate Manager cherche jusqu’à 20 cycles antérieurs proches et récents dans cette pièce. Les écarts initiaux à la cible peuvent différer de 0,5 °C côté pièce et de 0,75 °C côté vanne. Les températures extérieures et d’eau mesurées au départ doivent être proches à 5 °C et 10 °C près lorsqu’elles sont disponibles. Il faut au moins cinq réussites et 80 % de cibles atteintes parmi les cycles retenus pour afficher leur durée médiane. Une fois la cible atteinte, l’erreur absolue est comparée à celle d’une estimation basée sur la durée habituelle de la pièce, toutes conditions confondues.
+
+**Historique local.** Au premier démarrage avec des pièces déjà configurées, Climate Manager lit jusqu’à sept jours de données de Recorder si les décisions et les mesures sont disponibles. La collecte en direct fonctionne aussi sans Recorder. Les 120 dernières observations terminées de chaque type sont conservées par pièce, séparément des réglages et du journal de pilotage. Un redémarrage interrompt les cycles en cours. Changer de thermostat, de sonde d’ambiance ou de liste de contacts repart de zéro pour la pièce concernée. **Réinitialiser** efface uniquement son apprentissage, sans relire l’historique ni modifier les réglages.
+
 ## Sauvegarde YAML
 
 Les sauvegardes de la première bêta utilisent le format YAML version 3. Les fichiers de développement antérieurs ne sont pas importables.
@@ -178,11 +199,9 @@ Consulter une décision passée ne rejoue aucune règle et n’envoie aucune com
 
 Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
 
-La V1 ne prédit pas l’heure à laquelle la pièce atteindra la température voulue. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
+En **1.1**, les durées estimées restent indicatives et ne décalent aucun créneau. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 
-Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.1**, en complément de l’accès à la vue d’ensemble pour les non-administrateurs, un apprentissage local par pièce. Climate Manager observera les temps de montée en température, le refroidissement et l’inertie sans modifier les commandes de chauffage. La vanne et la chaudière conserveront leur régulation native.
-
-La **1.2** utilisera ces observations pour adapter la température de confort dans la plage autorisée par chaque profil. La **1.3** permettra d’anticiper la mise en chauffe pour atteindre la cible à l’heure voulue. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
+Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient l’adaptation de la température de confort dans la plage autorisée par chaque profil en **1.2** et l’anticipation de la chauffe en **1.3**. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
 
 ## Vérifier le code
 

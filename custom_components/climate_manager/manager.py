@@ -11,7 +11,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import save_json
 from homeassistant.util.json import load_json
 
-from .const import DOMAIN, device_key
+from .const import DOMAIN, OUTDOOR, WATER, device_key
 from .controller import Controller
 from .formats import API_VERSION, STORAGE
 from .strategy import STRATEGIES
@@ -219,6 +219,19 @@ class Manager:
                 "Configuration modifiée ailleurs. Rechargez avant de reprendre."
             )
         validate(config)
+        if config == self.config:
+            return
+        if all(self.config[k] == config[k] for k in config.keys() - {OUTDOOR, WATER}):
+            # Observation sensors never change the controller or its pending orders.
+            async with self.ctrl.lock:
+                await self.persist(new_config=config)
+                self.config = self.ctrl.config = {
+                    **config,
+                    "rooms": self.config["rooms"],
+                }
+                self.revision += 1
+            self.notify()
+            return
         old = {r["id"]: r for r in self.config["rooms"]}
         kept = set()
         activating = []
@@ -233,8 +246,6 @@ class Manager:
                 activating.append(key)
             else:
                 kept.add(key)
-        if config == self.config:
-            return
         candidate = Controller(self.hass, config, {}, self.persist, self.notify)
         await candidate.async_prepare()
         await self.stop()

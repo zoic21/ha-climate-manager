@@ -14,6 +14,7 @@ from homeassistant.util.hass_dict import HassKey
 from . import api
 from .const import DOMAIN, PANEL
 from .entity import setup_devices
+from .learning import Learning, learning_store
 from .manager import Manager, storage_path
 
 _FRONTEND = HassKey[tuple[str, str]](f"{DOMAIN}_frontend")
@@ -60,6 +61,7 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     manager = Manager(hass, entry.entry_id)
     await manager.load()
+    manager.learning = Learning(manager)
     entry.runtime_data = manager
     setup_devices(hass, entry)
     name, module_url = hass.data[_FRONTEND]
@@ -77,7 +79,11 @@ async def async_setup_entry(hass, entry):
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         await manager.start()
+        await manager.learning.start()
     except BaseException:
+        if manager.active:
+            await manager.stop()
+            await manager.learning.stop()
         frontend.async_remove_panel(hass, PANEL)
         await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
         raise
@@ -94,10 +100,12 @@ async def async_unload_entry(hass, entry):
         hass.data.pop(DOMAIN, None)
         frontend.async_remove_panel(hass, PANEL)
         await manager.stop()
+        await manager.learning.stop()
     return True
 
 
 async def async_remove_entry(hass, entry):
+    await learning_store(hass, entry.entry_id).async_remove()
     await hass.async_add_executor_job(
         partial(storage_path(hass, entry.entry_id).unlink, missing_ok=True)
     )

@@ -1453,3 +1453,108 @@ async def test_create_edit_and_compare(
         assert cursor == pytest.approx(30 / 14.4)
         assert not errors
         await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_learning_panel(climate_server, monkeypatch, engine, width):
+    from test_learning import rise
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    rooms[0].update(name="Séjour", rules=[])
+    rooms[1].update(name="Chambre parentale", rules=[])
+    climate = rooms[0]["climate"]
+    hass.states.async_set(
+        climate,
+        "heat",
+        {**hass.states.get(climate).attributes, "current_temperature": 18},
+    )
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    for name, value, label in [
+        ("garden", "5", "Sonde jardin"),
+        ("flow", "40", "Départ chaudière"),
+    ]:
+        hass.states.async_set(
+            f"sensor.{name}",
+            value,
+            {
+                "device_class": "temperature",
+                "unit_of_measurement": "°C",
+                "friendly_name": label,
+            },
+        )
+    calls = asyncio.Queue()
+    hass.services.async_register("climate", "set_temperature", calls.put)
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 870},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+            color_scheme="dark" if width < 600 else "light",
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url, path="/config")
+        fields = (
+            panel.locator("ha-card")
+            .filter(has_text="Apprentissage thermique")
+            .locator("ha-entity-picker")
+        )
+        await expect(fields).to_have_count(2)
+        for i, label, name in [
+            (0, "Sonde jardin", "garden"),
+            (1, "Départ chaudière", "flow"),
+        ]:
+            await fields.nth(i).click()
+            await page.get_by_text(label, exact=True).last.click()
+            await expect(fields.nth(i)).to_have_js_property("value", f"sensor.{name}")
+        await fits(panel)
+        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(panel.locator(".compact")).to_have_count(2)
+        assert manager.config["outdoor_temperature_sensor"] == "sensor.garden"
+        assert manager.config["water_temperature_sensor"] == "sensor.flow"
+        await hass.async_block_till_done()
+        model = manager.learning.models["room_0"]
+        model.interrupt()
+        for i in range(7):
+            rise(model, int(time.time() // 86400) - 7 + i, 36 + i)
+        nav = panel.locator("hass-tabs-subpage nav")
+        await nav.locator('a[href="/climate-manager/analysis"]').click()
+        card = panel.locator(".thermal")
+        row = card.locator("details").first
+        await expect(row).to_contain_text("7 / 7 cibles atteintes")
+        await expect(card.locator("details").last).to_contain_text(
+            "Observation en pause"
+        )
+        await row.locator("summary").click()
+        await expect(row.locator(".thermal-cycle")).to_have_count(6)
+        await fits(panel, editing=False)
+        await row.locator(".thermal-recent").scroll_into_view_if_needed()
+        await row.get_by_role("button", name="Réinitialiser").click()
+        await (
+            panel.locator("ha-dialog")
+            .get_by_role("button", name="Réinitialiser")
+            .click()
+        )
+        await expect(row).to_contain_text("Collecte en cours")
+        await expect(row.locator(".thermal-cycle")).to_have_count(0)
+        assert manager.revision == 2 and calls.empty()
+        await nav.locator('a[href="/climate-manager/config"]').click()
+        await fields.last.get_by_role("button", name="Effacer").click()
+        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(panel.locator(".compact")).to_have_count(2)
+        assert manager.config["outdoor_temperature_sensor"] == "sensor.garden"
+        assert "water_temperature_sensor" not in manager.config
+        assert calls.empty() and not errors
+        await browser.close()

@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from .config_yaml import MAX_BYTES, export_yaml, preview
 from .const import DOMAIN, device_key
 from .formats import API_VERSION
+from .learning import SIGNAL
 from .validation import MEASUREMENTS
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,6 +111,10 @@ def _panel_state(manager, user, *, live=False):
 def register(hass):
     for action, fields in {
         "get": {},
+        "reset_learning": {
+            probatio.Required("room_id"): str,
+            probatio.Required("revision"): int,
+        },
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
         "mode": {probatio.Required("room_id"): str, probatio.Required("manual"): bool},
         "manual_temperature": {
@@ -133,6 +138,23 @@ def register(hass):
             )(handler),
         )
     ws.async_register_command(hass, subscribe)
+    ws.async_register_command(hass, subscribe_learning)
+
+
+@ws.websocket_command({probatio.Required("type"): f"{DOMAIN}/learning"})
+@ws.require_admin
+@callback
+def subscribe_learning(hass, connection, msg):
+    """Keep the per-room statistics out of ordinary panel and dashboard updates."""
+
+    @callback
+    def update():
+        if connection.user.is_admin and (manager := hass.data.get(DOMAIN)):
+            connection.send_event(msg["id"], manager.learning.summary())
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL, update)
+    connection.send_result(msg["id"])
+    update()
 
 
 @ws.websocket_command({probatio.Required("type"): f"{DOMAIN}/subscribe"})
@@ -175,7 +197,12 @@ async def handle(hass, connection, msg):
                     or not _can_control(manager, user, planner.room)
                 ):
                     raise Unauthorized
-            if action == "export":
+            if action == "reset_learning":
+                if msg["revision"] != manager.revision:
+                    raise ValueError("Configuration modifiée. Actualisez le panneau.")
+                await manager.learning.reset(msg["room_id"])
+                result = None
+            elif action == "export":
                 config = manager.config
             elif action == "import":
                 revision = manager.revision

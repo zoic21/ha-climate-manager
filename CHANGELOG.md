@@ -2,6 +2,9 @@
 
 ## 1.1 · En développement
 
+- Dans **Analyse**, chaque pièce apprend ses temps de montée en température, son refroidissement et son inertie. Les durées estimées sont comparées aux durées observées. Aucune commande de chauffage ne dépend de ces résultats.
+- Dans **Configuration → Apprentissage thermique**, choisir une sonde extérieure et, si elle existe, une sonde de départ d’eau de chauffage. L’export YAML conserve les deux choix.
+- Les observations restent locales. Une première lecture de **Recorder** peut reprendre jusqu’à sept jours d’historique. Chaque pièce dispose de sa propre remise à zéro.
 - Les utilisateurs non administrateurs ont accès à la **Vue d’ensemble** sans onglets ni boutons **Planning** ou **Réglages**. Ils peuvent changer la consigne et basculer entre **Auto** et **Manuel** selon leurs droits Home Assistant.
 - Les liens directs vers les pages réservées ramènent ces utilisateurs à l’aperçu. Le serveur limite les données aux cartes autorisées et réserve l’édition, l’import et l’export aux administrateurs.
 

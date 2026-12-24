@@ -4,7 +4,7 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 
 ## Droits d’accès
 
-Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les commandes `save`, `import` et `export` exigent une session administrateur.
+Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `learning` et `reset_learning` exigent une session administrateur.
 
 Pour les autres comptes, `get`, `subscribe` et la réponse de `mode` contiennent uniquement `version`, `revision`, `startup_until`, `rooms` et `status`. Le serveur filtre les pièces selon le droit de lecture du thermostat et les sondes selon leurs propres droits. Chaque carte de `rooms` contient les informations nécessaires à l’affichage, dont `can_control` et, en Auto, la température hors créneau `idle` et la frise active `today` du jour local. Relire `get` au changement de jour. Ni `config` ni `analysis` ne sont transmis.
 
@@ -16,6 +16,8 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 |---|---|---|
 | `climate_manager/get` | Aucun | Lire la vue d’ensemble ou, pour un administrateur, la configuration, la révision et les décisions. |
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
+| `climate_manager/learning` | Aucun | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
+| `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
 | `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
@@ -50,6 +52,12 @@ const stop = await hass.connection.subscribeMessage(
 // À la fermeture de la vue
 await stop();
 ```
+
+### Suivre l’apprentissage thermique
+
+L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Chaque pièce indique la reprise de l’historique (`loading`), l’observation en direct (`observing`), le nombre de cycles terminés (`count`) et de cibles atteintes (`reached`). Les températures sont en °C, les vitesses en °C/h et les durées en minutes. Les horodatages sont en secondes Unix. Une mesure ou estimation inconnue vaut `null`.
+
+`current` indique l’estimation de départ et le nombre de cycles comparables. `recent` regroupe jusqu’à six cycles terminés, du plus ancien au plus récent. Sur les cycles réussis ayant reçu une prévision, `error` et `baseline_error` comparent les erreurs absolues médianes de la prévision et de la durée habituelle de la pièce. Les statistiques sont exclues du YAML.
 
 ### Modifier une pièce
 
@@ -93,6 +101,8 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 {
   "mode_entity": "input_select.mode_maison",
   "return_entity": "input_datetime.retour_vacances",
+  "outdoor_temperature_sensor": "sensor.temperature_exterieure",
+  "water_temperature_sensor": "sensor.temperature_depart_chauffage",
   "rooms": [
     {
       "id": "atelier",
@@ -142,6 +152,7 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 ```
 
 - Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
+- Les champs communs `outdoor_temperature_sensor` et `water_temperature_sensor` sont facultatifs. Indiquer deux entités `sensor.*` distinctes pour l’extérieur et le départ du circuit de chauffage. Les omettre ou les laisser à `""` désactive ces mesures. Leur modification seule ne relance aucun pilotage.
 - Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. Ces champs n’interviennent pas dans la régulation.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.

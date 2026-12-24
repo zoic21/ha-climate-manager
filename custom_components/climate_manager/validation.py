@@ -3,6 +3,7 @@
 import re
 
 from .conditions import entity_id, require
+from .const import OUTDOOR, WATER
 from .strategy import STRATEGIES
 
 ROOM = {
@@ -172,7 +173,8 @@ def validate(config):
     """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
     require(
         isinstance(config, dict)
-        and config.keys() == {"mode_entity", "return_entity", "rooms"},
+        and config.keys() - {OUTDOOR, WATER}
+        == {"mode_entity", "return_entity", "rooms"},
         "Configuration incomplète ou inconnue",
     )
     require(
@@ -183,6 +185,15 @@ def validate(config):
         config["return_entity"] == ""
         or entity_id(config["return_entity"], "input_datetime"),
         "Date de retour invalide",
+    )
+    for field in (OUTDOOR, WATER):
+        require(
+            config.get(field, "") == "" or entity_id(config[field], "sensor"),
+            "Capteur de température de la maison invalide",
+        )
+    require(
+        not config.get(OUTDOOR) or config.get(OUTDOOR) != config.get(WATER),
+        "Choisissez deux sondes distinctes pour l’extérieur et l’eau de chauffage",
     )
     ids, thermostats = set(), set()
     for index, room in enumerate(_list(config["rooms"]), 1):

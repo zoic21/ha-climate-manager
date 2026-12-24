@@ -376,6 +376,10 @@ const entityField = (name, label, domain, multiple = false) => ({
   label,
   selector: { entity: { filter: { domain }, multiple } },
 });
+const sensorField = (name, label, kind = "temperature") => ({
+  name, label,
+  selector: { entity: { filter: { domain: "sensor", device_class: kind } } },
+});
 const style = `
 :host{display:block;height:100dvh;color:var(--primary-text-color);background:var(--primary-background-color);font:inherit}
 *{box-sizing:border-box;min-width:0}
@@ -1704,12 +1708,9 @@ class ClimateManagerPanel extends HTMLElement {
   }
   measurements(r) {
     const fields = [
-      ["temperature", "Capteur de température"],
-      ["humidity", "Capteur d’humidité"],
-    ].map(([kind, label]) => ({
-      name: kind + "_sensor", label,
-      selector: { entity: { filter: { domain: "sensor", device_class: kind } } },
-    }));
+      sensorField("temperature_sensor", "Capteur de température"),
+      sensorField("humidity_sensor", "Capteur d’humidité", "humidity"),
+    ];
     let draft = {};
     for (const { name } of fields) if (r[name]) draft[name] = r[name];
     this.openDetail(
@@ -2597,6 +2598,8 @@ class ClimateManagerPanel extends HTMLElement {
           el("strong", "", "Maison"),
           note("Mode · " + (config.mode_entity || "Non défini")),
           note("Retour · " + (config.return_entity || "Non défini")),
+          note("Température extérieure · " + (config.outdoor_temperature_sensor || "Non définie")),
+          note("Eau de chauffage · " + (config.water_temperature_sensor || "Non définie")),
         ),
         ...config.rooms.map((r) =>
           el(
@@ -2626,6 +2629,10 @@ class ClimateManagerPanel extends HTMLElement {
   }
   configuration() {
     const c = this.config;
+    const sensors = [
+      sensorField("outdoor_temperature_sensor", "Température extérieure"),
+      sensorField("water_temperature_sensor", "Température de l’eau de chauffage (facultatif)"),
+    ];
     const file = el("input");
     file.type = "file";
     file.hidden = true;
@@ -2657,6 +2664,20 @@ class ClimateManagerPanel extends HTMLElement {
         note(
           "Champs facultatifs. Sans mode maison, le planning et les règles de chaque pièce restent actifs.",
         ),
+      ),
+      card(
+        "Apprentissage thermique",
+        this.form(
+          sensors,
+          Object.fromEntries(sensors.filter(({ name }) => c[name]).map(({ name }) => [name, c[name]])),
+          (data) => {
+            for (const { name } of sensors) {
+              if (data[name]) c[name] = data[name];
+              else delete c[name];
+            }
+          },
+        ),
+        note("La température extérieure aide à comparer les cycles. Si disponible, choisissez aussi la température de départ du circuit de chauffage. Ces mesures ne modifient pas les consignes."),
       ),
       card(
         "Configuration YAML",

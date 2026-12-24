@@ -389,7 +389,7 @@ async def test_configuration_commands_are_admin_only(rig):
     hass, *_ = rig
     api.register(hass)
     visitor = SimpleNamespace(user=SimpleNamespace(is_admin=False))
-    for action in ("save", "export", "import"):
+    for action in ("save", "export", "import", "learning", "reset_learning"):
         name = f"climate_manager/{action}"
         handler, _ = hass.data["websocket_api"][name]
         with pytest.raises(Unauthorized):
