@@ -2,5 +2,6 @@ homeassistant==2026.12.3
 home-assistant-frontend==20261125.7
 pytest>=8.4,<10
 pytest-asyncio>=1,<2
+pytest-xdist>=3.7,<4
 playwright>=1.55,<2
 ruff==0.17.8

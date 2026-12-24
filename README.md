@@ -56,7 +56,7 @@ Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors c
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
-**Valider** ajoute les changements au brouillon. **Annuler** dans une fiche abandonne uniquement cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. **Enregistrer** applique le brouillon à toutes les pièces concernées.
+Dans une fiche, **Valider** ajoute les changements au brouillon. Fermer la fiche sans valider permet d’abandonner cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. Dès qu’il y a des changements à enregistrer, le bouton flottant **Enregistrer** apparaît en bas à droite. Il applique le brouillon à toutes les pièces concernées.
 
 Après confirmation, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
@@ -147,9 +147,9 @@ Les sauvegardes de la première bêta utilisent le format YAML version 3. Les fi
 
 Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais et l’anticipation du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
-1. Enregistrer ou annuler les modifications en cours. Exporter la configuration actuelle pour pouvoir la rétablir.
+1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.
-3. Cliquer sur **Charger le brouillon**. Vérifier les réglages dans les différents onglets. **Annuler** permet encore d’abandonner l’import.
+3. Cliquer sur **Charger le brouillon**. Vérifier les réglages dans les différents onglets. Recharger la page avant l’enregistrement permet encore d’abandonner l’import.
 4. Cliquer sur **Enregistrer** pour **remplacer toute la configuration**. Les pièces absentes du fichier seront retirées. Confirmer l’enregistrement après avoir arrêté les éventuels anciens automatismes.
 
 Le chargement du brouillon ne déclenche aucune commande. Après confirmation, les nouvelles pièces démarrent en Auto. Les pièces qui conservent leur identifiant et leur thermostat gardent leur mode de suivi.
@@ -170,12 +170,14 @@ Dans un environnement virtuel Python 3.14 (au moins 3.14.2) sur Linux, depuis la
 
 ```sh
 python -m pip install -r requirements-test.txt
-python -m playwright install --with-deps chromium webkit
+python -m playwright install --with-deps --only-shell chromium webkit
 ruff check .
 ruff format --check .
-node --check custom_components/climate_manager/www/panel.js
-python -m pytest -q
+for file in custom_components/climate_manager/www/*.js; do node --check "$file"; done
+python -m pytest -q -n 4 --maxschedchunk=1 --durations=10
 ```
+
+La CI répartit les tests sur quatre processus. Pour les exécuter en série, utiliser `python -m pytest -q`.
 
 Le test d’intégration initialise Home Assistant Core dans un dossier temporaire avec une interface réseau locale simulée. Il vérifie le chargement du panneau, l’export et la restauration YAML de plusieurs pièces, les commandes WebSocket, les actions natives, la persistance et le retrait des appareils et des entités. Les tests de navigateur ouvrent le panneau dans le frontend de Home Assistant avec Chromium (375 et 1 280 px) et WebKit (390 et 1 440 px). Ils simulent un écran tactile en thème sombre sur mobile et utilisent la souris en thème clair sur ordinateur. Ils vérifient les sélecteurs, les règles, les créneaux, les chevauchements, la copie de journée, les variantes, les conflits de révision, le téléchargement et la réouverture du fichier YAML. Les équipements et le catalogue des services sont simulés. Les tests utilisent les commandes WebSocket de Climate Manager.
 

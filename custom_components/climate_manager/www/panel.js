@@ -521,7 +521,6 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .detail>.row{align-items:flex-start}
 .detail>.row>ha-selector:first-child{flex-basis:190px}
 .detail>.row>ha-selector:nth-child(2),.detail>.row>ha-input:nth-child(2){flex:1 1 98px}
-main:has(.detail)+footer>.row{max-width:680px}
 .detail-top{margin:-6px 0 0 -8px}
 .detail .conditions{display:grid;gap:10px}
 
@@ -536,8 +535,8 @@ main:has(.detail)+footer>.row{max-width:680px}
  .sheet .room-symbol{width:30px;height:30px}
 }
 .spacer{flex:1}
-footer{position:sticky;bottom:0;padding:12px 16px;background:var(--card-background-color);box-shadow:0 -4px 20px #0001;z-index:3}
-footer>.row{max-width:1048px;margin:auto}
+/* The native FAB floats over the scrollable page. Keep the last field reachable. */
+.page:has(+ha-button[slot=fab]:not([hidden])) main{padding-bottom:88px}
 .track{display:flex;overflow:hidden;border-radius:6px;height:20px;background:var(--free);flex:1;position:relative}.track span{position:absolute;height:100%;border-right:1px solid #fff6}
 /* Weekly schedule */
 .planner{container-type:inline-size}
@@ -597,7 +596,7 @@ footer>.row{max-width:1048px;margin:auto}
 @media(max-width:375px){.room-settings .sheet-picker ha-button::part(base){padding-inline:7px;gap:4px}.profile .room-symbol{width:24px;height:24px;--mdc-icon-size:16px}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
 ${drawerStyle}
 [hidden]{display:none!important}
-@media(max-width:550px){main{padding:10px 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}footer{padding:8px 10px}footer p{display:none}}
+@media(max-width:550px){main{padding:10px 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}}
 `;
 
 class ClimateManagerPanel extends HTMLElement {
@@ -681,9 +680,10 @@ class ClimateManagerPanel extends HTMLElement {
           if (this.revision !== update.revision) {
             if (!this.dirty && !this.detail && !this.shadowRoot.querySelector("ha-dialog"))
               return this.reload();
-            this.message(
-              "Configuration modifiée ailleurs. Actualisez la page pour obtenir la nouvelle version.",
-            );
+            this.message("Configuration modifiée ailleurs. Rechargez la dernière version.");
+            const reload = button("Recharger", () => this.reload(), "mdi:reload");
+            reload.slot = "action";
+            this.notice.append(reload);
             return;
           }
           const plansChanged = this.tab === 2 && !this.focusRoom && !this.dirty &&
@@ -732,7 +732,7 @@ class ClimateManagerPanel extends HTMLElement {
       return;
     }
     this.dirty = true;
-    this.footer.hidden = false;
+    this.save.hidden = false;
   }
   edit(fn) {
     if (!this.valid()) return false;
@@ -745,7 +745,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.busy = true;
     this.nav.inert = true;
     this.main.inert = true;
-    this.footer.inert = true;
+    this.save.inert = true;
     try {
       await fn();
       this.render();
@@ -755,7 +755,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.busy = false;
       this.nav.inert = false;
       this.main.inert = false;
-      this.footer.inert = false;
+      this.save.inert = false;
     }
   }
   reload() {
@@ -847,7 +847,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.nav.route = { prefix: "", path: tabs[this.tab].path };
     this.syncPath(push);
     this.notice.hidden = true;
-    this.updateFooter();
+    this.updateSave();
     if (this.detail?.drawer) {
       this.drawer ??= mountDrawer(this, { el, iconButton });
       const body = this.drawer.body;
@@ -883,14 +883,13 @@ class ClimateManagerPanel extends HTMLElement {
       });
     }
   }
-  updateFooter() {
+  updateSave() {
     this.save.disabled = this.errors.size > 0;
-    this.footer.hidden = !this.dirty && !this.detail;
+    this.save.hidden = !this.dirty && !this.detail;
+    this.save.slot = this.detail?.drawer ? "" : "fab";
+    this.save.size = this.detail?.drawer ? "m" : "l";
     this.save.firstChild.icon = this.detail ? "mdi:check" : "mdi:content-save-outline";
     this.save.lastChild.textContent = this.detail ? "Valider" : "Enregistrer";
-    this.footerLabel.textContent = this.detail
-      ? "Ajouter au brouillon"
-      : "Modifications en attente";
   }
   layout() {
     const nav = (this.nav = el("hass-tabs-subpage"));
@@ -915,19 +914,8 @@ class ClimateManagerPanel extends HTMLElement {
       "mdi:content-save-outline",
       "accent",
     );
-    this.footerLabel = note("");
-    this.footer = el(
-      "footer",
-      "",
-      row(
-        this.footerLabel,
-        el("div", "spacer"),
-        button("Annuler", () => (this.detail ? this.closeDetail() : this.reload()), "mdi:close"),
-        this.save,
-      ),
-    );
-    this.page = el("div", "page ha-scrollbar", this.main, this.footer);
-    nav.append(title, this.page);
+    this.page = el("div", "page ha-scrollbar", this.main);
+    nav.append(title, this.page, this.save);
     this.shadowRoot.replaceChildren(el("style", "", style), nav);
   }
   content(room) {
@@ -1341,7 +1329,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.drawer = null;
       this.notice.hidden = true;
       this.main.prepend(this.notice);
-      this.updateFooter();
+      this.updateSave();
       action();
     };
     if (!this.detail.modified) return leave();
@@ -2488,7 +2476,7 @@ class ClimateManagerPanel extends HTMLElement {
     const download = button("Exporter YAML", () => this.exportYaml(), "mdi:download", "accent");
     const upload = button("Importer YAML", () => {
       if (this.dirty)
-        return this.message("Enregistrez ou annulez vos modifications avant l’import.");
+        return this.message("Enregistrez vos modifications ou rechargez la page avant l’import.");
       file.click();
     }, "mdi:upload");
     this.main.append(

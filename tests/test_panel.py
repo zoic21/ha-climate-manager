@@ -41,7 +41,7 @@ async def open_panel(page, hass, url):
 
 async def fits(panel, *, editing=True):
     assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
-        ...el.shadowRoot.querySelectorAll('ha-card, article, footer')]
+        ...el.shadowRoot.querySelectorAll('ha-card, article')]
         .every(n => n.scrollWidth <= n.clientWidth + 1)""")
     # Only inspect actions created by the panel, not the internals of HA selectors.
     missing = await panel.evaluate("""el => [...el.shadowRoot.querySelectorAll(
@@ -51,7 +51,9 @@ async def fits(panel, *, editing=True):
     )).map(n => n.headline || n.textContent)""")
     assert not missing
     if editing:
-        await expect(panel.locator("footer")).to_be_in_viewport()
+        await expect(
+            panel.locator('ha-button[slot="fab"], .drawer > ha-button')
+        ).to_be_in_viewport(ratio=1)
 
 
 @pytest.mark.asyncio
@@ -337,6 +339,8 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
 
         drawer = panel.locator(".drawer")
         dialog = panel.locator("ha-dialog")
+        save = panel.locator('ha-button[slot="fab"]')
+        await expect(save).to_be_hidden()
         name = drawer.get_by_role("textbox", name="Nom du profil")
         await button("Options de la pièce").click()
         remove = panel.locator("ha-dropdown-item").filter(has_text="Supprimer la pièce")
@@ -357,7 +361,26 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
         await expect(name).to_have_value("Éco")
         await name.fill("Économie")
         await button("Valider").click()
+        await expect(save).to_have_text("Enregistrer")
+        await expect(save).to_be_in_viewport(ratio=1)
+        await expect(button("Annuler")).to_have_count(0)
+        await expect(panel.locator("footer")).to_have_count(0)
+        if width < 600:
+            await page.add_style_tag(
+                content=":root {--app-safe-area-inset-bottom:34px!important}"
+            )
+        pos = await save.bounding_box()
+        assert 12 <= width - pos["x"] - pos["width"] <= 24
+        bottom = pos["y"] + pos["height"]
+        if width < 600:
+            tabs = await panel.locator("nav.bottom-bar").bounding_box()
+            assert 8 <= tabs["y"] - bottom <= 36
+        else:
+            assert 12 <= page.viewport_size["height"] - bottom <= 24
+        await panel.locator(".page").evaluate("el => el.scrollTop = el.scrollHeight")
+        assert await save.bounding_box() == pos
         await button("Confort").click()
+        await expect(save).to_have_count(0)
         await name.fill("Saisie en cours")
         await button("Économie").click()
         await dialog.get_by_role("button", name="Annuler").click()
@@ -384,7 +407,7 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
             await dialog.wait_for(state="detached")
             await expect(panel.locator(".schedules-view")).to_be_visible()
             await expect(drawer).to_have_count(0)
-            await expect(panel.locator("footer")).to_be_visible()
+            await expect(save).to_be_visible()
             await page.goto(url + "/config/integrations", wait_until="domcontentloaded")
             await expect(
                 page.locator('ha-integration-card a[href$="/climate_manager"]')
@@ -619,7 +642,7 @@ async def test_create_edit_and_compare(
         await section("Nouvelle règle")
         await expect(native.get_by_role("heading")).to_have_count(2)
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Ne pas garder")
-        await click("Annuler")
+        await click("Fermer")
         # The same setpoint shares a color even when the profile names differ.
         markers = panel.locator(".profile .room-symbol")
 
@@ -727,7 +750,7 @@ async def test_create_edit_and_compare(
         await click("09:00 – 24:00 Éco par défaut")
         await expect(start).to_have_value("09:00")
         await expect(end).to_have_value("24:00")
-        await click("Annuler")
+        await click("Fermer")
         await click("Copier la journée")
         await activate(dialog.get_by_role("button", name="Mardi", exact=True))
         await activate(dialog.get_by_role("button", name="Copier", exact=True))
@@ -859,8 +882,8 @@ async def test_create_edit_and_compare(
         await activate(
             panel.locator("ha-dropdown-item").filter(has_text="Ajouter une pièce").last
         )
-        await click("Annuler")
-        await expect(panel.locator("footer")).to_be_hidden()
+        await click("Fermer")
+        await expect(button("Enregistrer")).to_be_hidden()
         # Renaming a profile used by slots, conditions and rules keeps its key.
         await click("Confort")
         await click("Retirer le profil")
@@ -888,8 +911,7 @@ async def test_create_edit_and_compare(
             "Configuration modifiée ailleurs", exact=False
         ).wait_for()
         await expect(room_name).to_have_value("Nouveau")
-        await click("Annuler")
-        await click("Annuler")
+        await click("Recharger")
         await dialog.get_by_role("button", name="Abandonner").click()
         await panel.get_by_text("Configurer le chauffage").wait_for()
         # Selecting a file, cancelling, and loading a draft must leave the controller alone.
@@ -904,7 +926,7 @@ async def test_create_edit_and_compare(
         await upload()
         await dialog.get_by_role("button", name="Annuler").click()
         await dialog.wait_for(state="detached")
-        await expect(panel.locator("footer")).to_be_hidden()
+        await expect(button("Enregistrer")).to_be_hidden()
         await upload()
         await click("Charger le brouillon")
         await dialog.wait_for(state="detached")

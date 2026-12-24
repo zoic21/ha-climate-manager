@@ -23,13 +23,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements-test.txt
-      - run: python -m pip install -r requirements-test.txt
-      - run: python -m playwright install --with-deps chromium webkit
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-test.txt
+      - run: uv pip install --system -r requirements-test.txt
       - run: ruff check . && ruff format --check .
-      - run: node --check custom_components/climate_manager/www/panel.js
-      - run: python -m pytest -q
+      - run: for file in custom_components/climate_manager/www/*.js; do node --check "$file"; done
+      - run: python -m playwright install --with-deps --only-shell chromium webkit
+      # Each test has its own HA instance. Spread the slow browser cases across workers.
+      - run: python -m pytest -q -n 4 --maxschedchunk=1 --durations=10
 
   prerelease:
     name: Publier la préversion
