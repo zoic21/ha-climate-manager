@@ -80,6 +80,7 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "actual",
                         "manual",
                         "pending",
+                        "contact",
                         "error",
                         "fault",
                     )

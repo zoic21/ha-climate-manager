@@ -262,6 +262,11 @@ async def test_stabilization_is_not_a_fault_and_echo_clears_wait(house):
     hass.states.async_set("binary_sensor.window", "on")
     await hass.async_block_till_done()
     assert manager.ctrl.status["bureau"]["error"]
+    source = hass.states.get(SOURCE)
+    assert source.state == "forced"
+    assert source.attributes["contact"] == "Ouverture · binary_sensor.window"
+    assert source.attributes["command"] is None
+    assert float(hass.states.get(TARGET).state) == 21
     assert hass.states.get("sensor.climate_manager_pieces_en_erreur").state == "0"
     assert (
         hass.states.get("binary_sensor.climate_manager_bureau_defaut_de_pilotage").state

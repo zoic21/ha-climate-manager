@@ -42,7 +42,8 @@ class Decision:
             else None,
             correction_reason=self.correction_reason,
             target=target,
-            command=self.command,
+            # A contact check holds the order without erasing the target.
+            command=None if status.get("error") else self.command,
         )
 
 

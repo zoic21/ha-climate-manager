@@ -70,6 +70,14 @@ async def test_history(climate_server, monkeypatch, engine, width):
     record("input_number.limit", "60", {}, 355)
     record("sensor.humidity_0", "48", humidity, 357)
     record(sensor, "schedule", idle, 360)
+    opening = dict(
+        idle,
+        error="Vérification des fenêtres",
+        contact="Ouverture · Baie du séjour",
+        command=None,
+    )
+    record(sensor, "schedule", opening, 400)
+    record(sensor, "schedule", idle, 401)
     record("sensor.humidity_0", "66", humidity, 559)
     record(sensor, "rule", applied, 560)
     record("sensor.humidity_0", "50", humidity, 639)
@@ -192,10 +200,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
             "c => c.width >= c.clientWidth * 2 && c.height >= c.clientHeight * 2"
         )
         entries = panel.locator(".journal ha-list-item-button")
-        await expect(entries).to_have_count(7)
-        await expect(entries.filter(has_text="Manuel").locator(".amount")).to_have_text(
-            ["20,5 °C", "21 °C", "—", "20,5 °C"]
-        )
+        await expect(entries).to_have_count(2)
         await expect(panel.locator(".proof")).to_contain_text("Consigne conforme")
         print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
         assert len(streams()) == 4
@@ -257,6 +262,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
             (310, "Pilotage manuel", "20,5 °C"),
             (311, "Thermostat ou consigne indisponible", "—"),
             (315, "Pilotage manuel", "21 °C"),
+            (400, "Ouverture · Baie du séjour", "18 °C"),
             (640, "Confirmation en attente", "18 °C"),
             (641, "Consigne conforme", "18 °C"),
         ]:
@@ -267,6 +273,14 @@ async def test_history(climate_server, monkeypatch, engine, width):
             )
             await expect(panel.locator(".explanation")).to_contain_text(message)
             await expect(target).to_have_text(f"Consigne · {value}")
+            if minute == 400:
+                await expect(entries).to_have_count(7)
+                await expect(
+                    entries.filter(has_text="Manuel").locator(".amount")
+                ).to_have_text(["20,5 °C", "21 °C", "—", "20,5 °C"])
+                await expect(
+                    entries.filter(has_text=message).locator(".amount")
+                ).to_have_text("18 °C")
         await fits(panel, editing=False)
         if width < 600:
             await panel.get_by_role("button", name="Décision précédente").tap()

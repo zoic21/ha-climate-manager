@@ -34,9 +34,9 @@ function indexAt(points, at) {
 function journalEvents(snapshots) {
   const events = [];
   const fields = ["source", "plan", "profile", "profile_name", "rule", "strategy",
-    "base_target", "correction", "correction_reason", "target"];
+    "base_target", "correction", "correction_reason", "target", "contact"];
   const fault = (s) => s.fault === false ? null : (s.error ?? null);
-  const sameDecision = (a, b) => fields.every((key) => a[key] === b[key]);
+  const sameDecision = (a, b) => fields.every((key) => (a[key] ?? null) === (b[key] ?? null));
   for (const point of snapshots) {
     const [t, s] = point;
     const passive = s.manual || s.source === "disabled";
@@ -733,10 +733,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
         value,
         icon("mdi:chevron-right", "end"),
       );
-      item.headline = name(s);
+      item.headline = s.contact || name(s);
       item.wrapHeadline = true;
       item.onclick = () => onSelect(t);
-      item.setAttribute("aria-label", time(t) + " · " + name(s) + " · " + value.textContent);
+      item.setAttribute("aria-label", time(t) + " · " + item.headline + " · " + value.textContent);
       return item;
     });
     journal.replaceChildren(
@@ -918,7 +918,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const context = [
       a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null,
       a?.closed ? "Fenêtre fermée" : null,
-      s.source === "window" ? "Fenêtre ouverte" : null,
+      s.source === "window" ? s.contact || "Fenêtre ouverte" : null,
       s.source === "forced" ? name(s) : null,
     ].filter(Boolean);
     const basis = el(
@@ -974,7 +974,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
         ),
       );
     const ok = s.actual != null && s.actual === s.target;
-    const waiting = (s.fault === false && s.error) || (s.pending && "Confirmation en attente");
+    const checking = s.source !== "window" && s.contact;
+    const waiting = checking || (s.fault === false && s.error) ||
+      (s.pending && "Confirmation en attente");
     const verdict = paused
       ? "Aucun ordre transmis"
       : s.manual

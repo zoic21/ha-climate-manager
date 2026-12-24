@@ -177,16 +177,82 @@ async def test_window_deadlines_and_initial_readings(room, conditions_hass, plan
     sensors[a] = state("on", at(15))
     sensors[b] = state("on", at(25))
     assert decision(30)["wait_until"] == at(135).timestamp()
+    assert decision(30)["contact"] == f"Ouverture · {a}"
+    assert decision(30)["target"] == 20.5
+    assert not planner.explain()["closed"]
     assert decision(134)["command"] is None
     assert decision(135)["target"] == "off"
     assert decision(135)["wait_until"] is None
     sensors[a] = state("off", at(140))
     assert decision(140)["wait_until"] == at(145).timestamp()
+    assert decision(140)["target"] == "off"
     assert decision(145)["target"] == "off"
     sensors[b] = state("off", at(160))
     assert decision(160)["wait_until"] == at(280).timestamp()
+    assert decision(160)["contact"] == f"Fermeture · {b}"
     assert decision(279)["command"] is None
     assert decision(280)["target"] == 20.5
+    assert planner.explain()["closed"]
+
+
+@pytest.mark.asyncio
+async def test_brief_opening_does_not_restart_another_timer(
+    room, conditions_hass, planners
+):
+    a, b = room["contacts"] = ["binary_sensor.a", "binary_sensor.b"]
+    planner = await plan(room, conditions_hass, planners)
+    sensors = {"input_select.mode": state("Présent"), a: state("on"), b: state("off")}
+
+    def at(seconds):
+        return MONDAY + timedelta(seconds=seconds)
+
+    def decision(seconds):
+        return planner.evaluate(at(seconds), sensors.get)[0]
+
+    assert decision(0)["wait_until"] == at(120).timestamp()
+    sensors[b] = state("on", at(50), friendly_name="Baie du séjour")
+    assert decision(50)["contact"] == f"Ouverture · {a}"
+    sensors[a] = state("off", at(119))
+    pending = decision(119)
+    assert pending["contact"] == "Ouverture · Baie du séjour"
+    assert pending["wait_until"] == at(170).timestamp()
+    assert pending["source"] == "schedule" and pending["profile"] == "home"
+    assert pending["target"] == 20.5 and pending["command"] is None
+    sensors[b] = state("off", at(169))
+    resumed = decision(169)
+    assert resumed["contact"] is resumed["wait_until"] is resumed["error"] is None
+    assert resumed["command"]["temperature"] == 20.5
+
+
+@pytest.mark.asyncio
+async def test_contact_outage_preserves_confirmed_state(
+    room, conditions_hass, planners
+):
+    window = "binary_sensor.window"
+    room["contacts"] = [window]
+    planner = await plan(room, conditions_hass, planners)
+    sensors = {"input_select.mode": state("Présent")}
+
+    def read(seconds, value):
+        now = MONDAY + timedelta(seconds=seconds)
+        sensors[window] = state(value, now)
+        return planner.evaluate(now, sensors.get)[0]
+
+    assert read(0, "off")["target"] == 20.5
+    assert read(1, "unavailable")["command"] is None
+    assert read(2, "off")["wait_until"] is None
+    assert read(3, "unknown")["error"] == f"Contact indisponible · {window}"
+    assert read(4, "on")["wait_until"] == MONDAY.timestamp() + 124
+    assert (
+        planner.evaluate(MONDAY + timedelta(seconds=124), sensors.get)[0]["target"]
+        == "off"
+    )
+    assert read(125, "unavailable")["command"] is None
+    closing = read(126, "off")
+    assert closing["wait_until"] == MONDAY.timestamp() + 246
+    assert closing["target"] == "off" and closing["command"] is None
+    assert read(130, "on")["target"] == "off"
+    assert read(131, "off")["wait_until"] == MONDAY.timestamp() + 251
 
 
 @pytest.mark.asyncio

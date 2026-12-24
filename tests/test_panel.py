@@ -351,11 +351,22 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
             )
             assert positions[0] == positions[1] == positions[2]
         await expect(timer).to_have_count(0)
-        hass.states.async_set(window, "on")
+        hass.states.async_set(window, "on", {"friendly_name": "Fenêtre du bureau"})
         await expect(timer).to_be_visible()
+        await expect(card.locator(".wait")).to_contain_text(
+            "Ouverture · Fenêtre du bureau"
+        )
+        await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
+        await expect(card.locator(".reason")).to_have_text("Éco · Planning")
+        await expect(card.locator(".valve")).to_be_hidden()
         await expect(timer).not_to_have_text(await timer.inner_text())
         await expect(card.locator("ha-alert")).to_have_count(0)
         await fits(panel, editing=False)
+        hass.states.async_set(window, "off")
+        await expect(timer).to_have_count(0)
+        await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
+        hass.states.async_set(window, "on")
+        await expect(timer).to_be_visible()
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).to_have_text("Manuel")
         assert await card.evaluate(colors) == auto_colors

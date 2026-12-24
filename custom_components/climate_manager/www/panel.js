@@ -424,6 +424,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
 main>ha-alert.wait{display:block}
 .wait{color:var(--primary-text-color);--mdc-icon-size:18px}
+.next.wait>ha-icon,.next.wait>time{flex:none}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
 .room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
 /* Room comparisons */
@@ -1221,7 +1222,7 @@ class ClimateManagerPanel extends HTMLElement {
       control.node,
       el("div", "value measurements", air, wet),
     );
-    const source = s.rule || sources[s.source] || "À enregistrer";
+    const source = (s.source === "window" && s.contact) || s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile_name || (s.profile && profile(r, s.profile));
     const caption = name && name !== source ? name + " · " + source : source;
     const reason = row(
@@ -1250,7 +1251,7 @@ class ClimateManagerPanel extends HTMLElement {
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
     if (!this.dirty && s.wait_until && !s.fault && !suspended) {
       info.append(el("div", "next wait",
-        icon("mdi:timer-outline"), el("span", "", s.error), countdown(s.wait_until),
+        icon("mdi:timer-outline"), el("span", "", s.contact || s.error), countdown(s.wait_until),
       ));
     }
     if (s.fault && s.error) info.append(alertBox(s.error));

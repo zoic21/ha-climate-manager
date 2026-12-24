@@ -186,13 +186,14 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `next_profile`, `next_profile_name`, `next_target` | Clé, nom et température au prochain changement du planning, y compris hors créneau. Le mode, les contacts et les règles pourront modifier la décision à cette heure. |
 | `strategy` | Stratégie de la zone, `heating` en V1. |
 | `base_target`, `correction`, `correction_reason` | Consigne retenue après règles ou forçage, écart en °C et motif éventuel. En V1, l’écart vaut zéro. Sans consigne numérique, ces champs valent `null`. |
-| `command` | Cible de la stratégie, par exemple `{"hvac_mode":"heat","temperature":21}` ou `{"hvac_mode":"off"}`. Vaut `null` en Manuel, en pause ou sans cible. L’envoi dépend des contrôles du thermostat et de son état. |
+| `command` | Cible de la stratégie, par exemple `{"hvac_mode":"heat","temperature":21}` ou `{"hvac_mode":"off"}`. Vaut `null` en Manuel, en pause, sans cible ou pendant la vérification d’un ouvrant. Dans ce dernier cas, `target` reste renseigné. L’envoi dépend des contrôles du thermostat et de son état. |
 | `source`, `profile`, `profile_name`, `rule` | Origine de la cible, clé et nom du profil, nom de la règle le cas échéant. Le nom vaut `null` sans profil. |
 | `target`, `actual` | Consigne calculée et consigne rapportée par le thermostat. Une valeur peut être numérique, `"off"` ou `null`. |
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
 | `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
 | `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
+| `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
 
 Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation`, `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 

@@ -1,6 +1,8 @@
 """Local planning and command decisions with prepared HA conditions."""
 
 from bisect import bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
 
@@ -13,7 +15,35 @@ from .strategy import STRATEGIES, Command, Decision, resolve
 
 CHECKS = (30, 90, 120)
 CONTACT_WAIT = "Vérification des fenêtres"
-_INITIAL_CLOSED = HassKey[dict[str, datetime | None]](f"{DOMAIN}_initial_closed")
+
+
+@dataclass(slots=True)
+class Contact:
+    """Debounce each direction relative to the last confirmed state."""
+
+    stable: str | None = "off"  # Accept an initially closed sensor immediately.
+    reading: str | None = None
+    due: float = 0
+
+    def observe(self, sensor, now, delay):
+        state = sensor.state if sensor and sensor.state in ("on", "off") else None
+        since = sensor.last_changed.timestamp() if sensor else now
+        if state != self.reading:
+            # A transition can reach the bus before the deadline task runs.
+            if self.reading and self.due <= since:
+                self.stable = self.reading
+            elif state is None and self.reading == "on" and self.stable == "off":
+                # We lost sight of a possible opening. Verify either reading
+                # on recovery instead of inferring a brief, known opening.
+                self.stable = None
+            self.reading = state
+        if state:
+            self.due = since + delay
+            if self.due <= now:
+                self.stable = state
+
+
+_CONTACTS = HassKey[dict[tuple[str, str, str], Contact]](f"{DOMAIN}_contacts")
 
 
 class Week:
@@ -82,8 +112,9 @@ class Planner:
 
     async def prepare(self, hass):
         room = self.room
-        # A panel edit or entry reload must not turn a recent closure into startup.
-        self.initial_closed = hass.data.setdefault(_INITIAL_CLOSED, {})
+        # Share observations across entry reloads, not across rooms with
+        # different delays for the same sensor.
+        self.contacts = hass.data.setdefault(_CONTACTS, defaultdict(Contact))
         await self.conditions.prepare(hass, room)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
         # A trace references positions in this exact set of rules, even across
@@ -118,11 +149,54 @@ class Planner:
             "planned": target,
             "planned_name": self.room["profiles"].get(key, {}).get("name"),
             "present": self.present,
-            "closed": bool(self.room["contacts"] and self.base),
+            "closed": self.closed,
             "base": self.base,
             "variants": _outcomes(self.conditions.variants),
             "rules": _outcomes(self.conditions.rules) if self.base else [],
         }
+
+    def observe_contact(self, entity, sensor, stamp):
+        key = self.room["id"], self.room["climate"], entity
+        contact = self.contacts[key]
+        contact.observe(sensor, stamp, self.room["delay"] * 60)
+        return contact
+
+    def _check_contacts(self, get_state, stamp, deadlines, status) -> Decision | None:
+        """Track every contact, even when another one already stops heating."""
+        opening, closing = [], []
+        opened = None
+        stopped = False
+        for entity in self.room["contacts"]:
+            sensor = get_state(entity)
+            contact = self.observe_contact(entity, sensor, stamp)
+            name = (sensor and sensor.attributes.get("friendly_name")) or entity
+            if not contact.reading:
+                status["error"] = f"Contact indisponible · {name}"
+                continue
+            if contact.reading != contact.stable:
+                deadlines.append(contact.due)
+                waits = opening if contact.reading == "on" else closing
+                waits.append((contact.due, name))
+                stopped |= contact.stable == "on"
+            elif contact.reading == "on":
+                opened = opened or name
+        if opened:
+            status.update(error=None, contact=f"Fenêtre ouverte · {opened}")
+            return Decision("window", "off", command=Command(hvac_mode="off"))
+
+        if status["error"]:
+            return Decision("pending")
+        if opening or closing:
+            # The first confirmed opening stops heating. The last confirmed
+            # closure releases it. Name the contact driving the countdown.
+            until, name = min(opening) if opening else max(closing)
+            direction = "Ouverture" if opening else "Fermeture"
+            status.update(
+                error=CONTACT_WAIT, wait_until=until, contact=f"{direction} · {name}"
+            )
+            if stopped:
+                return Decision("pending", command=Command(hvac_mode="off"))
+        return None
 
     def evaluate(self, now, get_state, forced=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
@@ -167,6 +241,7 @@ class Planner:
         self.selected = slot
         self.present = False
         self.base = None
+        self.closed = False
         status = {
             "plan": plan["name"],
             "next": change.isoformat() if change else None,
@@ -175,42 +250,17 @@ class Planner:
             "strategy": room["strategy"],
             "error": None,
             "wait_until": None,
+            "contact": None,
         }
-        opening, closing = [], []
-        for contact in room["contacts"]:
-            sensor = get_state(contact)
-            if not sensor or sensor.state not in ("on", "off"):
-                status["error"] = f"Contact indisponible · {contact}"
-                continue
-            # Only the very first valid closed reading is already stable. Compare
-            # timestamps so repeated evaluations and attribute updates agree.
-            initial = self.initial_closed.setdefault(
-                contact, sensor.last_changed if sensor.state == "off" else None
-            )
-            if sensor.state == "off" and sensor.last_changed == initial:
-                continue
-            ready = sensor.last_changed.timestamp() + room["delay"] * 60
-            if ready > stamp:
-                deadlines.append(ready)
-                (opening if sensor.state == "on" else closing).append(ready)
-            elif sensor.state == "on":
-                status["error"] = None
-                Decision("window", "off", command=Command(hvac_mode="off")).publish(
-                    status
-                )
-                return status, slot, min(deadlines)
-
         mode = get_state(self.mode) if self.mode else None
         if self.mode and (not mode or mode.state in MISSING):
-            status["error"] = status["error"] or "Mode maison indisponible"
-        if not status["error"] and (opening or closing):
-            # One confirmed opening stops heating. All closures must be stable to resume.
-            status["error"] = CONTACT_WAIT
-            status["wait_until"] = min(opening) if opening else max(closing)
-        if status["error"]:
-            Decision("pending").publish(status)
+            status["error"] = "Mode maison indisponible"
+        override = self._check_contacts(get_state, stamp, deadlines, status)
+        if override is not None:
+            override.publish(status)
             return status, slot, min(deadlines)
 
+        self.closed = bool(room["contacts"] and not status["error"])
         self.present = bool(mode and mode.state == "Présent")
         key, source = slot, "schedule"
         if mode and mode.state == "Nuit":

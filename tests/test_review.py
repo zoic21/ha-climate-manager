@@ -3,12 +3,14 @@
 import json
 import time
 from copy import deepcopy
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized
+from homeassistant.util import dt as dt_util
 
 from custom_components.climate_manager import api
 from custom_components.climate_manager import manager as manager_module
@@ -204,17 +206,19 @@ async def test_window_startup_and_reloading_during_closure(rig, config):
     hass, journal, start, stop = rig
     window = "binary_sensor.window"
     config["rooms"][0]["contacts"] = [window]
-    hass.states.async_set(window, "on")
+    hass.states.async_set(window, "on", timestamp=time.time() - 130)
     controller = await start()
     status = controller.status["office"]
-    assert (
-        status["wait_until"] == hass.states.get(window).last_changed.timestamp() + 120
+    assert status["target"] == "off" and status["wait_until"] is None
+    assert orders(journal) == ["set_hvac_mode"]
+    hass.states.async_set(
+        "climate.office", "off", hass.states.get("climate.office").attributes
     )
-    assert not status["fault"] and not orders(journal)
     hass.states.async_set(window, "off")
     await hass.async_block_till_done()
     due = hass.states.get(window).last_changed.timestamp() + 120
     assert controller.status["office"]["wait_until"] == due
+    assert controller.status["office"]["target"] == "off"
     await stop()
     controller = await start()
     assert controller.status["office"]["wait_until"] == due
@@ -222,7 +226,7 @@ async def test_window_startup_and_reloading_during_closure(rig, config):
     assert controller.status["office"]["wait_until"] is None
     await controller.async_mode("office", False)
     assert controller.status["office"]["wait_until"] == due
-    assert not orders(journal)
+    assert orders(journal) == ["set_hvac_mode"]
 
 
 @pytest.mark.asyncio
@@ -230,11 +234,14 @@ async def test_rapid_open_close_before_first_refresh(rig, config):
     hass, journal, start, _ = rig
     window = "binary_sensor.window"
     config["rooms"][0]["contacts"] = [window]
+    valve(hass, temperature=20.5)
+    hass.states.async_set(window, "off")
     controller = await start()
     hass.states.async_set(window, "on")
     hass.states.async_set(window, "off")
     await hass.async_block_till_done()
-    assert controller.status["office"]["wait_until"]
+    assert controller.status["office"]["wait_until"] is None
+    assert controller.status["office"]["target"] == 20.5
     assert not orders(journal)
     hass.states.async_set(window, "unavailable")
     await hass.async_block_till_done()
@@ -242,8 +249,83 @@ async def test_rapid_open_close_before_first_refresh(rig, config):
     assert controller.status["office"]["wait_until"] is None
     hass.states.async_set(window, "off")
     await hass.async_block_till_done()
-    assert controller.status["office"]["wait_until"]
+    assert controller.status["office"]["wait_until"] is None
+    assert not controller.status["office"]["fault"]
     assert not orders(journal)
+    # The intermediate outage prevents treating this as a known brief opening.
+    hass.states.async_set(window, "on")
+    hass.states.async_set(window, "unavailable")
+    hass.states.async_set(window, "off")
+    await hass.async_block_till_done()
+    assert controller.status["office"]["wait_until"] == (
+        hass.states.get(window).last_changed.timestamp() + 120
+    )
+    assert not orders(journal)
+
+
+@pytest.mark.asyncio
+async def test_window_orders_only_after_a_confirmed_transition(
+    rig, config, monkeypatch
+):
+    hass, journal, start, _ = rig
+    window = "binary_sensor.window"
+    config["rooms"][0]["contacts"] = [window]
+    valve(hass, temperature=20.5)
+    hass.states.async_set(window, "off")
+    begin = now = dt_util.now()
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    controller = await start()
+
+    async def check(second, reading=None):
+        nonlocal now
+        now = begin + timedelta(seconds=second)
+        if reading:
+            hass.states.async_set(window, reading, timestamp=now.timestamp())
+            await hass.async_block_till_done()
+        await controller.async_recalculate()
+        return controller.status["office"]
+
+    assert (await check(1, "on"))["target"] == 20.5
+    assert (await check(120, "off"))["wait_until"] is None
+    assert (await check(121))["contact"] is None
+    await check(130, "on")
+    assert (await check(249))["target"] == 20.5
+    assert not orders(journal)
+    assert (await check(250))["target"] == "off"
+    assert orders(journal) == ["set_hvac_mode"]
+    hass.states.async_set(
+        "climate.office", "off", hass.states.get("climate.office").attributes
+    )
+    await hass.async_block_till_done()
+    assert (await check(251, "off"))["target"] == "off"
+    assert (await check(370))["command"] is None
+    assert orders(journal) == ["set_hvac_mode"]
+    assert (await check(371))["target"] == 20.5
+    assert orders(journal) == ["set_hvac_mode", "set_temperature"]
+
+
+@pytest.mark.asyncio
+async def test_valve_and_closed_contact_recover_together(rig, config):
+    hass, journal, start, _ = rig
+    window = "binary_sensor.window"
+    config["rooms"][0]["contacts"] = [window]
+    valve(hass, temperature=20.5)
+    hass.states.async_set(window, "off")
+    controller = await start()
+    hass.states.async_set("climate.office", "unavailable")
+    hass.states.async_set(window, "unavailable")
+    await hass.async_block_till_done()
+    assert controller.status["office"]["fault"]
+    valve(hass, temperature=20.5)
+    hass.states.async_set(window, "off")
+    await hass.async_block_till_done()
+    status = controller.status["office"]
+    assert (
+        status["wait_until"]
+        == hass.states.get("climate.office").last_changed.timestamp() + 30
+    )
+    assert status["contact"] is None and not status["fault"]
+    assert status["target"] == 20.5 and not orders(journal)
 
 
 @pytest.mark.asyncio
