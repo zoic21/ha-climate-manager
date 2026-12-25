@@ -141,7 +141,9 @@ def register(hass):
     ws.async_register_command(hass, subscribe_learning)
 
 
-@ws.websocket_command({probatio.Required("type"): f"{DOMAIN}/learning"})
+@ws.websocket_command(
+    {probatio.Required("type"): f"{DOMAIN}/learning", probatio.Optional("room_id"): str}
+)
 @ws.require_admin
 @callback
 def subscribe_learning(hass, connection, msg):
@@ -150,7 +152,9 @@ def subscribe_learning(hass, connection, msg):
     @callback
     def update():
         if connection.user.is_admin and (manager := hass.data.get(DOMAIN)):
-            connection.send_event(msg["id"], manager.learning.summary())
+            connection.send_event(
+                msg["id"], manager.learning.summary(msg.get("room_id"))
+            )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL, update)
     connection.send_result(msg["id"])

@@ -519,12 +519,8 @@ function showLearning(panel, host, signal, ui, rooms) {
       ? line(room, results[room.id], expanded)
       : note(room.name + " · En attente de données")));
   };
-  panel.ha.connection.subscribeMessage(receive, { type: "climate_manager/learning" })
-    .then((unsubscribe) => {
-      if (signal.aborted) unsubscribe();
-      else signal.addEventListener("abort", () => unsubscribe(), { once: true });
-    })
-    .catch(() => { if (!signal.aborted) table.replaceChildren(note("Apprentissage indisponible.")); });
+  panel.watchLearning(signal, rooms.length === 1 ? rooms[0].id : null, receive,
+    () => table.replaceChildren(note("Apprentissage indisponible.")));
 }
 
 function showHeating(panel, host, signal, ui) {

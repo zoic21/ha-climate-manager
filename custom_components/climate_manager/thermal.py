@@ -379,6 +379,8 @@ class RoomModel:
         return {
             "count": len(cycles),
             "reached": len(times),
+            # Lower bound only. Forecasts still require comparable conditions.
+            "needed": max(0, MIN_MATCHES - len(times)),
             "minutes": round(typical, 2) if times else None,
             "spread": round(median(abs(t - typical) for t in times), 1)
             if times

@@ -961,6 +961,15 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         ).to_be_visible()
         await expect(save).to_be_visible()
 
+        # Read-only details use the saved room and leave the draft intact.
+        await panel.get_by_role("button", name=re.compile("^Informations")).click()
+        await expect(drawer).to_contain_text("dernière configuration enregistrée")
+        await expect(validate).to_have_count(0)
+        await expect(save).to_be_hidden()
+        await drawer.get_by_role("button", name="Fermer", exact=True).click()
+        await expect(save).to_be_visible()
+        assert manager.revision == revision
+
         # A second drawer must not save the preceding changes, even on mobile.
         await (
             panel.locator(".profile")
@@ -1856,4 +1865,131 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
         await expect(section).to_contain_text("100 %")
         await expect(section).to_contain_text("45 min")
         await fits(panel, editing=False)
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_room_information(climate_server, monkeypatch, engine, width):
+    """Live estimates in the room sheet must not touch the editor or load Recorder."""
+    from test_learning import rise
+
+    from custom_components.climate_manager.thermal import Reading
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    room = rooms[0]
+    key = room["id"]
+    room.update(rules=[], preheat=True, temperature_sensor="sensor.wall")
+    room["profiles"]["idle"]["temperature"] = 20
+    attrs = dict(
+        hass.states.get(room["climate"]).attributes,
+        current_temperature=20.5,
+        temperature=20,
+        hvac_action="heating",
+    )
+    hass.states.async_set(room["climate"], "heat", attrs)
+    hass.states.async_set("sensor.wall", "18", {"unit_of_measurement": "°C"})
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    revision = manager.revision
+    learning = manager.learning
+    model = learning.models[key]
+    model.interrupt()
+    day = int(time.time() // 86400) - 8
+    for i in range(3):
+        rise(model, day + i, 45, heating=True)
+    assert set(learning.summary(key)) == {key}
+    assert set(learning.summary()) == {r["id"] for r in rooms}
+    frames = []
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        page.set_default_timeout(8000)
+        page.on(
+            "websocket",
+            lambda ws: ws.on("framesent", lambda msg: frames.append(json.loads(msg))),
+        )
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        panel = await open_panel(page, hass, url, path="/rooms/" + key)
+        info = panel.get_by_role("button", name=re.compile("^Informations"))
+        await expect(info).to_contain_text("3 montées réussies")
+        await info.click()
+        drawer = panel.locator(".drawer")
+        await expect(drawer).to_contain_text("Encore au moins 2 montées réussies")
+        await expect(drawer).not_to_contain_text("null")
+        await expect(drawer.get_by_text("18 °C", exact=True)).to_be_visible()
+        await expect(drawer.get_by_role("button", name="Valider")).to_have_count(0)
+        await fits(panel, editing=False)
+
+        for i in range(3, 6):
+            rise(model, day + i, 45, heating=True)
+        now = await page.evaluate("Math.floor(Date.now() / 1000)")
+        learning.plans[key] = dict(
+            state="planned", start=now + 900, due=now + 3600, target=21, minutes=45
+        )
+        learning.changed()
+        await expect(drawer).to_contain_text("Départ dans 15 min")
+        await expect(drawer).to_contain_text("21 °C")
+        learning.plans.pop(key)
+        model.interrupt()
+        model.observe(Reading(now - 28 * 60, 18, 18, False))
+        model.observe(Reading(now - 27 * 60, 18, 20, True))
+        learning.changed()
+        await expect(drawer).to_contain_text("Encore 18 min environ")
+        await expect(drawer).to_contain_text("6 cycles comparables")
+        await expect(drawer.get_by_text("0 min", exact=True)).to_be_visible()
+        await expect(
+            drawer.get_by_role("button", name="Voir l’analyse")
+        ).to_be_in_viewport(ratio=0.95)
+        await fits(panel, editing=False)
+        model.rise.revised = dict(minutes=32, matches=5)
+        learning.changed()
+        await expect(drawer).to_contain_text("Encore 5 min environ")
+        await expect(drawer).to_contain_text("révisée")
+        model.rise.revised["minutes"] = 24
+        learning.changed()
+        await expect(drawer).to_contain_text("Durée estimée dépassée")
+        await expect(drawer).not_to_contain_text("Encore")
+        model.rise.revised = model.rise.prediction = None
+        learning.changed()
+        await expect(drawer).to_contain_text("Depuis 27 min")
+        await expect(drawer).to_contain_text("Temps restant inconnu")
+        hass.states.async_set("sensor.wall", "20.1", {"unit_of_measurement": "°C"})
+        await expect(drawer).to_contain_text("Consigne atteinte")
+        model.interrupt()
+        learning.changed()
+        await expect(drawer).to_contain_text("Observation en pause")
+        await drawer.get_by_role("button", name="Fermer").click()
+        await expect(panel.get_by_role("button", name="Enregistrer")).to_be_hidden()
+        await expect(info).to_contain_text("Observation en pause")
+        await info.click()
+        sent = [msg for msg in frames if isinstance(msg, dict)]
+        streams = [msg for msg in sent if msg["type"] == "climate_manager/learning"]
+        assert len(streams) == 1 and streams[0]["room_id"] == key
+        assert not any(
+            msg["type"] in ("history/stream", "climate_manager/save") for msg in sent
+        )
+        await drawer.get_by_role("button", name="Voir l’analyse").click()
+        await expect(page).to_have_url(url + "/climate-manager/analysis/" + key)
+        await expect(panel.locator(".thermal-room")).to_have_count(1)
+        assert any(
+            isinstance(msg, dict)
+            and msg.get("subscription") == streams[0]["id"]
+            and msg.get("type") == "unsubscribe_events"
+            for msg in frames
+        )
+        assert manager.revision == revision and not errors
         await browser.close()

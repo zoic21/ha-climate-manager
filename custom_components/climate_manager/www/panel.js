@@ -335,6 +335,81 @@ function roomIcon(hass, room) {
   return "mdi:home-thermometer-outline";
 }
 
+// Durations are measured from the confirmed start, even for a revised forecast.
+function roomProgress(data, status, air, device, now, time) {
+  const { target } = status;
+  const paused = status.contact || (status.manual && "Pilotage manuel") ||
+    (status.enabled === false && sources.disabled) || status.error;
+  if (paused || !data.observing || !Number.isFinite(air) || !Number.isFinite(target)) {
+    return {
+      glyph: "pause-circle-outline", label: "Observation en pause", title: paused || "En attente de mesures",
+      description: "L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.",
+    };
+  }
+
+  if (data.started != null) {
+    if (air >= target) return {
+      glyph: "check-circle-outline", label: "Consigne atteinte", title: temp(target),
+      description: "La température doit rester à la consigne pendant 5 min pour confirmer cette montée.",
+    };
+    const forecast = data.revised ?? data.current;
+    const elapsed = (now - data.started) / 60;
+    const remaining = forecast ? Math.ceil(forecast.minutes - elapsed) : 0;
+    const heating = heatingAction(device?.state, device?.attributes.hvac_action) === 1;
+    const label = heating ? "En chauffe" : "Montée en cours";
+    const glyph = heating ? "fire" : "thermometer-chevron-up";
+    if (remaining > 0) {
+      const arrival = temp(target) + " vers " + time(data.started + forecast.minutes * 60);
+      return {
+        glyph, label, title: "Encore " + remaining + " min environ", summary: label + " · " + arrival,
+        description: "La pièce devrait atteindre " + arrival + ".",
+      };
+    }
+    return {
+      glyph, label, title: elapsed < 1 ? "À l’instant" : "Depuis " + Math.floor(elapsed) + " min",
+      description: forecast ? "Durée estimée dépassée. La consigne reste à atteindre."
+        : "Temps restant inconnu pour cette montée.",
+    };
+  }
+
+  const plan = data.preheat?.plan;
+  if (plan?.state === "planned" && plan.due > now) {
+    const delay = Math.ceil((plan.start - now) / 60);
+    const goal = temp(plan.target) + " à " + time(plan.due);
+    return {
+      glyph: "calendar-clock", label: "Chauffe programmée", plan,
+      title: delay > 0 ? "Départ dans " + delay + " min" : "Départ imminent",
+      summary: "Départ à " + time(plan.start) + " · " + goal,
+      description: "Départ prévu à " + time(plan.start) + " pour viser " + goal +
+        ". Durée estimée de " + Math.round(plan.minutes) + " min.",
+    };
+  }
+  const count = (n) => n + (n === 1 ? " montée réussie" : " montées réussies");
+  if (data.needed) return {
+    glyph: "chart-timeline-variant", label: "Apprentissage en cours", title: count(data.reached),
+    summary: "Apprentissage · " + count(data.reached),
+    description: "Encore au moins " + count(data.needed) + " dans des conditions proches avant une première estimation.",
+  };
+  if (plan?.state === "unavailable") return {
+    glyph: "calendar-clock", label: "Prévision indisponible", title: "Pas assez de cycles comparables",
+    description: plan.vacation ? "L’avance fixe du retour de vacances s’applique." : "La chauffe suivra le planning.",
+  };
+  if (air >= target) {
+    const last = data.recent.at(-1);
+    const measured = last?.target === target && last.minutes != null;
+    return {
+      glyph: "check-circle-outline", label: "Consigne atteinte", title: temp(target),
+      description: measured ? "Dernière montée en " + Math.round(last.minutes) + " min" +
+        (last.estimate == null ? "." : " pour " + Math.round(last.estimate) + " min prévues.")
+        : "La température mesurée atteint la consigne.",
+    };
+  }
+  return {
+    glyph: "chart-timeline-variant", label: "Observation en cours", title: count(data.reached),
+    description: "La prévision dépend des conditions de chaque montée.",
+  };
+}
+
 function localTime(formatter, date) {
   const parts = Object.fromEntries(
     formatter.formatToParts(date).map(({ type, value }) => [type, value]),
@@ -586,6 +661,15 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .sheet-title h2,.detail-top h2{font-size:18px}
 .sheet-title ha-icon-button{--ha-icon-button-size:44px;color:var(--primary-color)}
 .sheet .muted{margin:6px 16px 12px}
+.room-info{display:grid;gap:12px}
+.room-info h3{display:flex;align-items:center;gap:8px;font-weight:500;--mdc-icon-size:20px}
+.room-info h3:first-child,.room-info h3 ha-icon{color:var(--primary-color)}
+.room-info h3.warm,.room-info h3.warm ha-icon{color:var(--warning-color,#ec9944)}
+.room-info h2{font-size:clamp(23px,6vw,29px);line-height:1.2}
+.room-info .row{justify-content:space-between}
+.room-info .row>div{flex:1;display:grid;gap:3px;padding:10px 12px;border-radius:12px;background:var(--secondary-background-color)}
+.room-info b{font-size:18px;font-weight:500}
+.room-info h3:not(:first-child){padding-top:16px;border-top:1px solid var(--divider-color)}
 .profile .setpoint-value{margin-inline-end:8px;white-space:nowrap;font-size:16px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--primary-text-color)}
 .stepper{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
 .stepper ha-control-number-buttons{width:148px;height:44px;flex:none;font-size:16px;--control-number-buttons-background-color:var(--primary-color);--control-number-buttons-background-opacity:.09;--control-number-buttons-border-radius:22px}
@@ -679,6 +763,10 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 @media(max-width:550px){ha-card.compact{padding:14px 14px 4px}.values{margin-top:14px}.room-title h2{font-size:17px}}
 @media(max-width:375px){.room-settings .sheet-picker ha-button::part(base){padding-inline:7px;gap:4px}.profile .room-symbol{width:24px;height:24px;--mdc-icon-size:16px}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
 ${drawerStyle}
+:host([narrow]) .drawer .detail:has(.room-info){gap:4px;padding-block:6px 0}
+:host([narrow]) .room-info{gap:7px}
+:host([narrow]) .room-info .row>div{padding-block:7px}
+:host([narrow]) .room-info h3:not(:first-child){padding-top:10px}
 [hidden]{display:none!important}
 @media(max-width:550px){main{padding:10px 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}}
 `;
@@ -742,6 +830,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   disconnectedCallback() {
     this.analysis?.abort();
+    this.info?.controller.abort();
     clearTimeout(this.clockTimer);
     for (const id of this.adjustments.keys()) this.clearAdjustment(id);
     this.session = null;
@@ -792,6 +881,7 @@ class ClimateManagerPanel extends HTMLElement {
             this.config.rooms.some((r) => this.status[r.id]?.plan !== update.status[r.id]?.plan);
           this.status = update.status;
           this.startupUntil = update.startup_until;
+          this.info?.update();
           if (!this.dirty && !this.detail && (this.tab === 0 || plansChanged)) this.render();
         },
         { type: "climate_manager/subscribe" },
@@ -801,6 +891,7 @@ class ClimateManagerPanel extends HTMLElement {
     } catch (e) {
       if (this.session !== token) return;
       this.analysis?.abort();
+      this.info?.controller.abort();
       if (!this.ha.connection.connected) return this.waitForConnection();
       this.connectionNotice(
         "Connexion indisponible",
@@ -847,6 +938,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   changed() {
     if (this.detail) {
+      if (!this.detail.apply) return;
       this.validateButton.disabled = this.errors.size > 0;
       this.detail.modified = true;
       this.drawer?.protect();
@@ -932,7 +1024,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.drawer && !acceptDetail)
       return this.leaveDrawer(() => this.navigate(tab, index, { plan, day }));
     if (!this.valid()) return false;
-    if (this.detail && !this.applyDetail()) return false;
+    if (this.detail?.apply && !this.applyDetail()) return false;
     const push = index !== null && (!this.focusRoom || this.tab !== tab);
     this.focusRoom = index !== null;
     this.plan = plan ?? (index === this.index ? this.plan : 0);
@@ -958,6 +1050,17 @@ class ClimateManagerPanel extends HTMLElement {
     this.syncPath(push);
     this.notice.hidden = true;
     this.updateSave();
+    // A drawer and the room behind it share the same live, saved configuration.
+    const savedRoom = this.tab === 1 && this.focusRoom
+      ? this.saved.rooms.find((r) => r.id === room.id) : undefined;
+    if (this.info?.room !== savedRoom || this.info?.controller.signal.aborted) {
+      this.info?.controller.abort();
+      this.info = savedRoom && this.roomInformation(savedRoom);
+    }
+    if (this.info) {
+      this.readings.set(savedRoom.climate, this.info.update);
+      this.startClock(this.today(), this.info.update);
+    }
     if (this.detail?.drawer) {
       this.drawer ??= mountDrawer(this, { el, iconButton });
       const body = this.drawer.body;
@@ -1543,7 +1646,7 @@ class ClimateManagerPanel extends HTMLElement {
     const { scroll, opener } = this.detail;
     const controls = "ha-list-item-button,ha-button,ha-icon-button";
     const position = [...this.main.querySelectorAll(controls)].indexOf(opener);
-    if (accept && (!this.valid() || !this.applyDetail())) return;
+    if (accept && this.detail.apply && (!this.valid() || !this.applyDetail())) return;
     this.detail = null;
     this.errors.clear();
     if (removed) this.changed();
@@ -2163,6 +2266,71 @@ class ClimateManagerPanel extends HTMLElement {
       el("div", "sheet-actions", plan, options),
     );
   }
+  watchLearning(signal, roomId, receive, failed) {
+    const request = { type: "climate_manager/learning" };
+    if (roomId) request.room_id = roomId;
+    this.ha.connection.subscribeMessage((results) => {
+      if (!signal.aborted) receive(results);
+    }, request).then((stop) => {
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", () => stop(), { once: true });
+    }).catch(() => { if (!signal.aborted) failed(); });
+  }
+  roomInformation(room) {
+    const controller = new AbortController();
+    const body = el("div", "room-info");
+    const item = listEntry(symbol("mdi:information-outline", "var(--primary-color)"),
+      "Informations", "Chargement…", () => this.openDetail("Informations · " + room.name, () => [
+        ...(this.dirty ? [note("Mesures de la dernière configuration enregistrée.")] : []),
+        this.info.body,
+        button("Voir l’analyse", () => this.navigate(3, this.index), "mdi:chart-line"),
+      ], null, { expanded: this.narrow && window.innerHeight < 780 }));
+    const format = new Intl.DateTimeFormat("fr-FR", {
+      timeZone: this.ha.config.time_zone, hour: "2-digit", minute: "2-digit",
+    });
+    const time = (stamp) => format.format(stamp * 1000);
+    const value = (name, n) => el("div", "", el("small", "", name), el("b", "", temp(n)));
+    const heading = (glyph, name) => el("h3", glyph === "fire" ? "warm" : "", icon("mdi:" + glyph), name);
+    let data;
+    const update = (previous) => {
+      const states = this.ha.states;
+      if (previous?.states && [room.climate, room.temperature_sensor].every(
+        (id) => !id || states[id] === previous.states[id])) return;
+      if (!data || data.loading) {
+        item.supportingText = data === null ? "Apprentissage indisponible" : "Lecture de l’historique…";
+        body.replaceChildren(note(item.supportingText));
+        return;
+      }
+      const device = states[room.climate];
+      const probe = states[room.temperature_sensor];
+      const air = room.temperature_sensor ? sensorTemperature(probe?.state, probe?.attributes)
+        : device && !["unknown", "unavailable"].includes(device.state) ? device.attributes.current_temperature : null;
+      const status = this.status[room.id] || {};
+      const { glyph, label, title, description, summary, plan } =
+        roomProgress(data, status, air, device, Date.now() / 1000, time);
+      item.supportingText = summary || label + " · " + title;
+      if (!this.detail || this.detail.apply) return;
+      const forecast = data.revised ?? data.current;
+      const stats = forecast && !status.contact && data.observing
+        ? (data.revised ? "Prévision révisée sur " : "Prévision basée sur ") + forecast.matches + " cycles comparables."
+        : data.count ? "Consignes atteintes · " + data.reached + " sur " + data.count
+        : "En attente d’une première montée en température.";
+      body.replaceChildren(
+        heading(glyph, label), el("h2", "", title), note(description),
+        row(value("Température", air), plan
+          ? value("À " + time(plan.due), plan.target) : value("Consigne", status.target)),
+        heading("chart-timeline-variant", "Apprentissage thermique"), note(stats),
+      );
+      if (data.error != null) body.append(
+        row(el("small", "", "Écart médian des prévisions initiales"), el("strong", "", Math.round(data.error) + " min")),
+      );
+    };
+    this.watchLearning(controller.signal, room.id, (results) => {
+      data = results[room.id] ?? null;
+      update();
+    }, () => { data = null; update(); });
+    return { controller, room, item, body, update };
+  }
   roomEditor(r) {
     const heading = (name, action, add) =>
       el("div", "sheet-title", el("h2", "", name), iconButton(action, "plus", add));
@@ -2207,6 +2375,7 @@ class ClimateManagerPanel extends HTMLElement {
           el(
             "ha-list-nav",
             "",
+            this.info?.item,
             listEntry(symbol("mdi:tune-variant"), "Pilotage", device + " · " + anticipation, () => this.pilot(r)),
             listEntry(
               symbol("mdi:thermometer-water"), "Mesures",

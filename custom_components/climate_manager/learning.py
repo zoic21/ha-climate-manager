@@ -454,7 +454,7 @@ class Learning:
         self.store.async_delay_save(self.data, 30)
         async_dispatcher_send(self.hass, SIGNAL)
 
-    def summary(self):
+    def summary(self, room_id=None):
         return {
             key: {
                 **model.summary(),
@@ -468,6 +468,7 @@ class Learning:
                 else None,
             }
             for key, model in self.models.items()
+            if room_id is None or key == room_id
         }
 
     async def reset(self, key):

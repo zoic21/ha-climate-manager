@@ -50,6 +50,10 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Si une avance est prévue pour le retour de vacances, elle figure entre parenthèses à côté de la consigne du profil associé, par exemple **17° (2 h)**. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
 
+**Informations**, juste au-dessus de **Pilotage**, résume la chauffe de la pièce enregistrée. Ouvrir ce volet pour voir la mesure utilisée par l’apprentissage, la consigne et, si elle existe, l’heure prévue de départ ou d’arrivée à température. Pendant une montée, le temps restant tient compte de la dernière estimation disponible. Si elle manque ou si la durée prévue est dépassée, la fiche indique le temps écoulé. Une mesure à la consigne arrête le décompte dès le premier relevé.
+
+Au début de l’apprentissage, la fiche indique le nombre minimal de montées réussies encore nécessaires. Le délai dépend des conditions de chauffe. **Voir l’analyse** ouvre l’historique de cette pièce. La consultation laisse les modifications en cours dans le brouillon.
+
 **Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
 
 Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.

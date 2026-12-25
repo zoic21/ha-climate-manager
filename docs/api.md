@@ -16,7 +16,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 |---|---|---|
 | `climate_manager/get` | Aucun | Lire la vue d’ensemble ou, pour un administrateur, la configuration, la révision et les décisions. |
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
-| `climate_manager/learning` | Aucun | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
+| `climate_manager/learning` | `room_id` (chaîne, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
@@ -55,7 +55,7 @@ await stop();
 
 ### Suivre l’apprentissage thermique
 
-L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Chaque pièce indique la reprise de l’historique (`loading`), l’observation en direct (`observing`), le nombre de cycles terminés (`count`) et de cibles atteintes (`reached`). Les températures sont en °C, les vitesses en °C/h et les durées en minutes. Les horodatages sont en secondes Unix. Une mesure ou estimation inconnue vaut `null`.
+L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Avec `room_id`, seul le résumé de cette pièce est envoyé. Un identifiant inconnu donne un objet vide. Sans filtre, toutes les pièces sont incluses. Chaque pièce indique la reprise de l’historique (`loading`), l’observation en direct (`observing`), le nombre de cycles terminés (`count`) et de cibles atteintes (`reached`). Le champ `needed` indique le nombre minimal de réussites supplémentaires pour atteindre le seuil de cinq. Zéro ne garantit aucune prévision, car les cycles retenus doivent être comparables et au moins 80 % doivent avoir atteint la cible. Les températures sont en °C, les vitesses en °C/h et les durées en minutes. Les horodatages sont en secondes Unix. Une mesure ou estimation inconnue vaut `null`.
 
 `current` indique l’estimation de départ et le nombre de cycles comparables. `recent` regroupe jusqu’à six cycles terminés, du plus ancien au plus récent. Sur les cycles réussis ayant reçu une prévision, `error` et `baseline_error` comparent les erreurs absolues médianes de la prévision et de la durée habituelle de la pièce. Les statistiques sont exclues du YAML.
 

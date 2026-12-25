@@ -48,7 +48,7 @@ export function mountDrawer(panel, { el, iconButton }) {
   handle.setAttribute("aria-label", "Largeur du volet");
   handle.setAttribute("aria-orientation", "vertical");
   const body = el("div", "detail ha-scrollbar");
-  const card = el("ha-card", "drawer", handle, header, body, panel.validateButton);
+  const card = el("ha-card", "drawer", handle, header, body, panel.detail.apply ? panel.validateButton : null);
   card.role = "dialog";
   card.ariaModal = "false";
   card.ariaLabel = panel.detail.title;
