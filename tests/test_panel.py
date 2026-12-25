@@ -1349,9 +1349,10 @@ async def test_create_edit_and_compare(
         assert variant["week"][1] == week[1][:1]
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .comparison-row").click()
-        await panel.get_by_text(
-            "climate.office · Consigne relevée", exact=False
-        ).wait_for()
+        proof = panel.locator(".proof")
+        await proof.get_by_text("Consigne relevée", exact=True).wait_for()
+        await expect(proof).not_to_contain_text("climate.office")
+        await expect(proof.locator(".amount")).to_have_text("18 °C")
         await expect(panel.locator("ha-chart-base")).to_be_visible()
         await expect(panel.locator(".explanation .rule-button").first).to_contain_text(
             "Télétravail"

@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.1.0-dev.4
+
+- Dans **Analyse**, les cinq indicateurs d’apprentissage restent visibles pour chaque pièce. Un tiret indique une donnée manquante. Les valeurs mesurées à zéro gardent leur unité.
+- **Détails de l’apprentissage** affiche d’abord le nombre de montées, d’arrêts et de périodes de refroidissement. Les résultats sont regroupés par thème. Ouvrez une montée pour voir les températures, l’activité de chauffe et les prévisions associées.
+- Les identifiants techniques des entités disparaissent de l’apprentissage et de la vérification de la consigne. La consigne relevée sur le thermostat reste visible.
+- Pour les utilisateurs non administrateurs, la **Vue d’ensemble** utilise le bouton de retour natif de Home Assistant et réduit l’espace sous les cartes.
+
+Les calculs, les observations enregistrées et le pilotage du chauffage restent inchangés. Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.1.0-dev.3
 
 - Dans **Analyse**, la carte d’apprentissage affiche uniquement les indicateurs disponibles pour chaque pièce. Une mesure à zéro reste visible.
