@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.2.0-dev.2
+
+### Informations et réglages par pièce
+
+- Dans **Pièces**, ouvrez une pièce puis **Informations**, au-dessus de **Pilotage**. Suivez l’apprentissage, le prochain départ anticipé et le temps estimé avant d’atteindre la consigne. Si la prévision manque ou si la durée prévue est dépassée, la fiche indique le temps écoulé depuis le début de la montée. **Voir l’analyse** ouvre l’historique de cette pièce.
+- Les profils affichent leur consigne en lecture seule. Touchez une ligne pour régler la température et choisir les situations associées au profil. L’anticipation de la chauffe et le retour de vacances sont regroupés dans **Pilotage**.
+- **Valider** met à jour le brouillon. Seul **Enregistrer** applique les modifications. La fiche de la pièce reste ouverte après l’enregistrement.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.2.0-dev.1
 
 ### Anticipation de la chauffe par pièce
