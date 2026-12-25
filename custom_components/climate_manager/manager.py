@@ -195,6 +195,9 @@ class Manager:
 
     async def start(self, activating=()):
         try:
+            self.ctrl.learning = getattr(self, "learning", None)
+            if self.ctrl.learning and self.ctrl.learning.config is not self.config:
+                self.ctrl.learning.reconfigure()
             await self.ctrl.async_start()
             # Do not publish the temporary journal interlock as a device fault.
             for key in activating:

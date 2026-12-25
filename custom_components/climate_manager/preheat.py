@@ -1,0 +1,155 @@
+"""Plan a comfort deadline and measure the result of actual preheat orders."""
+
+from dataclasses import asdict, dataclass
+from math import isfinite
+from statistics import median
+
+from .thermal import HORIZON, MAX_GAP, MAX_RECORDS, MINUTE
+
+
+@dataclass(slots=True)
+class Attempt:
+    due: float
+    target: float
+    minutes: float
+    vacation: bool
+    sent: float
+    result: str = "running"
+    arrival: float | None = None
+
+    def valid(self):
+        return (
+            all(
+                type(n) in (float, int) and isfinite(n)
+                for n in (self.due, self.target, self.minutes, self.sent)
+            )
+            and 0 < self.sent < self.due <= self.sent + HORIZON
+            and self.due < 1e11
+            and 0 < self.minutes <= HORIZON / MINUTE
+            and type(self.vacation) is bool
+            and self.result in ("running", "reached", "missed", "interrupted")
+            and (
+                (self.arrival is None and self.result != "reached")
+                or (
+                    type(self.arrival) in (float, int)
+                    and self.sent <= self.arrival <= self.sent + HORIZON
+                    and self.result == "reached"
+                )
+            )
+        )
+
+
+class Comfort:
+    """One bounded log per physical room. Only a sent order can hold a target."""
+
+    def __init__(self, rows=None):
+        self.rows = []
+        self.first = self.last = None
+        if isinstance(rows, list):
+            for row in rows[-MAX_RECORDS:]:
+                try:
+                    attempt = Attempt(**row)
+                except TypeError:
+                    continue
+                if attempt.valid():
+                    self.rows.append(attempt)
+
+    def data(self):
+        return [asdict(row) for row in self.rows]
+
+    def plan(self, now, due, target, vacation, limit, predict):
+        info = {"due": due, "target": target, "vacation": vacation}
+        old = self.rows[-1] if self.rows else None
+        if (
+            old
+            and old.due == due
+            and old.target == target
+            and old.vacation == vacation
+            and old.sent <= now
+            and old.result in ("running", "reached")
+        ):
+            return dict(info, minutes=old.minutes, start=old.sent, state="active")
+        minutes = predict()
+        if minutes is None:
+            return dict(info, state="unavailable")
+        if minutes == 0:
+            return dict(info, state="warm")
+        start = due - min(minutes * MINUTE, limit)
+        return dict(
+            info,
+            minutes=minutes,
+            start=start,
+            state="ready" if start <= now else "planned",
+        )
+
+    def sent(self, plan, stamp):
+        if plan["state"] != "ready":
+            return
+        self.interrupt()
+        self.rows.append(
+            Attempt(
+                plan["due"], plan["target"], plan["minutes"], plan["vacation"], stamp
+            )
+        )
+        del self.rows[:-MAX_RECORDS]
+        self.first = self.last = None
+
+    def interrupt(self):
+        if self.rows and self.rows[-1].result == "running":
+            self.rows[-1].result = "interrupted"
+            return True
+        return False
+
+    def observe(self, stamp, status, point):
+        """Use the first crossing confirmed for five minutes, as in thermal learning."""
+        if not self.rows or self.rows[-1].result != "running":
+            return False
+        row = self.rows[-1]
+        if stamp < row.sent or (self.last is not None and stamp < self.last):
+            return False
+        plan = status.get("preheat") or {}
+        if (
+            status.get("target") != row.target
+            or status.get("error")
+            or status.get("manual")
+            or status.get("source") == "forced"
+            or status.get("contact")
+            or not status.get("enabled")
+            or (
+                stamp < row.due
+                and (status.get("source") != "preheat" or plan.get("due") != row.due)
+            )
+            or stamp - (self.last or row.sent) > MAX_GAP
+        ):
+            return self.interrupt()
+        if status.get("pending"):
+            return False
+        if point is None or point.target != row.target:
+            return self.interrupt()
+        self.last = stamp
+        if point.air < row.target:
+            self.first = None
+        elif self.first is None and stamp <= row.sent + HORIZON:
+            self.first = stamp
+        if self.first is not None:
+            if stamp - self.first < 5 * MINUTE:
+                return False
+            row.arrival = self.first
+            row.result = "reached"
+            return True
+        if stamp >= row.sent + HORIZON:
+            row.result = "missed"
+            return True
+        return False
+
+    def summary(self):
+        errors = [abs(r.arrival - r.due) for r in self.rows if r.result == "reached"]
+        total = len(errors) + sum(r.result == "missed" for r in self.rows)
+        return {
+            "recent": [asdict(row) for row in reversed(self.rows[-6:])],
+            "total": total,
+            "error": round(median(errors) / MINUTE, 1) if errors else None,
+            "on_time": round(100 * sum(e <= 10 * MINUTE for e in errors) / total)
+            if total
+            else None,
+        }

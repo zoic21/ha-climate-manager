@@ -189,11 +189,23 @@ Quand le thermostat signale son activité, seules les périodes de chauffe et de
 
 **Historique local.** Au premier démarrage avec des pièces déjà configurées, Climate Manager lit jusqu’à sept jours de données de Recorder si les décisions et les mesures sont disponibles. La collecte en direct fonctionne aussi sans Recorder. Les 120 dernières observations terminées de chaque type sont conservées par pièce, séparément des réglages et du journal de pilotage. Un redémarrage interrompt les cycles en cours. Changer de thermostat, de sonde d’ambiance ou de liste de contacts repart de zéro pour la pièce concernée. Changer la sonde d’eau interrompt uniquement les montées en cours. **Réinitialiser** efface uniquement son apprentissage, sans relire l’historique ni modifier les réglages.
 
+### Anticipation de la chauffe (1.2)
+
+Dans **Pièces**, ouvrir la pièce puis **Anticipation de la chauffe**. Activer **Anticipation intelligente**, régler l’avance maximale et enregistrer. L’option est désactivée par défaut. La limite vaut 2 h par défaut et se règle de 30 min à 4 h par demi-heure.
+
+Avec l’option active, l’heure d’une hausse au planning devient l’heure de confort souhaitée. Si la pièce met habituellement 45 min à atteindre 21 °C dans les conditions actuelles, Climate Manager demande 21 °C à 6 h 15 pour un créneau à 7 h. Le planning conserve ses heures et la vanne sa régulation.
+
+- Le calcul reprend les montées comparables de la pièce. Il faut au moins cinq réussites et 80 % de cibles atteintes. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
+- Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, la révision de la prévision après 15 minutes reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
+- Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.
+- En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Profils par situation** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
+- Dans **Analyse → Détails de l’apprentissage**, consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
+
 ## Sauvegarde YAML
 
 Les sauvegardes de la première bêta utilisent le format YAML version 3. Les fichiers de développement antérieurs ne sont pas importables.
 
-Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais et l’anticipation du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
+Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, l’anticipation de la chauffe et l’avance fixe du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.
@@ -206,11 +218,11 @@ Le chargement du brouillon ne déclenche aucune commande. À l’enregistrement,
 
 Consulter une décision passée ne rejoue aucune règle et n’envoie aucune commande.
 
-Le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
+Lorsque l’anticipation intelligente est désactivée, le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
 
-En **1.1**, les durées estimées restent indicatives et ne décalent aucun créneau. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
+L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 
-Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.2** l’anticipation de la chauffe pour atteindre la consigne à l’heure du créneau ou du retour de vacances. En **1.3**, chaque profil pourra autoriser une adaptation de la température de confort dans une plage définie. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
+Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.3** l’adaptation facultative de la température de confort dans la plage définie par chaque profil. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
 
 ## Vérifier le code
 

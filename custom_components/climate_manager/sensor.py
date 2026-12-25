@@ -85,6 +85,8 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "fault",
                     )
                 }
+                if status.get("preheat") and status["source"] == "preheat":
+                    attrs["preheat"] = status["preheat"]
                 attrs["room_id"] = self.key
                 attrs["analysis"] = ctrl.planners[self.key].explain()
             elif self.field == "next_target":

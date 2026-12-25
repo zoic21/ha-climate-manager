@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 from collections import defaultdict
+from copy import copy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -205,7 +206,69 @@ class Planner:
                 return Decision("pending", command=Command(hvac_mode="off"))
         return None
 
-    def evaluate(self, now, get_state, forced=None):
+    def _preheat(
+        self,
+        now,
+        get_state,
+        predict,
+        decision,
+        status,
+        deadlines,
+        match,
+        end,
+        following,
+        change,
+    ):
+        """Keep the live slot unchanged. Only the setpoint can move forward."""
+        room = self.room
+        stamp = now.timestamp()
+        vacation = end is not None
+        limit = room.get("preheat_max", 2) * 3600
+        due = end if vacation else change.timestamp()
+        window = max(limit, room["advance"] * 3600) if vacation else limit
+        if due <= stamp or (match and not match.get("minimum")):
+            return decision
+        if stamp < due - window:
+            deadlines.append(due - window)
+            return decision
+
+        current = decision
+        if vacation:
+            # At arrival the active plan can be several slots ahead of today's slot.
+            week = self.weeks[status["plan"]]
+            following = week.current_next(datetime.fromtimestamp(end, now.tzinfo))[0]
+            base = self.scheduled(room["assignments"]["vacation"])
+            current = self.strategy.decide(
+                room["profiles"], "vacation", *base, match, None
+            )
+        profile, target = self.scheduled(following)
+        if target <= current.base_target:
+            return current
+        # A rule on the upcoming slot can override the programmed temperature.
+        # Probe a copy so the current decision's trace and cache stay intact.
+        for rule, test in self.conditions.rules:
+            if copy(test).matches(get_state, following):
+                future = self.strategy.decide(
+                    room["profiles"], "schedule", profile, target, rule, None
+                )
+                if future.base_target != target:
+                    return current
+                break
+        deadlines.append((int(stamp) // 300 + 1) * 300)
+        info = predict(room, stamp, due, target, vacation, limit)
+        status["preheat"] = info
+        if info["state"] == "unavailable":
+            return decision
+        if vacation:
+            self.base = ("vacation", base[1])
+        if info["state"] == "planned":
+            deadlines.append(info["start"])
+        if info["state"] in ("ready", "active"):
+            return Decision("preheat", profile, target, self.strategy.command(target))
+        # During a vacation the fixed fallback and the learned lead never add up.
+        return current
+
+    def evaluate(self, now, get_state, forced=None, predict=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
         room, profiles = self.room, self.room["profiles"]
         assignments = room["assignments"]
@@ -270,13 +333,15 @@ class Planner:
 
         self.closed = bool(room["contacts"] and not status["error"])
         self.present = bool(mode and mode.state == "Présent")
+        end = None
         key, source = slot, "schedule"
         if mode and mode.state == "Nuit":
             key, source = assignments["night"], "night"
         elif mode and mode.state == "Absent":
             key, source = assignments["away"], "away"
-            end = _return(get_state(self.return_entity)) if self.return_entity else 0
-            if assignments["vacation"] is not None and end > stamp:
+            back = _return(get_state(self.return_entity)) if self.return_entity else 0
+            if assignments["vacation"] is not None and back > stamp:
+                end = back
                 start = end - room["advance"] * 3600
                 if stamp < start:
                     deadlines.append(start)
@@ -295,6 +360,25 @@ class Planner:
         decision = self.strategy.decide(
             profiles, source, profile, target, match, forced
         )
+        if (
+            room.get("preheat")
+            and predict
+            and not status["error"]
+            and forced is None
+            and (end is not None or (change and (not self.mode or self.present)))
+        ):
+            decision = self._preheat(
+                now,
+                get_state,
+                predict,
+                decision,
+                status,
+                deadlines,
+                match,
+                end,
+                following,
+                change,
+            )
         decision.publish(status)
         return status, slot, min(deadlines)
 

@@ -1638,3 +1638,57 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         assert "water_temperature_sensor" not in manager.config
         assert calls.empty() and not errors
         await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_preheat_settings_and_history(climate_server, monkeypatch, engine, width):
+    from custom_components.climate_manager.preheat import Attempt
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    r.update(rules=[])
+    await manager.replace(0, {**manager.config, "rooms": [r]})
+    await hass.async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        page.set_default_timeout(8000)
+        panel = await open_panel(page, hass, url)
+        await panel.get_by_role("button", name="Réglages").first.click()
+        await panel.get_by_role("button", name="Anticipation de la chauffe").click()
+        drawer = panel.locator(".drawer")
+        advance = drawer.get_by_role("spinbutton", name="Avance maximale")
+        await expect(advance).to_have_count(0)
+        await drawer.locator("ha-switch").click()
+        await expect(advance).to_have_value("2")
+        await advance.fill("1.5")
+        await fits(panel)
+        await panel.get_by_role("button", name="Valider", exact=True).click()
+        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(panel.locator("ha-card.compact")).to_be_visible()
+        saved = manager.config["rooms"][0]
+        assert saved["preheat"] is True and saved["preheat_max"] == 1.5
+        now = time.time()
+        manager.learning.comfort[r["id"]].rows.append(
+            Attempt(now - 600, 21, 45, False, now - 3300, "reached", now - 360)
+        )
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".thermal-room > summary").click()
+        section = panel.locator(".thermal-comfort")
+        await expect(section).to_contain_text("4 min de retard")
+        await expect(section).to_contain_text("100 %")
+        await expect(section).to_contain_text("45 min")
+        await fits(panel, editing=False)
+        await browser.close()

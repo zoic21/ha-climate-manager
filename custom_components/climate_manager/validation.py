@@ -38,7 +38,8 @@ def _list(value):
 
 def _validate_room(room):
     require(
-        isinstance(room, dict) and room.keys() - MEASUREMENTS == ROOM,
+        isinstance(room, dict)
+        and room.keys() - MEASUREMENTS - {"preheat", "preheat_max"} == ROOM,
         "Champs de pièce manquants ou inconnus",
     )
     require(
@@ -66,6 +67,12 @@ def _validate_room(room):
     require(
         type(room["delay"]) is int and 0 <= room["delay"] <= 60,
         "Délai attendu de 0 à 60 min",
+    )
+    require(
+        type(room.get("preheat", False)) is bool
+        and _advance(room.get("preheat_max", 2))
+        and 0.5 <= room.get("preheat_max", 2) <= 4,
+        "Anticipation invalide ou avance maximale hors de 0,5 à 4 h par demi-heure",
     )
     require(_advance(room["advance"]), "Avance attendue de 0 à 24 h par demi-heure")
 

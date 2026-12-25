@@ -135,6 +135,10 @@ const css = `
 .thermal-metrics .thermal-stat strong{flex:none;text-align:end}
 .thermal-metrics h3,.thermal-recent h3{font-weight:500}
 .thermal-recent{gap:0}
+.thermal-comfort{display:grid;gap:8px}
+.comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
+.comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
+.comfort-row>div span{color:var(--primary-color);font-weight:500}
 .thermal-recent>.muted{margin:4px 0 8px}
 .thermal-cycle summary{grid-template-columns:auto 1fr auto auto;min-height:44px;--mdc-icon-size:20px}
 .thermal-cycle[open]{padding-bottom:10px}
@@ -395,6 +399,46 @@ function showLearning(panel, host, signal, ui, rooms) {
         return cycle;
       }));
   }
+  function comfort(info) {
+    if (!info) return null;
+    const at = (seconds) => when.format(seconds * 1000);
+    const plan = info.plan;
+    const clock = new Intl.DateTimeFormat("fr-FR", {
+      timeZone: panel.ha.config.time_zone, hour: "2-digit", minute: "2-digit",
+    });
+    const goal = (p) => (p.vacation ? "Retour · " : "") + at(p.due) + " · " + temp(p.target);
+    const outcomes = { running: "En cours", interrupted: "Interrompue", missed: "Cible non atteinte" };
+    const details = [];
+    if (plan && plan.state !== "active") {
+      const fallback = plan.vacation ? "Avance fixe de retour" : "Horaire du planning";
+      const message = {
+        warm: "Température déjà atteinte",
+        unavailable: "Données insuffisantes · " + fallback,
+        ready: "Départ prévu",
+        planned: "Départ prévu",
+      }[plan.state];
+      details.push(el("div", "", el("strong", "", goal(plan)), note(message +
+        (plan.start == null ? "" : " le " + at(plan.start) + " · Durée estimée " + minutes(plan.minutes)))));
+    }
+    if (info.total) details.push(
+      stat("Écart absolu médian", info.error, minutes),
+      stat("Cibles atteintes à ± 10 min", info.on_time, (v) => number(v, "%", 0)),
+    );
+    if (!info.recent.length && !plan)
+      details.push(note("Aucun départ anticipé prévu pour le moment."));
+    return el("section", "thermal-comfort", group("Anticipation de la chauffe", ...details),
+      ...info.recent.map((item) => {
+        const delta = item.arrival == null ? null : Math.round((item.arrival - item.due) / 60);
+        const result = delta == null ? outcomes[item.result] : delta === 0 ? "À l’heure"
+          : minutes(Math.abs(delta)) + (delta < 0 ? " d’avance" : " de retard");
+        const hour = (value) => clock.format(value * 1000);
+        return el("div", "comfort-row",
+          el("div", "", el("strong", "", goal(item)), el("span", "", result)),
+          el("small", "", "Envoi " + hour(item.sent) + " · Estimation " + minutes(item.minutes)
+            + (item.arrival == null ? "" : " · Atteinte " + hour(item.arrival))));
+      }),
+    );
+  }
   function learningHint(data) {
     if (data.loading) return null;
     if (!data.observing)
@@ -432,7 +476,7 @@ function showLearning(panel, host, signal, ui, rooms) {
       count("Montée", data.count), count("Arrêt", data.peaks), count("Refroidissement", data.rests),
     );
     let clear = null;
-    if (data.count || data.peaks || data.rests || data.started != null) {
+    if (data.count || data.peaks || data.rests || data.started != null || data.preheat?.recent.length) {
       clear = button("Réinitialiser", () => reset(room), "mdi:restore");
       clear.disabled = panel.dirty || data.loading;
     }
@@ -463,7 +507,7 @@ function showLearning(panel, host, signal, ui, rooms) {
         ] : [])) : null,
     );
     const details = el("details", "thermal-room", summary, el("div", "thermal-body",
-      counts, learningHint(data), groups, recent(room, data, expanded), clear));
+      counts, comfort(data.preheat), learningHint(data), groups, recent(room, data, expanded), clear));
     details.dataset.key = "room-" + room.id;
     details.open = expanded.has(details.dataset.key);
     return details;
@@ -1198,6 +1242,11 @@ export function showAnalysis(panel, room, host, signal, ui) {
     ];
     if (paused || s.manual) {
       body.push(note("Le thermostat conserve sa propre consigne."));
+    } else if (s.source === "preheat" && s.preheat) {
+      const p = s.preheat;
+      body.push(note((p.vacation ? "Retour de vacances" : "Chauffe anticipée") +
+        " · " + temp(p.target) + " pour " + time(p.due * 1000) +
+        " · Durée estimée " + Math.round(p.minutes) + " min"));
     } else if (s.source === "forced") {
       body.push(note("Le profil forcé est prioritaire sur le planning, le mode maison et les règles."));
     } else if (a?.definition === info.definition) {

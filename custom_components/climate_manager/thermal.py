@@ -309,6 +309,15 @@ class RoomModel:
         }
         self.interrupt()
 
+    def predict(self, point):
+        """Estimate before changing the setpoint, without starting an observation."""
+        if point.air >= point.target:
+            return 0
+        forecast = _forecast(self.history["cycles"], point)
+        if forecast and 0 < forecast["minutes"] <= HORIZON / MINUTE:
+            return forecast["minutes"]
+        return None
+
     def interrupt(self, *, awaiting_confirmation=False):
         if not awaiting_confirmation:
             self.confirmed = None

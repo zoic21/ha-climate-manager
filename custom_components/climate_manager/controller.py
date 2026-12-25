@@ -92,6 +92,7 @@ class Controller:
         self.save = save
         self.notify = notify
         self.enabled = True
+        self.learning = None
         self.forced = {}
         self.status = {}
         self.planners = {r["id"]: Planner(config, r) for r in config["rooms"]}
@@ -404,7 +405,12 @@ class Controller:
             planner = self.planners[key]
             state = self.hass.states.get
             strategy = planner.strategy
-            status, slot, deadline = planner.evaluate(now, state, self.forced.get(key))
+            predict = (
+                self.learning.plan_start if self.learning and self.enabled else None
+            )
+            status, slot, deadline = planner.evaluate(
+                now, state, self.forced.get(key), predict
+            )
             climate = planner.room["climate"]
             device = state(climate)
             actual = strategy.reported(device)
@@ -486,6 +492,12 @@ class Controller:
             if send is not None:
                 try:
                     await self._dispatch(climate, send)
+                    if (
+                        status["source"] == "preheat"
+                        and status["preheat"]["state"] == "ready"
+                    ):
+                        self.learning.sent(key, status["preheat"], stamp)
+                        status["preheat"].update(state="active", start=stamp)
                 except (HomeAssistantError, ValueError) as exc:
                     _LOGGER.warning("Échec de commande %s : %s", climate, exc)
                     status["error"] = "Échec de transmission"
@@ -498,6 +510,8 @@ class Controller:
                 and stamp < memory["sent"] + CHECKS[-1],
                 fault=status["error"] not in (None, CONTACT_WAIT, MODE_WAIT),
             )
+            if not self.enabled or status["manual"] or status["error"]:
+                status.pop("preheat", None)
             if not self.enabled:
                 Decision("disabled").publish(status)
             elif status["manual"]:

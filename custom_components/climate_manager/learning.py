@@ -1,4 +1,4 @@
-"""Read-only thermal observer. Its history and lifecycle are separate from control."""
+"""Passive thermal observations and read-only estimates for the planner."""
 
 import asyncio
 import logging
@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, WATER, device_key
+from .preheat import Comfort
 from .thermal import MAX_GAP, MAX_RECORDS, SERIES, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,12 +106,9 @@ def _affected(watched, models, water, entity, before, after):
 def _observe(model, room, config, get, stamp, decision, *, live=False):
     """Use exactly the same eligibility rules for Recorder and live events."""
     climate = get(room["climate"])
-    probe = room.get("temperature_sensor")
-    source = get(probe) if probe else climate
     if (
         not climate
         or climate.state != "heat"
-        or not source
         or not decision
         or decision.get("manual") is not False
         or decision.get("enabled") is False
@@ -123,12 +121,6 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     ):
         model.interrupt()
         return False
-    valve = _degrees(climate.attributes.get("current_temperature"))
-    air = _sensor(get, probe) if probe else valve
-    reported = source.last_reported if live else source.last_updated
-    if air is None or not -20 <= air <= 60 or stamp - reported.timestamp() > MAX_GAP:
-        model.interrupt()
-        return False
     target = _degrees(decision.get("target"))
     actual = _degrees(climate.attributes.get("temperature"))
     if target is None or actual is None:
@@ -137,19 +129,38 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     if decision.get("pending") or actual != target or decision.get("actual") != target:
         model.interrupt(awaiting_confirmation=True)
         return False
-    return model.observe(
-        Reading(
-            stamp,
-            air,
-            target,
-            _activity(climate),
-            valve,
-            _sensor(get, config.get(OUTDOOR)),
-            _sensor(get, config.get(WATER)),
-            _other_heating(config, room, get)
-            if model.rise or (model.confirmed and target > model.confirmed.target)
-            else None,
-        )
+    others = (
+        _other_heating(config, room, get)
+        if model.rise or (model.confirmed and target > model.confirmed.target)
+        else None
+    )
+    point = _reading(room, config, get, stamp, target, live, others)
+    if point is None:
+        model.interrupt()
+        return False
+    return model.observe(point)
+
+
+def _reading(room, config, get, stamp, target, live, others=None):
+    climate = get(room["climate"])
+    probe = room.get("temperature_sensor")
+    source = get(probe) if probe else climate
+    if not climate or climate.state in MISSING or not source:
+        return None
+    valve = _degrees(climate.attributes.get("current_temperature"))
+    air = _sensor(get, probe) if probe else valve
+    reported = source.last_reported if live else source.last_updated
+    if air is None or not -20 <= air <= 60 or stamp - reported.timestamp() > MAX_GAP:
+        return None
+    return Reading(
+        stamp,
+        air,
+        target,
+        _activity(climate),
+        valve,
+        _sensor(get, config.get(OUTDOOR)),
+        _sensor(get, config.get(WATER)),
+        others,
     )
 
 
@@ -207,6 +218,8 @@ class Learning:
         self.hass = manager.hass
         self.store = learning_store(self.hass, manager.entry_id)
         self.models = {}
+        self.comfort = {}
+        self.plans = {}
         self.rooms = {}
         self.listeners = []
         self.watch = None
@@ -296,10 +309,12 @@ class Learning:
             self.watch = None
         watched = defaultdict(set)
         models = {}
+        comfort = {}
         for key, room in rooms.items():
             previous = self.rooms.get(key)
             if previous and _identity(room) == _identity(previous):
                 models[key] = self.models[key]
+                comfort[key] = self.comfort[key]
                 if models[key].rise and self.config.get(WATER) != config.get(WATER):
                     # Preserve completed cycles, but never average two different probes.
                     models[key].interrupt()
@@ -308,13 +323,17 @@ class Learning:
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
                     models[key] = RoomModel(saved.get("history"))
+                    comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
+                    comfort[key] = Comfort()
                     if stored is not None and saved is None:
                         self.loading.add(key)
             for entity in _watched(room):
                 watched[entity].add(key)
         self.config, self.rooms, self.models = config, rooms, models
+        self.comfort = comfort
+        self.plans.clear()
         self.loading.intersection_update(rooms)
         if watched:
             water = config.get(WATER)
@@ -338,6 +357,8 @@ class Learning:
                 ):
                     for key in watched[entity]:
                         self.models[key].interrupt()
+                        if self.comfort[key].interrupt():
+                            self.changed()
                     async_dispatcher_send(self.hass, SIGNAL)
                     keys = keys - watched[entity]
                 if keys:
@@ -346,6 +367,32 @@ class Learning:
             self.watch = async_track_state_change_event(self.hass, entities, change)
         if stored is None:
             self.changed()
+
+    def plan_start(self, room, stamp, due, target, vacation, limit):
+        key = room["id"]
+
+        def predict():
+            # Once the fixed fallback has restarted the schedule, a warmer
+            # room must not bring the vacation setpoint back into effect.
+            previous = self.manager.ctrl.status.get(key, {})
+            if (
+                vacation
+                and previous.get("source") == "anticipation"
+                and (previous.get("preheat") or {}).get("due") == due
+            ):
+                return None
+            reading = _reading(
+                room, self.manager.config, self.hass.states.get, stamp, target, True
+            )
+            if reading is None or key in self.loading:
+                return None
+            return self.models[key].predict(reading)
+
+        return self.comfort[key].plan(stamp, due, target, vacation, limit, predict)
+
+    def sent(self, key, plan, stamp):
+        self.comfort[key].sent(plan, stamp)
+        self.changed()
 
     @callback
     def sync(self):
@@ -376,6 +423,12 @@ class Learning:
                 ctrl.status.get(key),
                 live=True,
             )
+            status = ctrl.status.get(key, {})
+            if self.comfort[key].rows:
+                dirty |= self.comfort[key].observe(stamp, status, model.previous)
+            if self.plans.get(key) != status.get("preheat"):
+                self.plans[key] = status.get("preheat")
+                update = True
             update |= previous is not model.rise or active != (
                 model.previous is not None
             )
@@ -390,6 +443,7 @@ class Learning:
         return {
             key: {
                 "identity": _identity(self.rooms[key]),
+                "comfort": self.comfort[key].data(),
                 "history": {k: list(rows) for k, rows in model.history.items()},
             }
             for key, model in self.models.items()
@@ -406,6 +460,12 @@ class Learning:
                 **model.summary(),
                 "loading": key in self.loading,
                 "observing": model.previous is not None,
+                "preheat": {
+                    **self.comfort[key].summary(),
+                    "plan": self.plans.get(key),
+                }
+                if self.rooms[key].get("preheat") or self.comfort[key].rows
+                else None,
             }
             for key, model in self.models.items()
         }
@@ -414,7 +474,10 @@ class Learning:
         if key not in self.models:
             raise ValueError("Pièce inconnue")
         self.models[key] = RoomModel()
+        self.comfort[key] = Comfort()
         self.loading.discard(key)
+        if self.rooms[key].get("preheat"):
+            await self.manager.ctrl.async_recalculate(key)
         self.sample([key], dt_util.utcnow().timestamp())
         await self.store.async_save(self.data())
         async_dispatcher_send(self.hass, SIGNAL)

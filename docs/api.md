@@ -72,6 +72,12 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Chaqu
 
 `revised` indique la nouvelle estimation de durée totale pendant la montée. `paired` compte les cycles réussis avec les deux prévisions. `paired_error` et `revised_error` donnent les erreurs absolues médianes avant et après révision sur ces seuls cycles.
 
+### Suivre l’anticipation de la chauffe
+
+Dans `climate_manager/learning`, le champ `preheat` est nul si la fonction est désactivée sans historique. Sinon, `plan` indique la prochaine hausse évaluée, `recent` regroupe jusqu’à six départs du plus récent au plus ancien et `total` compte les tentatives terminées hors interruptions. Sur les 120 derniers envois au maximum, `error` est l’écart absolu médian en minutes des cibles atteintes et `on_time` le pourcentage atteint à ± 10 min parmi les tentatives terminées.
+
+Les dates `due` (objectif), `start` (départ prévu ou effectif), `sent` (envoi) et `arrival` (première atteinte confirmée) sont en secondes Unix. `target` est la consigne en °C, `vacation` distingue le retour de vacances et `minutes` indique la durée estimée avant limitation de l’avance. Le plan peut être absent ou avoir un état `unavailable`, `warm`, `planned`, `ready` ou `active`. Chaque tentative a un résultat `running`, `reached`, `missed` ou `interrupted`. L’historique reste local et se réinitialise avec l’apprentissage de la pièce.
+
 ### Modifier une pièce
 
 ```js
@@ -166,8 +172,9 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 
 - Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
 - Les champs communs `outdoor_temperature_sensor` et `water_temperature_sensor` sont facultatifs. Indiquer deux entités `sensor.*` distinctes pour l’extérieur et le départ du circuit de chauffage. Les omettre ou les laisser à `""` désactive ces mesures. Leur modification seule ne relance aucun pilotage.
-- Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. Ces champs n’interviennent pas dans la régulation.
+- Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. La sonde de température choisie sert aussi à l’apprentissage et à l’anticipation. À défaut, le calcul utilise la mesure du thermostat.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
+- Deux clés facultatives par pièce configurent l’anticipation de la chauffe. `preheat` est un booléen désactivé par défaut. `preheat_max` est une durée en heures, de 0,5 à 4 par demi-heure, avec 2 par défaut. En l’absence d’estimation fiable, le retour de vacances conserve le réglage `advance`.
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
 - Chaque pièce possède au moins un profil. Sa clé est stable. Les créneaux, les règles, les conditions sur `schedule.internal` et les associations utilisent cette clé. Pour renommer un profil, changer uniquement `name`. Le nom est unique dans la pièce sans distinction de casse (1 à 100 caractères, sans espaces en début ou fin). Les clés `fixed`, `off`, `__proto__`, `prototype` et `constructor` sont réservées.
 - En chauffage, `temperature` vaut de 10 à 25 °C par pas de 0,5 °C et `tolerance` vaut zéro en V1.
@@ -229,7 +236,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
 | `window` | Ouvrant concerné par `contact`, sous la forme `{"name":"Baie du séjour","open":true}`, ou `null`. Le booléen `open` indique l’état lu. Si `source` vaut `window`, l’ouverture est confirmée et un éventuel `wait_until` concerne la stabilisation du thermostat. |
 
-Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation`, `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
+Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation` (avance fixe du retour), `preheat` (chauffe anticipée), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 
 ## Diagnostic et historique
 

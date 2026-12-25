@@ -78,11 +78,12 @@ async def async_setup_entry(hass, entry):
     )
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-        await manager.start()
         await manager.learning.start()
+        await manager.start()
     except BaseException:
         if manager.active:
             await manager.stop()
+        if manager.learning.config is not None:
             await manager.learning.stop()
         frontend.async_remove_panel(hass, PANEL)
         await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

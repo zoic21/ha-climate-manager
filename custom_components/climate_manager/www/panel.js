@@ -23,6 +23,7 @@ const sources = {
   away: "Absence",
   vacation: "Vacances",
   anticipation: "Retour anticipé",
+  preheat: "Chauffe anticipée",
   window: "Fenêtre ouverte",
   rule: "Règle",
   manual: "Manuel",
@@ -1804,6 +1805,35 @@ class ClimateManagerPanel extends HTMLElement {
       )
     );
   }
+  preheat(r) {
+    let enabled = !!r.preheat, maximum = r.preheat_max ?? 2;
+    this.openDetail(
+      "Anticipation de la chauffe",
+      () => [
+        this.selector("Anticipation intelligente", { boolean: {} }, enabled, (value) => {
+          enabled = value;
+          this.render();
+        }),
+        note("Pour atteindre 21 °C à 7 h avec une chauffe de 45 min, Climate Manager demandera 21 °C à 6 h 15."),
+        ...(enabled ? [
+          field("Avance maximale (h)", maximum, (v) => (maximum = v), {
+            type: "number", step: 0.5, min: 0.5, max: 4, required: true,
+          }),
+          note("De 30 min à 4 h. Le mode maison Nuit suspend l’anticipation."),
+          note("Sans estimation fiable, le planning reste à l’heure prévue. Pour les vacances, l’avance fixe prend le relais."),
+        ] : []),
+      ],
+      () => {
+        if (enabled) {
+          r.preheat = true;
+          r.preheat_max = maximum;
+        } else {
+          delete r.preheat;
+          delete r.preheat_max;
+        }
+      },
+    );
+  }
   situations(r) {
     const draft = { ...r.assignments };
     const choices = profileChoices(r);
@@ -1828,7 +1858,9 @@ class ClimateManagerPanel extends HTMLElement {
               field("Anticipation du retour (h)", advance, (v) => (advance = v), {
                 type: "number", step: 0.5, min: 0, max: 24, required: true,
               }),
-              note("En mode Absent avec un retour futur, le planning reprend ce nombre d’heures avant le retour."),
+              note(r.preheat
+                ? "Cette avance fixe sert uniquement si la durée de chauffe ne peut pas être estimée pour le retour."
+                : "En mode Absent avec un retour futur, le planning reprend ce nombre d’heures avant le retour."),
             ]
           : []),
       ],
@@ -2181,6 +2213,11 @@ class ClimateManagerPanel extends HTMLElement {
             "ha-list-nav",
             "",
             listEntry(symbol("mdi:tune-variant"), "Pilotage", device, () => this.pilot(r)),
+            listEntry(
+              symbol("mdi:clock-fast"), "Anticipation de la chauffe",
+              r.preheat ? "Avance maximale de " + (r.preheat_max ?? 2).toLocaleString("fr-FR") + " h" : "Désactivée",
+              () => this.preheat(r),
+            ),
             listEntry(
               symbol("mdi:thermometer-water"), "Mesures",
               [r.temperature_sensor, r.humidity_sensor].filter(Boolean).map(
@@ -2702,7 +2739,7 @@ class ClimateManagerPanel extends HTMLElement {
             }
           },
         ),
-        note("La température extérieure aide à comparer les cycles. Si disponible, choisissez aussi la température de départ du circuit de chauffage. Ces mesures ne modifient pas les consignes."),
+        note("La température extérieure aide à comparer les cycles. Si disponible, choisissez aussi la température de départ du circuit de chauffage. Ces mesures affinent les estimations de durée sans changer la température demandée."),
       ),
       card(
         "Configuration YAML",
