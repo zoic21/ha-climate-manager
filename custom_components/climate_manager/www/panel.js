@@ -13,9 +13,9 @@ const narrowTabs = tabs.map((tab, i) => ({ ...tab, name: narrowLabels[i] }));
 const days = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const situations = {
   idle: "Hors créneau",
-  night: "Nuit",
-  away: "Absent",
-  vacation: "Vacances",
+  night: "Mode Nuit",
+  away: "Mode Absent",
+  vacation: "Mode Vacances",
 };
 const sources = {
   schedule: "Planning",
@@ -1943,9 +1943,9 @@ class ClimateManagerPanel extends HTMLElement {
     const labels = Object.keys(situations)
       .filter((key) => r.assignments[key] === id)
       .map((key) => situations[key]);
-    if (labels.length) return labels;
-    if (r.plans.some((p) => uses(p.conditions) ||
-      p.week.some((day) => day.some((slot) => slot.target === id)))) labels.push("Planning");
+    if (r.plans.some((p) => p.week.some((day) => day.some((slot) => slot.target === id))))
+      labels.push("Créneaux du planning");
+    if (r.plans.some((p) => uses(p.conditions))) labels.push("Conditions du planning");
     if (r.rules.some((rule) => rule.profil === id || uses(rule.conditions))) labels.push("Règles");
     return labels;
   }
@@ -1958,7 +1958,6 @@ class ClimateManagerPanel extends HTMLElement {
       check.type = "checkbox";
       check.checked = draft[key] === selected;
       check.disabled = check.checked && !optional && !choices.length;
-      const name = key === "night" || key === "away" ? "Mode " + title : title;
       const info = el("small");
       const extra = el("div");
       const refresh = () => {
@@ -1985,7 +1984,7 @@ class ClimateManagerPanel extends HTMLElement {
         refresh();
       };
       refresh();
-      return el("div", "", el("label", "", check, name, info), extra);
+      return el("div", "", el("label", "", check, title, info), extra);
     });
     return el("div", "situations", ...fields);
   }
@@ -2337,11 +2336,10 @@ class ClimateManagerPanel extends HTMLElement {
     );
     const profiles = Object.entries(r.profiles).map(([id, value]) => {
       const uses = this.profileUses(r, id);
-      const summary = uses.length ? uses.join(" · ") : "Non utilisé";
       const item = listEntry(
         symbol("mdi:thermometer", temperatureColor(r.strategy, value.temperature)),
         value.name,
-        value.name === summary ? "" : summary,
+        uses.join(" · ") || "Non utilisé",
         () => this.editProfile(r, id),
         el("span", "setpoint-value", temp(value.temperature)),
       );

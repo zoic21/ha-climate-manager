@@ -966,7 +966,10 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await select.get_by_text("Éco · 18 °C", exact=True).last.click()
         await validate.click()
         await expect(
-            panel.get_by_role("button", name="Éco Hors créneau · Nuit")
+            panel.get_by_role(
+                "button",
+                name="Éco Hors créneau · Mode Nuit · Créneaux du planning · Règles",
+            )
         ).to_be_visible()
         await expect(save).to_be_visible()
 
@@ -1031,7 +1034,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await drawer.get_by_role("textbox", name="Nom du profil").fill("Voyage")
         await drawer.get_by_role("checkbox", name="Vacances").check()
         await validate.click()
-        voyage = panel.get_by_role("button", name="Voyage Vacances")
+        voyage = panel.get_by_role("button", name="Voyage Mode Vacances")
         await expect(voyage).to_be_visible()
         await panel.get_by_role("button", name="Options de la pièce").click()
         await (
@@ -1058,6 +1061,7 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
     rooms[2]["name"] = "Chambre principale"
     rooms[3]["name"] = "Chambre supplémentaire"
     rooms[3]["profiles"]["home"]["name"] = "Confort exceptionnel"
+    rooms[3]["rules"] = []
     for room in rooms[2:4]:
         room["plans"][0]["week"] = [
             [
@@ -1125,6 +1129,10 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                     ).to_have_text("Confort · 21°")
                 elif tab == "rooms":
                     profile = panel.locator(".profile").first
+                    await expect(profile).to_contain_text("Créneaux du planning")
+                    await expect(panel.locator(".profile").nth(2)).to_contain_text(
+                        "Mode Nuit · Créneaux du planning"
+                    )
                     assert await profile.locator('[part="headline"]').evaluate(intact)
                     await expect(profile.locator(".setpoint-value")).to_be_in_viewport(
                         ratio=1
@@ -1225,6 +1233,9 @@ async def test_create_edit_and_compare(
         await click("Valider")
         await fits(panel)
         sheet = panel.locator(".grid.sheet")
+        await expect(sheet.locator('.profile [part="supporting-text"]')).to_have_text(
+            ["Non utilisé", "Hors créneau", "Mode Nuit", "Mode Absent", "Mode Vacances"]
+        )
 
         async def sheet_position():
             return await sheet.evaluate("""el => {
@@ -1345,7 +1356,7 @@ async def test_create_edit_and_compare(
         await expect(drawer.get_by_text("Remplace Nuit")).to_be_visible()
         await click("Valider")
         await expect(
-            panel.get_by_role("button", name="Éco Hors créneau · Nuit")
+            panel.get_by_role("button", name="Éco Hors créneau · Mode Nuit")
         ).to_be_visible()
         await section("Pilotage")
         for _ in range(6):

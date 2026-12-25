@@ -60,7 +60,9 @@ Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les to
 
 Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
 
-Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. La liste affiche la consigne à droite. Toucher la ligne pour modifier la consigne par pas de 0,5 °C, renommer le profil ou le retirer. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Avant de retirer un profil, remplacer ses références dans les situations, les plannings et les règles.
+Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. La consigne figure à droite. Sous chaque nom, la liste indique les usages du profil dans la pièce. Par exemple, **Hors créneau · Mode Nuit** signifie que ce profil s’applique dans les intervalles vides du planning et en mode Nuit. **Non utilisé** indique qu’aucune situation, aucun planning et aucune règle ne font référence à ce profil.
+
+Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans les situations, les plannings et les règles, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
 
 Dans le profil, cocher une ou plusieurs situations sous **Utiliser ce profil**. Par exemple, cocher **Mode Nuit** dans **Éco** pour utiliser Éco la nuit et hors créneau. Le volet indique quel profil sera remplacé. Les créneaux qui utilisent le profil Nuit le conservent. En décochant une situation obligatoire, choisir son nouveau profil avant de valider.
 

@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.2.0-dev.3
+
+- Dans **Pièces**, chaque profil affiche ses usages sous son nom, y compris **Mode Nuit**, **Mode Absent** et **Mode Vacances**. La fiche distingue les **Créneaux du planning** du profil **Hors créneau**. Si un profil sert à plusieurs endroits, ses usages apparaissent ensemble.
+- Dans **Modifier le profil**, **Supprimer** reste en bas à gauche, face à **Valider**. La suppression prend effet après **Enregistrer** sur la fiche de la pièce.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.2.0-dev.2
 
 ### Informations et réglages par pièce
