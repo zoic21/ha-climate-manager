@@ -404,6 +404,8 @@ ha-code-editor{--code-editor-max-height:50vh}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
 ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 6px #00000005;line-height:1.35}
 .page.overview-only{padding-bottom:var(--safe-area-inset-bottom,0px)}
+.overview-only main{padding-bottom:8px}
+.overview-only main>.grid:last-child{margin-bottom:0}
 /* Share the header, temperatures, reason, timeline and actions within each row. */
 @supports (grid-template-rows:subgrid){
  ha-card.compact{display:grid;grid-template-rows:subgrid;grid-row:span 5}
@@ -974,7 +976,7 @@ class ClimateManagerPanel extends HTMLElement {
     const nav = (this.nav = el("hass-tabs-subpage"));
     Object.assign(nav, {
       hass: this.ha,
-      mainPage: true,
+      mainPage: this.admin,
       tabs: this.admin ? (this.narrow ? narrowTabs : tabs) : [],
       route: { prefix: "", path: tabs[this.tab].path },
     });
