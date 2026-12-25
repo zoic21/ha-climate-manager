@@ -210,7 +210,7 @@ Le planning indique l’heure d’application d’une consigne. Pour des vacance
 
 En **1.1**, les durées estimées restent indicatives et ne décalent aucun créneau. L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 
-Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient l’adaptation de la température de confort dans la plage autorisée par chaque profil en **1.2** et l’anticipation de la chauffe en **1.3**. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
+Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.2** l’anticipation de la chauffe pour atteindre la consigne à l’heure du créneau ou du retour de vacances. En **1.3**, chaque profil pourra autoriser une adaptation de la température de confort dans une plage définie. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
 
 ## Vérifier le code
 

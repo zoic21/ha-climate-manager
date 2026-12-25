@@ -18,7 +18,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - Chaque zone utilise la stratégie chauffage en V1. Proposer Confort, Éco, Nuit, Absent et Vacances à la création. Tous les profils sont libres et identifiés par une clé stable. Associer un profil par situation, avec partage possible et vacances facultatives. Accepter des températures fixes et une avance vacances de 0 à 24 h. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
 - Semaines par pièce, heure locale HA, début inclus, fin exclue, sans chevauchement. Hors créneau, appliquer le profil associé sans créer de créneau. Gérer minuit et le changement de semaine. Présenter le prochain changement. Éditer, diviser, copier et supprimer les plages. Copier un jour ou une semaine entre pièces sans modifier la source.
-- Un planning de base et des variantes conditionnelles prioritaires. Un profil désigne une consigne et non une température dupliquée. En V1, l’heure correspond au début d’application. Le calcul d’une heure de démarrage anticipée relève de la V1.3.
+- Un planning de base et des variantes conditionnelles prioritaires. Un profil désigne une consigne et non une température dupliquée. En V1, l’heure correspond au début d’application. Le calcul d’une heure de démarrage anticipée relève de la V1.2.
 
 ### J3 · Décisions et règles
 
@@ -53,8 +53,8 @@ Le planificateur sélectionne le créneau, le mode maison et la première règle
 | Version | Livraison | Critère de passage |
 |---|---|---|
 | 1.1 | Vue d’ensemble pour les non-administrateurs et apprentissage thermique local par pièce. | Vérifier les droits et l’absence d’effet de l’apprentissage sur les commandes. Signaler les données insuffisantes, mesurer l’erreur sur des périodes ultérieures et permettre une réinitialisation par pièce. |
-| 1.2 | Adaptation facultative de la cible de confort dans la plage autorisée par chaque profil, à partir de l’apprentissage de la 1.1. | Respecter la tolérance, les règles et le pas de l’appareil. Retrouver le comportement de la 1.0 si la tolérance est nulle ou les données insuffisantes. |
-| 1.3 | Heure de confort et anticipation du retour à partir des durées apprises en 1.1, prévisions facultatives. | Comparer heure attendue et heure atteinte, borner l’avance et conserver le mode à heure fixe. |
+| 1.2 | Anticipation de la chauffe pour les créneaux et le retour de vacances à partir des durées apprises en 1.1. Les prévisions météo restent facultatives. | Comparer l’heure de confort prévue et l’heure réellement atteinte, limiter l’avance et conserver le mode à heure fixe. |
+| 1.3 | Adaptation facultative de la cible de confort dans la plage autorisée par chaque profil, à partir de l’apprentissage de la 1.1. | Respecter la tolérance, les règles et le pas de l’appareil. Retrouver le comportement de la 1.0 si la tolérance est nulle ou les données insuffisantes. |
 | 1.4 | Climatisation par zone avec le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
 | 1.5 | Détection des anomalies de chauffage par zone à partir de la demande, de la réponse thermique observée et de l’apprentissage de la 1.1. | Détecter un défaut persistant sans fausse alerte lors des ouvertures, des changements de consigne, des arrêts volontaires ou des données insuffisantes. Exposer un diagnostic exploitable dans Home Assistant et vérifier son retour à la normale. |
 | 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
@@ -91,11 +91,18 @@ L’apprentissage observe les cycles habituels, même lorsque le panneau est fer
 - Évaluer chaque estimation sur des épisodes plus récents que ceux utilisés pour la calculer. Comparer l’erreur absolue en minutes à celle d’une estimation simple fondée sur la durée médiane de la pièce. Conserver les résultats localement après redémarrage et proposer une remise à zéro par pièce.
 - À événements identiques, vérifier que les commandes envoyées restent identiques avec ou sans apprentissage, y compris si l’historique est absent.
 
-### 1.2 · Adaptation de la température de confort
+### 1.2 · Anticipation de la chauffe
+
+- Conserver par défaut l’application de la consigne à l’heure du créneau. Avec l’anticipation activée, cette heure devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 minutes, demander 21 °C à 6 h 15.
+- Anticiper uniquement les hausses de consigne. Estimer la durée par pièce à partir des montées comparables de la 1.1 et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
+- Respecter les ouvertures, les dérogations, le mode maison et les règles. Réévaluer le départ si le planning actif ou la date de retour change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
+- Dans **Analyse**, indiquer l’heure visée, la durée estimée, l’heure d’envoi de la consigne et l’heure à laquelle la pièce a atteint la cible. Mesurer l’avance ou le retard et distinguer les montées interrompues des cibles non atteintes.
+
+### 1.3 · Adaptation de la température de confort
 
 - Autoriser une tolérance par profil, nulle par défaut. Utiliser les observations de la 1.1 et, selon les données disponibles, la température extérieure, la tendance intérieure, l’ensoleillement, l’orientation, les volets et l’humidité. Vérifier que les apports solaires ne sont pas comptés deux fois.
 - Lisser les corrections, respecter les minimums des règles, les limites et le pas de l’appareil. Conserver la cible habituelle si les observations sont insuffisantes. Expliquer chaque adaptation dans **Analyse** avec la cible initiale, la correction et sa justification.
-- Envoyer la température de confort réellement souhaitée. Pour une cible de 19 °C, transmettre 19 °C. Ne pas amplifier artificiellement l’écart vu par la vanne ni piloter ses cycles par hystérésis. L’anticipation des horaires relève de la 1.3.
+- Envoyer la température de confort réellement souhaitée. Pour une cible de 19 °C, transmettre 19 °C. Ne pas amplifier artificiellement l’écart vu par la vanne ni piloter ses cycles par hystérésis. L’anticipation des horaires relève de la 1.2.
 
 ### 1.4 · Climatisation
 
