@@ -42,7 +42,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 1. Dans **Configuration → Maison**, renseigner, si nécessaire, les entités communes du mode maison et du retour de vacances. Pour le retour, choisir un assistant `input_datetime` avec date et heure.
 2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
-3. Dans **Profils**, régler Confort à 20,5 °C et Éco à 18 °C avec les boutons − et +. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
+3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et valider. Faire de même pour **Éco** à 18 °C. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
 4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat.
 
@@ -52,17 +52,21 @@ Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret ind
 
 **Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
 
-Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, faire glisser la poignée du volet vers le haut pour l’agrandir.
+Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
 Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
 
-Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. Toucher le nom d’un profil pour le renommer ou le retirer. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Avant de retirer un profil, remplacer ses références dans les situations, les plannings et les règles.
+Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. La liste affiche la consigne à droite. Toucher la ligne pour modifier la consigne par pas de 0,5 °C, renommer le profil ou le retirer. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Avant de retirer un profil, remplacer ses références dans les situations, les plannings et les règles.
 
-Dans **Pièces → Profils par situation**, choisir le profil à utiliser hors créneau, la nuit, en absence et en vacances. Par exemple, dans le bureau, un seul profil **Repos** à 17 °C peut servir la nuit et en absence. Régler ici l’anticipation du retour ou désactiver l’association **Vacances** pour suivre **Absent** pendant tout le séjour.
+Dans le profil, cocher une ou plusieurs situations sous **Utiliser ce profil**. Par exemple, cocher **Mode Nuit** dans **Éco** pour utiliser Éco la nuit et hors créneau. Le volet indique quel profil sera remplacé. Les créneaux qui utilisent le profil Nuit le conservent. En décochant une situation obligatoire, choisir son nouveau profil avant de valider.
+
+**Vacances** est facultatif. Décocher cette situation pour suivre **Absent** pendant tout le séjour et remettre l’avance fixe à zéro. L’avance se règle dans **Pilotage → Retour de vacances**.
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
-Dans une fiche, **Valider** ajoute les changements au brouillon. Fermer la fiche sans valider permet d’abandonner cette édition. Dans **Pièces**, les boutons − et + des profils modifient le brouillon par pas de 0,5 °C. Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Changer d’onglet conserve le brouillon. Un clic sur **Enregistrer** applique immédiatement toutes les modifications en attente, y compris celles des autres onglets.
+Dans un volet, **Valider** met à jour le brouillon. Fermer le volet sans valider abandonne la saisie en cours. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon.
+
+Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Lui seul applique les changements de configuration en attente, y compris ceux des autres onglets. Depuis **Pièces**, la fiche reste ouverte après l’enregistrement. Pour abandonner tout le brouillon, choisir **⋮ → Annuler les modifications** dans la fiche.
 
 Après l’enregistrement, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
@@ -191,14 +195,14 @@ Quand le thermostat signale son activité, seules les périodes de chauffe et de
 
 ### Anticipation de la chauffe (1.2)
 
-Dans **Pièces**, ouvrir la pièce puis **Anticipation de la chauffe**. Activer **Anticipation intelligente**, régler l’avance maximale et enregistrer. L’option est désactivée par défaut. La limite vaut 2 h par défaut et se règle de 30 min à 4 h par demi-heure.
+Dans **Pièces**, ouvrir la pièce puis **Pilotage → Anticipation de la chauffe**. Activer **Anticipation intelligente**, régler l’avance maximale et enregistrer. L’option est désactivée par défaut. La limite vaut 2 h par défaut et se règle de 30 min à 4 h par demi-heure.
 
 Avec l’option active, l’heure d’une hausse au planning devient l’heure de confort souhaitée. Si la pièce met habituellement 45 min à atteindre 21 °C dans les conditions actuelles, Climate Manager demande 21 °C à 6 h 15 pour un créneau à 7 h. Le planning conserve ses heures et la vanne sa régulation.
 
 - Le calcul reprend les montées comparables de la pièce. Il faut au moins cinq réussites et 80 % de cibles atteintes. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, la révision de la prévision après 15 minutes reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.
-- En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Profils par situation** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
+- En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Pilotage → Retour de vacances** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
 - Dans **Analyse → Détails de l’apprentissage**, consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Sauvegarde YAML

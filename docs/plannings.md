@@ -10,7 +10,7 @@ Les plages affichent le nom du profil et sa température, par exemple **Confort 
 
 Sélectionner une ligne pour ouvrir le planning de cette pièce sur le jour affiché. La flèche de retour ramène à la comparaison. Depuis l’accueil, le bouton **Planning** de la pièce ouvre directement sa journée. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
 
-Les plages hachurées sont libres. Elles suivent le profil choisi dans **Pièces → Profils par situation → Hors créneau**, initialement **Éco**. Une condition sur ce profil demande un créneau explicite. La couleur indique la température, y compris pour les consignes fixes.
+Les plages hachurées sont libres. Elles suivent le profil associé à **Hors créneau**, initialement **Éco**. Pour le changer, ouvrir la pièce dans **Pièces**, sélectionner le profil souhaité et cocher **Hors créneau**. Valider puis enregistrer. Une condition sur ce profil demande un créneau explicite. La couleur indique la température, y compris pour les consignes fixes.
 
 - Toucher une plage libre ou utiliser **+** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
 - Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation, puis valider. Les deux parties gardent la même cible jusqu’à modification. Si la journée est complète, **+** propose directement de diviser un créneau.

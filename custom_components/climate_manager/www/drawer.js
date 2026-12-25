@@ -48,7 +48,7 @@ export function mountDrawer(panel, { el, iconButton }) {
   handle.setAttribute("aria-label", "Largeur du volet");
   handle.setAttribute("aria-orientation", "vertical");
   const body = el("div", "detail ha-scrollbar");
-  const card = el("ha-card", "drawer", handle, header, body, panel.save);
+  const card = el("ha-card", "drawer", handle, header, body, panel.validateButton);
   card.role = "dialog";
   card.ariaModal = "false";
   card.ariaLabel = panel.detail.title;
@@ -87,6 +87,7 @@ export function mountDrawer(panel, { el, iconButton }) {
     if (tag && !sheet) {
       sheet = el(tag, "mobile-sheet", card);
       sheet.label = card.ariaLabel;
+      if (panel.detail.expanded) sheet.snapTo?.("full");
       sheet.dismissable = !panel.detail.modified;
       sheet.addEventListener("bottom-sheet-closed", (e) => {
         if (e.target === sheet && sheet.isConnected) panel.closeDetail();
@@ -114,7 +115,6 @@ export function mountDrawer(panel, { el, iconButton }) {
     protect() { if (sheet) sheet.dismissable = false; },
     remove() {
       (sheet || card).remove();
-      panel.nav.append(panel.save);
     },
   };
 }
