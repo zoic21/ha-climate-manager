@@ -106,16 +106,22 @@ const css = `
 
 .inspection .thermal{margin-top:16px;gap:8px;font-variant-numeric:tabular-nums}
 .thermal details{border-top:1px solid var(--divider-color)}
-.thermal summary,.thermal-name,.thermal-metrics,.thermal-cycle,.thermal-body,.thermal-recent{display:grid;align-items:center;gap:12px}
-.thermal summary{grid-template-columns:1.55fr repeat(4,1fr) 24px;padding:14px 0;cursor:pointer;list-style:none}
+.thermal summary,.thermal-name,.thermal-overview,.thermal-metrics,.thermal-cycle,.thermal-body,.thermal-recent{display:grid;align-items:center;gap:12px}
+.thermal summary{grid-template-columns:1fr auto;padding:14px 0;cursor:pointer;list-style:none}
 .thermal summary::-webkit-details-marker{display:none}
-.thermal summary>ha-icon,.thermal-name>ha-icon{color:var(--primary-color)}
-.thermal details[open] summary>ha-icon{transform:rotate(180deg)}
+.thermal-toggle,.thermal-name>ha-icon{color:var(--primary-color)}
+.thermal-toggle{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;--mdc-icon-size:20px}
+.thermal details[open] .thermal-toggle ha-icon{transform:rotate(180deg)}
 .thermal-name{grid-template-columns:24px 1fr}
 .thermal small,.thermal strong{display:block}
 .thermal strong{font-weight:500;line-height:1.5}
+.thermal-name small::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px;background:var(--status-color,var(--secondary-text-color))}
+.thermal-name .collecting{--status-color:var(--orange-color,#ff9800)}
+.thermal-name .active{--status-color:var(--primary-color)}
+.thermal-overview{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));align-items:start}
+.thermal-overview .thermal-stat{display:flex;flex-direction:column;gap:2px}
 .thermal-metrics{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
-.thermal-body{padding:10px 0 16px}
+.thermal-body{padding:4px 0 16px}
 .thermal-body>ha-button{justify-self:end}
 .thermal-recent{gap:6px}
 .thermal-cycle{grid-template-columns:auto 1fr auto;gap:3px 12px;padding:5px 0}
@@ -126,9 +132,12 @@ const css = `
 .thermal-bar span{display:block;background:#db7437;height:100%;border-radius:4px}
 .thermal-bar i{position:absolute;top:-4px;height:16px;border-inline-start:2px dashed var(--primary-text-color)}
 @container(max-width:760px){
- .thermal summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;position:relative}
- .thermal-name{grid-column:1/-1;margin-inline-end:30px}
- .thermal summary>ha-icon{position:absolute;inset:18px 0 auto auto}
+ .thermal summary{grid-template-columns:1fr;gap:10px}
+ .thermal-overview{grid-template-columns:1fr;gap:6px}
+ .thermal-overview .thermal-stat{flex-direction:row;align-items:baseline;justify-content:space-between;gap:10px}
+ .thermal-overview small{font-size:14px}
+ .thermal-overview strong{flex:none;max-width:52%;text-align:end}
+ .thermal-toggle{order:1}
  .thermal-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
  .thermal-cycle{font-size:14px;column-gap:8px}
 }
@@ -273,9 +282,7 @@ function showLearning(panel, host, signal, ui, rooms) {
   const { el, note, icon, button, temp, roomIcon } = ui;
   const table = el("div", "thermal-table");
   const title = el("h2", "", "Apprentissage thermique");
-  const card = el("ha-card", "thermal", title,
-    note("Médianes des observations enregistrées, toutes périodes confondues. Ouvrez une pièce pour voir les détails."),
-    table);
+  const card = el("ha-card", "thermal", title, table);
   host.append(card);
   const number = (n, unit, decimals = 1) => n == null ? "—"
     : n.toLocaleString("fr-FR", { maximumFractionDigits: decimals }) + " " + unit;
@@ -286,7 +293,9 @@ function showLearning(panel, host, signal, ui, rooms) {
     timeZone: panel.ha.config.time_zone, day: "2-digit", month: "2-digit",
     hour: "2-digit", minute: "2-digit",
   });
-  const stat = (label, value) => el("span", "thermal-stat", el("small", "", label), el("strong", "", value));
+  const stat = (label, value, format = String) => value == null ? null
+    : el("span", "thermal-stat", el("small", "", label), el("strong", "", format(value)));
+  const increase = (value) => (value > 0 ? "+" : "") + gain(value);
   function heatingInfo(stats) {
     if (!stats) return null;
     const groups = [];
@@ -362,42 +371,59 @@ function showLearning(panel, host, signal, ui, rooms) {
   }
   function line(room, data, expanded) {
     const status = data.loading ? "Lecture de l’historique…"
-      : data.started ? "Montée en cours"
-      : data.count ? data.reached + " / " + data.count + " cibles atteintes"
-      : data.observing ? "Collecte en cours" : "Observation en pause";
+      : !data.observing ? "Observation en pause"
+      : data.started != null ? "Montée en cours"
+      : data.tested ? (data.count === 1 ? "1 cycle observé" : data.count + " cycles observés")
+      : "Apprentissage en cours";
+    const state = !data.observing || data.loading ? "" : data.tested || data.started != null ? "active" : "collecting";
+    const overview = [
+      stat("Montée en température", data.speed, rate),
+      stat("Refroidissement", data.cooling, rate),
+      stat("Inertie après arrêt", data.gain, increase),
+      stat("Dépassement de consigne", data.overshoot, increase),
+      stat("Précision des prévisions", data.error, (v) => minutes(v) + " d’écart médian"),
+    ].filter(Boolean);
     const summary = el("summary", "",
       el("span", "thermal-name", icon(roomIcon(panel.ha, room)),
-        el("span", "", el("strong", "", room.name), el("small", "", status))),
-      stat("Montée", rate(data.speed)), stat("Refroidissement", rate(data.cooling)),
-      stat("Après arrêt", gain(data.gain)), stat("Erreur médiane", minutes(data.error)),
-      icon("mdi:chevron-down"),
+        el("span", "", el("strong", "", room.name), el("small", state, status))),
+      el("span", "thermal-toggle", "Détails de l’apprentissage", icon("mdi:chevron-down")),
+      overview.length ? el("span", "thermal-overview", ...overview) : null,
     );
     const metrics = el("div", "thermal-metrics",
-      stat("Temps jusqu’à la cible", minutes(data.minutes)), stat("Dispersion des durées", minutes(data.spread)),
-      stat("Délai de réaction", minutes(data.delay)), stat("Délai du pic", minutes(data.lag)),
-      stat("Dépassement", gain(data.overshoot)), stat("Prévisions vérifiées", String(data.tested)),
+      stat("Cibles atteintes", data.count ? data.reached + " / " + data.count : null),
+      stat("Temps jusqu’à la cible", data.minutes, minutes), stat("Dispersion des durées", data.spread, minutes),
+      stat("Délai de réaction", data.delay, minutes), stat("Délai du pic", data.lag, minutes),
+      stat("Arrêts observés", data.peaks || null), stat("Périodes de refroidissement", data.rests || null),
+      stat("Prévisions vérifiées", data.tested || null),
     );
-    const estimate = data.current
-      ? "Durée estimée au départ · " + minutes(data.current.minutes) + " sur " + data.current.matches + " cycles comparables."
-      : data.revised ? "Aucune estimation au départ." : data.started || !data.tested
-        ? "Estimation disponible à partir de cinq montées réussies dans des conditions similaires."
-        : "Erreur médiane avec la durée habituelle de la pièce · " + minutes(data.baseline_error) + ".";
-    const clear = button("Réinitialiser", () => reset(room), "mdi:restore");
-    clear.disabled = panel.dirty || data.loading || !(data.count || data.peaks || data.rests || data.started);
+    let estimate = null;
+    if (data.current) {
+      estimate = "Durée estimée au départ · " + minutes(data.current.minutes) + " sur " + data.current.matches + " cycles comparables.";
+    } else if (data.revised) {
+      estimate = "Aucune estimation au départ.";
+    } else if (data.started != null || (data.observing && data.count && !data.tested)) {
+      estimate = "Il faut au moins cinq montées réussies dans des conditions similaires pour estimer la durée.";
+    } else if (data.baseline_error != null) {
+      estimate = "Erreur médiane avec la durée habituelle de la pièce · " + minutes(data.baseline_error) + ".";
+    }
+    let clear = null;
+    if (data.count || data.peaks || data.rests || data.started != null) {
+      clear = button("Réinitialiser", () => reset(room), "mdi:restore");
+      clear.disabled = panel.dirty || data.loading;
+    }
     const groups = data.cooling_by_gap.map(({ count, rate: value }, i) => count
       ? ["moins de 10 °C", "10 à moins de 20 °C", "20 °C et plus"][i] + " → " + rate(value) + " (" + count + ")"
       : null).filter(Boolean);
     const details = el("details", "", summary, el("div", "thermal-body",
       data.loading || data.observing ? null
         : note("Observation suspendue. La pièce doit être en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée."),
-      metrics, note(estimate),
+      metrics.childElementCount ? metrics : null, estimate ? note(estimate) : null,
       data.revised ? el("strong", "", "Durée totale révisée après 15 min · " + minutes(data.revised.minutes)
         + " sur " + data.revised.matches + " cycles comparables.") : null,
       heatingInfo(data.live_heat),
       data.paired ? note("Erreur médiane sur les mêmes montées (" + data.paired + ") · "
         + minutes(data.paired_error) + " au départ · " + minutes(data.revised_error) + " après révision.") : null,
-      note("Mesure · " + (room.temperature_sensor || room.climate) +
-        " · Arrêts observés " + data.peaks + " · Périodes de refroidissement " + data.rests),
+      note("Mesure · " + (room.temperature_sensor || room.climate)),
       groups.length ? note("Refroidissement selon l’écart intérieur–extérieur (nombre de mesures) · " + groups.join(" · ")) : null,
       recent(data), clear));
     details.dataset.room = room.id;

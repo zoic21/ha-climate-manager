@@ -165,7 +165,8 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 
 1. Dans **Configuration → Apprentissage thermique**, choisir la **température extérieure**. Si une sonde mesure la température de l’eau au départ du circuit de chauffage, la sélectionner aussi. Une sonde du ballon d’eau chaude sanitaire ne convient pas. Sans ces mesures, la collecte continue avec les informations disponibles.
 2. Dans **Pièces → Réglages → Mesures**, choisir de préférence une sonde d’ambiance représentative. Sans choix explicite, l’apprentissage utilise la température du thermostat. Si la sonde choisie devient indisponible, l’observation s’interrompt pour éviter de mélanger deux sources.
-3. Dans **Analyse**, ouvrir une pièce sous **Apprentissage thermique**. Les données portent sur toutes les observations conservées, indépendamment de la période du graphique. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ.
+3. Dans **Analyse → Apprentissage thermique**, consulter les indicateurs disponibles pour chaque pièce. Les valeurs sont les médianes de toutes les observations conservées, indépendamment de la période du graphique. La précision correspond à l’écart absolu médian entre la durée prévue au départ et la durée observée.
+4. Ouvrir **Détails de l’apprentissage** pour consulter les statistiques techniques, les dernières montées, la comparaison des prévisions ou réinitialiser la pièce. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ.
 
 | Indicateur | Interprétation |
 |---|---|

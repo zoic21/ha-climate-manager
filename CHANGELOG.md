@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.1.0-dev.3
+
+- Dans **Analyse**, la carte d’apprentissage affiche uniquement les indicateurs disponibles pour chaque pièce. Une mesure à zéro reste visible.
+- **Détails de l’apprentissage** regroupe les statistiques techniques, les dernières montées en température, la comparaison des prévisions et la réinitialisation de la pièce.
+
+Les calculs, les observations enregistrées et le pilotage du chauffage restent inchangés. Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.1.0-dev.2
 
 - Dans **Analyse**, chaque montée indique la température moyenne et maximale de l’eau, l’écart moyen entre l’eau et la pièce, et le nombre moyen et maximal d’autres pièces en chauffe. Les moyennes tiennent compte de la durée de chaque mesure.
