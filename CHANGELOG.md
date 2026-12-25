@@ -1,5 +1,21 @@
 # Climate Manager
 
+## 1.1.0
+
+### Apprentissage thermique par pièce
+
+- Dans **Analyse**, suivez le temps nécessaire pour atteindre la consigne, l’inertie après l’arrêt du chauffage et le refroidissement de chaque pièce. Ouvrez **Détails de l’apprentissage** pour comparer les durées prévues aux durées observées.
+- Climate Manager apprend à partir des cycles de chauffe habituels. Les estimations restent indicatives et ne modifient ni les consignes ni les horaires.
+- Dans **Configuration → Apprentissage thermique**, vous pouvez sélectionner la température extérieure et celle de l’eau au départ du circuit de chauffage. Si les mesures le permettent, Climate Manager affine son estimation après 15 minutes en tenant compte de la température de l’eau et des autres pièces en chauffe.
+- Les observations restent locales. Au premier démarrage, Climate Manager peut reprendre jusqu’à sept jours d’historique de Home Assistant. Vous pouvez réinitialiser l’apprentissage d’une seule pièce sans changer ses réglages.
+
+### Vue d’ensemble pour les non-administrateurs
+
+- Chaque utilisateur voit les pièces auxquelles il a accès. Selon ses droits Home Assistant, il peut ajuster la consigne et passer d’**Auto** à **Manuel**. Les plannings et les réglages restent réservés aux administrateurs.
+- La vue utilise le bouton de retour natif de Home Assistant. Sur tablette en paysage, les espacements s’adaptent à la hauteur disponible pour faciliter l’affichage de trois rangées sans réduire les boutons.
+
+**Après la mise à jour**, redémarrez Home Assistant et actualisez le panneau. Les premières estimations demandent au moins cinq montées réussies dans des conditions comparables. Les observations des préversions 1.1 sont conservées.
+
 ## 1.1.0-dev.4
 
 - Dans **Analyse**, les cinq indicateurs d’apprentissage restent visibles pour chaque pièce. Un tiret indique une donnée manquante. Les valeurs mesurées à zéro gardent leur unité.
