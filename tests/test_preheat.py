@@ -412,3 +412,58 @@ async def test_fixed_vacation_return_does_not_restart_when_a_forecast_appears(
     await manager.ctrl.async_recalculate()
     assert manager.ctrl.status[key]["source"] == "anticipation"
     assert manager.ctrl.status[key]["target"] == 20
+
+
+def test_long_preheat_survives_reload_but_not_a_real_measurement_gap():
+    sent = DAY
+    due = sent + 2 * 3600
+    log = Comfort()
+    plan = log.plan(sent, due, 21, False, 7200, lambda: 120)
+    log.sent(plan, sent)
+    status = {"target": 21, "enabled": True, "source": "preheat", "preheat": plan}
+
+    def sample(history, minute, air=19):
+        t = sent + 60 * minute
+        history.observe(t, status, Reading(t, air, 21, True))
+
+    for minute in [5, 25, 45, 60]:
+        sample(log, minute)
+    saved = log.data()
+    restored = Comfort(saved)
+    sample(restored, 65)
+    assert restored.rows[-1].result == "running"
+    assert (
+        restored.plan(sent + 65 * 60, due, 21, False, 7200, lambda: None)["state"]
+        == "active"
+    )
+    sample(restored, 100)
+    sample(restored, 116, 21)
+    sample(restored, 121, 21)
+    assert restored.summary()["error"] == 4
+    gap = Comfort(saved)
+    sample(gap, 106)
+    assert gap.rows[-1].result == "interrupted" and not gap.summary()["total"]
+
+
+@pytest.mark.asyncio
+async def test_no_preheat_for_a_skipped_spring_slot(conditions_hass):
+    config = settings()
+    config["mode_entity"] = ""
+    r = config["rooms"][0]
+    r["plans"][0]["week"][6] = [{"start": 130, "end": 160, "target": "home"}]
+    conditions_hass.states.async_set("binary_sensor.window", "off")
+    planner = Planner(config, r)
+    await planner.prepare(conditions_hass)
+    try:
+        # In Paris the whole 02:10–02:40 slot is skipped on this Sunday.
+        now = datetime(2027, 3, 28, 1, 50, tzinfo=DUE.tzinfo)
+
+        def predict(room, stamp, due, target, vacation, limit):
+            return Comfort().plan(stamp, due, target, vacation, limit, lambda: 45)
+
+        status, _, _ = planner.evaluate(
+            now, conditions_hass.states.get, predict=predict
+        )
+        assert status["target"] == 18 and "preheat" not in status
+    finally:
+        planner.conditions.close()

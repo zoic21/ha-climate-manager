@@ -1,10 +1,9 @@
 """Plan a comfort deadline and measure the result of actual preheat orders."""
 
 from dataclasses import asdict, dataclass
-from math import isfinite
 from statistics import median
 
-from .thermal import HORIZON, MAX_GAP, MAX_RECORDS, MINUTE
+from .thermal import CONFIRMATION, HORIZON, MAX_GAP, MAX_RECORDS, MINUTE
 
 
 @dataclass(slots=True)
@@ -16,26 +15,33 @@ class Attempt:
     sent: float
     result: str = "running"
     arrival: float | None = None
+    observed: float | None = None
 
     def valid(self):
-        return (
-            all(
-                type(n) in (float, int) and isfinite(n)
-                for n in (self.due, self.target, self.minutes, self.sent)
-            )
-            and 0 < self.sent < self.due <= self.sent + HORIZON
-            and self.due < 1e11
-            and 0 < self.minutes <= HORIZON / MINUTE
+        def number(n):
+            return type(n) in (float, int) and 0 < n < 1e11
+
+        if not (
+            all(number(n) for n in (self.sent, self.due, self.target, self.minutes))
+            and self.sent < self.due <= self.sent + HORIZON
+            and self.minutes <= HORIZON / MINUTE
             and type(self.vacation) is bool
-            and self.result in ("running", "reached", "missed", "interrupted")
-            and (
-                (self.arrival is None and self.result != "reached")
-                or (
-                    type(self.arrival) in (float, int)
-                    and self.sent <= self.arrival <= self.sent + HORIZON
-                    and self.result == "reached"
-                )
+        ):
+            return False
+        if self.observed is not None and not (
+            number(self.observed)
+            and self.sent <= self.observed <= self.sent + HORIZON + MAX_GAP
+        ):
+            return False
+        if self.result == "reached":
+            return (
+                number(self.arrival)
+                and self.sent <= self.arrival <= self.sent + HORIZON
             )
+        return self.arrival is None and self.result in (
+            "running",
+            "missed",
+            "interrupted",
         )
 
 
@@ -44,7 +50,7 @@ class Comfort:
 
     def __init__(self, rows=None):
         self.rows = []
-        self.first = self.last = None
+        self.first = None
         if isinstance(rows, list):
             for row in rows[-MAX_RECORDS:]:
                 try:
@@ -92,7 +98,7 @@ class Comfort:
             )
         )
         del self.rows[:-MAX_RECORDS]
-        self.first = self.last = None
+        self.first = None
 
     def interrupt(self):
         if self.rows and self.rows[-1].result == "running":
@@ -105,7 +111,9 @@ class Comfort:
         if not self.rows or self.rows[-1].result != "running":
             return False
         row = self.rows[-1]
-        if stamp < row.sent or (self.last is not None and stamp < self.last):
+        # A reload can occur hours into a well-observed warm-up.
+        last = row.observed or row.sent
+        if stamp < last:
             return False
         plan = status.get("preheat") or {}
         if (
@@ -119,20 +127,20 @@ class Comfort:
                 stamp < row.due
                 and (status.get("source") != "preheat" or plan.get("due") != row.due)
             )
-            or stamp - (self.last or row.sent) > MAX_GAP
+            or stamp - last > MAX_GAP
         ):
             return self.interrupt()
         if status.get("pending"):
             return False
         if point is None or point.target != row.target:
             return self.interrupt()
-        self.last = stamp
+        row.observed = stamp
         if point.air < row.target:
             self.first = None
         elif self.first is None and stamp <= row.sent + HORIZON:
             self.first = stamp
         if self.first is not None:
-            if stamp - self.first < 5 * MINUTE:
+            if stamp - self.first < CONFIRMATION:
                 return False
             row.arrival = self.first
             row.result = "reached"

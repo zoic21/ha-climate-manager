@@ -206,6 +206,14 @@ class Planner:
                 return Decision("pending", command=Command(hvac_mode="off"))
         return None
 
+    def _rule(self, get_state, slot, *, preview=False):
+        for rule, test in self.conditions.rules:
+            # Looking ahead must leave the live condition trace and cache intact.
+            check = copy(test) if preview else test
+            if check.matches(get_state, slot):
+                return rule
+        return None
+
     def _preheat(
         self,
         now,
@@ -215,45 +223,49 @@ class Planner:
         status,
         deadlines,
         match,
-        end,
-        following,
-        change,
+        upcoming,
+        back,
     ):
-        """Keep the live slot unchanged. Only the setpoint can move forward."""
+        """Apply an early setpoint without advancing the live slot or its rules."""
         room = self.room
         stamp = now.timestamp()
-        vacation = end is not None
+        change, following = upcoming
+        vacation = back is not None
+        if vacation:
+            due = back
+        else:
+            if not change or (self.mode and not self.present):
+                return decision
+            due = change.timestamp()
+            # A slot inside the spring clock jump may never run at all.
+            if due <= stamp or datetime.fromtimestamp(due, now.tzinfo) != change:
+                return decision
         limit = room.get("preheat_max", 2) * 3600
-        due = end if vacation else change.timestamp()
         window = max(limit, room["advance"] * 3600) if vacation else limit
-        if due <= stamp or (match and not match.get("minimum")):
-            return decision
         if stamp < due - window:
             deadlines.append(due - window)
             return decision
 
         current = decision
         if vacation:
-            # At arrival the active plan can be several slots ahead of today's slot.
+            # Use the slot at arrival. Fixed advance is only a fallback.
             week = self.weeks[status["plan"]]
-            following = week.current_next(datetime.fromtimestamp(end, now.tzinfo))[0]
+            following = week.current_next(datetime.fromtimestamp(due, now.tzinfo))[0]
             base = self.scheduled(room["assignments"]["vacation"])
             current = self.strategy.decide(
                 room["profiles"], "vacation", *base, match, None
             )
+
         profile, target = self.scheduled(following)
         if target <= current.base_target:
             return current
-        # A rule on the upcoming slot can override the programmed temperature.
-        # Probe a copy so the current decision's trace and cache stay intact.
-        for rule, test in self.conditions.rules:
-            if copy(test).matches(get_state, following):
-                future = self.strategy.decide(
-                    room["profiles"], "schedule", profile, target, rule, None
-                )
-                if future.base_target != target:
-                    return current
-                break
+        rule = self._rule(get_state, following, preview=True)
+        if rule:
+            future = self.strategy.decide(
+                room["profiles"], "schedule", profile, target, rule, None
+            )
+            if future.base_target != target:
+                return current
         deadlines.append((int(stamp) // 300 + 1) * 300)
         info = predict(room, stamp, due, target, vacation, limit)
         status["preheat"] = info
@@ -352,11 +364,7 @@ class Planner:
 
         profile, target = self.scheduled(key)
         self.base = (source, target)
-        match = None
-        for rule, test in self.conditions.rules:
-            if test.matches(get_state, slot):
-                match = rule
-                break
+        match = self._rule(get_state, slot)
         decision = self.strategy.decide(
             profiles, source, profile, target, match, forced
         )
@@ -365,7 +373,7 @@ class Planner:
             and predict
             and not status["error"]
             and forced is None
-            and (end is not None or (change and (not self.mode or self.present)))
+            and (not match or match.get("minimum"))
         ):
             decision = self._preheat(
                 now,
@@ -375,9 +383,8 @@ class Planner:
                 status,
                 deadlines,
                 match,
+                (change, following),
                 end,
-                following,
-                change,
             )
         decision.publish(status)
         return status, slot, min(deadlines)

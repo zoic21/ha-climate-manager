@@ -1,5 +1,17 @@
 # Climate Manager
 
+## 1.2.0-dev.1
+
+### Anticipation de la chauffe par pièce
+
+- Dans **Pièces**, ouvrez une pièce puis **Anticipation de la chauffe**. Activez **Anticipation intelligente** et enregistrez. L’option est désactivée par défaut. L’avance maximale vaut 2 h et se règle de 30 min à 4 h.
+- L’heure d’une hausse au planning devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 min, Climate Manager demande 21 °C à 6 h 15. Il réévalue le départ toutes les cinq minutes dans la fenêtre d’anticipation. La vanne garde sa régulation.
+- Les observations de la 1.1 sont conservées. Il faut au moins cinq montées réussies et 80 % de réussite dans des conditions comparables. Si les données manquent, le planning garde ses horaires et le retour de vacances conserve son avance fixe.
+- Les ouvertures, les règles, le Manuel et les profils forcés restent prioritaires. Le mode maison **Nuit** suspend l’anticipation jusqu’à sa sortie. Un profil Nuit du planning permet d’anticiper la hausse suivante.
+- Dans **Analyse → Détails de l’apprentissage**, consultez les départs, les durées estimées, les heures de confort visées et atteintes, l’écart médian et le taux de réussite à ± 10 min. Les montées interrompues restent distinctes des cibles non atteintes.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Pour un premier essai, activez l’option dans une seule pièce qui dispose déjà de plusieurs montées comparables.
+
 ## 1.1.1
 
 - Au retour dans l’application mobile, si la connexion a été interrompue pendant le chargement du panneau, Climate Manager reprend automatiquement la lecture dès que Home Assistant est reconnecté. L’onglet **Analyse** conserve la période sélectionnée.

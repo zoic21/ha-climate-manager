@@ -12,6 +12,7 @@ MAX_GAP = 45 * MINUTE
 SETTLING = 30 * MINUTE
 MAX_RECORDS = 120
 MIN_MATCHES = 5
+CONFIRMATION = 5 * MINUTE
 CHECKPOINT = 15 * MINUTE
 MIN_COVERAGE = 10 * MINUTE
 SERIES = {
@@ -226,7 +227,7 @@ class Rise:
             # Keep the five-minute confirmation period out of the measurements.
             self.at_target = self.heat.summary()
         if self.reached is not None:
-            if elapsed - self.reached < 5 * MINUTE:
+            if elapsed - self.reached < CONFIRMATION:
                 return None
         elif elapsed < HORIZON:
             return None
