@@ -406,6 +406,16 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .page.overview-only{padding-bottom:var(--safe-area-inset-bottom,0px)}
 .overview-only main{padding-bottom:8px}
 .overview-only main>.grid:last-child{margin-bottom:0}
+/* Keep three rows comfortable on landscape tablets without shrinking controls. */
+@media(min-width:1024px) and (max-height:860px){
+ .overview-only .values{margin-block:12px 8px}
+ .overview-only .mini-info{margin-block:12px}
+}
+@media(min-width:1024px) and (max-height:790px){
+ .overview-only main>.grid{gap:10px}
+ .overview-only .values{margin-block:8px 6px}
+ .overview-only .mini-info{margin-block:9px}
+}
 /* Share the header, temperatures, reason, timeline and actions within each row. */
 @supports (grid-template-rows:subgrid){
  ha-card.compact{display:grid;grid-template-rows:subgrid;grid-row:span 5}
