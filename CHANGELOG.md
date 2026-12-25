@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.1.1
+
+- Au retour dans l’application mobile, si la connexion a été interrompue pendant le chargement du panneau, Climate Manager reprend automatiquement la lecture dès que Home Assistant est reconnecté. L’onglet **Analyse** conserve la période sélectionnée.
+- Si le chargement échoue pour une autre raison, le message d’erreur et le bouton **Réessayer** restent visibles sous la barre d’état du téléphone.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.1.0
 
 ### Apprentissage thermique par pièce

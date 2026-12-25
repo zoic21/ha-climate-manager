@@ -385,6 +385,7 @@ const style = `
 *{box-sizing:border-box;min-width:0}
 .page{height:100%;overflow:auto;scroll-padding-bottom:85px}
 main{width:min(1080px,100%);margin:auto;padding:16px 16px 24px}
+main.connection{padding-top:calc(16px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)))}
 h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .import-summary{display:grid;gap:12px;margin-top:12px;overflow-wrap:anywhere}
@@ -746,7 +747,20 @@ class ClimateManagerPanel extends HTMLElement {
   call(command, args = {}) {
     return this.ha.callWS({ type: "climate_manager/" + command, ...args });
   }
+  connectionNotice(title, ...items) {
+    this.shadowRoot.replaceChildren(
+      el("style", "", style),
+      el("main", "connection", card(title, ...items)),
+    );
+  }
+  waitForConnection() {
+    // The next connected hass update retries our initial read. HA already
+    // restores established subscriptions, so leave those sessions alone.
+    this.session = null;
+    if (!this.shadowRoot.firstChild) this.connectionNotice("Reconnexion en cours…");
+  }
   async connect() {
+    if (!this.ha.connection.connected) return this.waitForConnection();
     const token = (this.session = {});
     try {
       const initial = !this.dirty && !this.detail ? await this.call("get") : null;
@@ -782,13 +796,12 @@ class ClimateManagerPanel extends HTMLElement {
       else this.unsubscribe = stop;
     } catch (e) {
       if (this.session !== token) return;
-      this.shadowRoot.replaceChildren(
-        el("style", "", style),
-        card(
-          "Connexion indisponible",
-          note(e.message),
-          button("Réessayer", () => this.connect(), "mdi:reload"),
-        ),
+      this.analysis?.abort();
+      if (!this.ha.connection.connected) return this.waitForConnection();
+      this.connectionNotice(
+        "Connexion indisponible",
+        note(e.message || e.error?.message || "Impossible de charger Climate Manager."),
+        button("Réessayer", () => this.connect(), "mdi:reload"),
       );
     }
   }

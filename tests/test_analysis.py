@@ -346,3 +346,69 @@ async def test_history(climate_server, monkeypatch, engine, width):
         assert {m["id"] for m in streams()} <= unsubscribed
         assert not errors
         await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_resume_analysis(climate_server, monkeypatch):
+    """Interrupt the initial read, then let HA restore an established session."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    await manager.replace(0, {**manager.config, "rooms": setup_rooms(hass)[:1]})
+    await hass.async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch(executable_path=os.getenv("WEBKIT_PATH"))
+        page = await browser.new_page(
+            viewport={"width": 402, "height": 874},
+            is_mobile=True,
+            has_touch=True,
+            service_workers="block",
+        )
+        errors, frames = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on(
+            "websocket",
+            lambda ws: ws.on("framesent", lambda msg: frames.append(json.loads(msg))),
+        )
+        panel = await open_panel(page, hass, url, path="/analysis")
+        await panel.get_by_role("button", name="6 h", exact=True).click()
+        learning = panel.locator(".thermal-room")
+        history = panel.locator(".heat-track span").first
+        await expect(learning).to_be_visible()
+        await expect(history).to_be_attached()
+        frames.clear()
+        # Remount the panel and drop the socket before its get can resolve.
+        # The second interruption happens with all subscriptions already active.
+        for remount in (True, False):
+            previous = await learning.element_handle()
+            await panel.evaluate(
+                """(el, remount) => {
+                    const conn = el.ha.connection;
+                    if (remount) {
+                        const parent = el.parentNode;
+                        el.remove();
+                        parent.append(el);
+                    }
+                    conn.reconnect(true);
+                }""",
+                remount,
+            )
+            # A cached card is not proof of a new learning event.
+            await previous.wait_for_element_state("hidden", timeout=10000)
+            await expect(learning).to_be_visible(timeout=10000)
+            await expect(history).to_be_attached()
+            await expect(panel.locator(".heat-view .selected")).to_have_text("6 h")
+            await expect(panel.get_by_text("Réessayer")).to_have_count(0)
+            sent = [msg["type"] for msg in frames if isinstance(msg, dict)]
+            assert sent.count("climate_manager/get") == (2 if remount else 0)
+            for stream in (
+                "climate_manager/subscribe",
+                "climate_manager/learning",
+                "history/stream",
+            ):
+                assert sent.count(stream) == 1
+            frames.clear()
+        assert not errors
+        await browser.close()
