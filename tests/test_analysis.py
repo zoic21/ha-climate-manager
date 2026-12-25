@@ -202,6 +202,8 @@ async def test_history(climate_server, monkeypatch, engine, width):
         entries = panel.locator(".journal ha-list-item-button")
         await expect(entries).to_have_count(2)
         await expect(panel.locator(".proof")).to_contain_text("Consigne conforme")
+        await expect(panel.locator(".proof")).to_contain_text("Consigne relevée")
+        await expect(panel.locator(".proof")).not_to_contain_text("climate.")
         print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
         assert len(streams()) == 4
         query = streams()[-1]

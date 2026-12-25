@@ -1536,39 +1536,52 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         model.history["peaks"] = [
             {"time": time.time(), "gain": 0, "lag": 0, "overshoot": 0}
         ]
-        model.history["cooling"] = [{"time": time.time(), "rate": 0.32}]
-        manager.learning.models["room_1"].history["peaks"] = [
-            {"time": time.time() - i * 3600, "gain": 0.7, "lag": 25, "overshoot": 0.5}
-            for i in range(3)
+        model.history["cooling"] = [
+            {"time": time.time(), "rate": 0.32, "air": 20, "outdoor": 5}
         ]
+        second = manager.learning.models["room_1"]
+        second.history["cooling"] = [{"time": time.time(), "rate": 0.16}]
         nav = panel.locator("hass-tabs-subpage nav")
         await nav.locator('a[href="/climate-manager/analysis"]').click()
         card = panel.locator(".thermal")
-        row = card.locator("details").first
-        overview = row.locator("summary")
+        rows = card.locator(".thermal-room")
+        row = rows.first
+        overview = row.locator(":scope > summary")
         await expect(overview.locator(".thermal-stat")).to_have_count(5)
         await expect(overview).to_contain_text("0 °C")
         await expect(overview).to_contain_text("0,32 °C/h")
         await expect(overview).to_contain_text("3 min d’écart médian")
         await expect(row.locator(".thermal-recent")).not_to_be_visible()
         await expect(row.locator(".thermal-body ha-button")).not_to_be_visible()
-        partial = card.locator("details").nth(1)
-        summary = partial.locator("summary")
+        partial = rows.nth(1)
+        summary = partial.locator(":scope > summary")
         await expect(summary).to_contain_text("Apprentissage en cours")
-        await expect(summary.locator(".thermal-stat")).to_have_count(2)
-        await expect(summary.locator(".thermal-stat strong")).to_have_text(
-            ["+0,7 °C", "+0,5 °C"]
+        values = summary.locator(".thermal-stat strong")
+        await expect(values).to_have_text(["—", "0,16 °C/h", "—", "—", "—"])
+        await expect(summary.locator(".thermal-missing").first).to_have_accessible_name(
+            "Donnée non disponible"
         )
-        await expect(summary).not_to_contain_text("—")
-        await expect(summary).not_to_contain_text("25 min")
-        await expect(card.locator("details").last).to_contain_text(
-            "Observation en pause"
+        await expect(rows.last).to_contain_text("Observation en pause")
+        await expect(rows.last.locator(".thermal-overview strong")).to_have_text(
+            ["—"] * 5
         )
-        await expect(
-            card.locator("details").last.locator(".thermal-overview")
-        ).to_have_count(0)
         await fits(panel, editing=False)
         await summary.get_by_text("Détails de l’apprentissage").click()
+        counts = partial.locator(".thermal-counts strong")
+        await expect(counts).to_have_text(["0", "0", "1"])
+        await expect(partial.locator(".thermal-body")).to_contain_text("En attente")
+        await expect(card).not_to_contain_text("climate.")
+        await expect(card).not_to_contain_text("sensor.")
+        await fits(panel, editing=False)
+        second.history["peaks"] = [
+            {"time": time.time() - i * 3600, "gain": 0.7, "lag": 25, "overshoot": 0.5}
+            for i in range(3)
+        ]
+        manager.learning.changed()
+        await expect(values).to_have_text(["—", "0,16 °C/h", "+0,7 °C", "+0,5 °C", "—"])
+        await expect(summary).not_to_contain_text("25 min")
+        await expect(counts).to_have_text(["0", "3", "1"])
+        await expect(partial.locator(".thermal-metrics")).to_be_visible()
         await expect(partial.locator(".thermal-metrics")).to_contain_text("25 min")
         await expect(partial.locator(".thermal-metrics")).not_to_contain_text("—")
         await expect(partial.locator(".thermal-metrics")).not_to_contain_text(
@@ -1576,11 +1589,23 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await summary.click()
         await overview.click()
-        await expect(row.locator(".thermal-metrics")).to_contain_text("7 / 7")
+        groups = row.locator(".thermal-groups")
+        await expect(groups).to_contain_text("7 / 7")
+        await expect(groups).to_contain_text("10 à moins de 20 °C (1)")
+        await expect(groups).to_contain_text("0 min")
         await expect(row.locator(".thermal-recent")).to_be_visible()
         await expect(row.locator(".thermal-cycle")).to_have_count(6)
         await expect(row).to_contain_text("Erreur médiane sur les mêmes montées (2)")
         recent = row.locator(".thermal-cycle").first
+        await expect(recent.locator("summary")).to_contain_text("42 min")
+        await expect(recent.locator(".thermal-flow")).not_to_be_visible()
+        await recent.locator("summary").click()
+        await expect(recent.locator(".thermal-flow")).to_be_visible()
+        second.history["cooling"].append({"time": time.time(), "rate": 0.16})
+        manager.learning.changed()
+        await expect(counts).to_have_text(["0", "3", "2"])
+        await expect(recent.locator(".thermal-flow")).to_be_visible()
+        await expect(row.locator(".thermal-cycle[open]")).to_have_count(1)
         await expect(recent).to_contain_text("À 15 min → 39 min")
         await expect(recent).to_contain_text(
             "Eau au départ 39 °C · Moy. 39 °C · Max. 39 °C"
@@ -1598,8 +1623,10 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             .click()
         )
         await expect(row).to_contain_text("Apprentissage en cours")
-        await expect(overview.locator(".thermal-stat")).to_have_count(0)
-        await expect(summary.locator(".thermal-stat")).to_have_count(2)
+        await expect(overview.locator(".thermal-stat strong")).to_have_text(["—"] * 5)
+        await expect(row.locator(".thermal-counts strong")).to_have_text(["0"] * 3)
+        await expect(row.locator(".thermal-body ha-button")).to_have_count(0)
+        await expect(counts).to_have_text(["0", "3", "2"])
         await expect(row.locator(".thermal-cycle")).to_have_count(0)
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()
