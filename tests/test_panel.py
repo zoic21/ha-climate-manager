@@ -1654,6 +1654,8 @@ async def test_create_edit_and_compare(
 async def test_learning_panel(climate_server, monkeypatch, engine, width):
     from test_learning import rise
 
+    from custom_components.climate_manager.thermal import Reading
+
     hass, entry, url = climate_server
     monkeypatch.setattr(
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
@@ -1781,6 +1783,18 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(partial.locator(".thermal-metrics")).not_to_contain_text(
             "Prévisions vérifiées"
         )
+        second.interrupt()
+        now = time.time()
+        second.observe(Reading(now - 1860, 18, 17, False))
+        second.observe(Reading(now - 1800, 18, 22, True))
+        second.observe(Reading(now, 19, 18, False))
+        manager.learning.changed()
+        await expect(counts).to_have_text(["1", "3", "1"])
+        await expect(values.first).to_have_text("2 °C/h")
+        await expect(partial).not_to_contain_text("Cibles atteintes")
+        await partial.get_by_text("Partielle", exact=True).click()
+        await expect(partial.locator(".thermal-meta")).to_contain_text("18 °C → 19 °C")
+        await fits(panel, editing=False)
         await summary.click()
         await overview.click()
         groups = row.locator(".thermal-groups")
@@ -1797,7 +1811,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(recent.locator(".thermal-flow")).to_be_visible()
         second.history["cooling"].append({"time": time.time(), "rate": 0.16})
         manager.learning.changed()
-        await expect(counts).to_have_text(["0", "3", "2"])
+        await expect(counts).to_have_text(["1", "3", "2"])
         await expect(recent.locator(".thermal-flow")).to_be_visible()
         await expect(row.locator(".thermal-cycle[open]")).to_have_count(1)
         await expect(recent).to_contain_text("À 15 min → 39 min")
@@ -1820,7 +1834,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(overview.locator(".thermal-stat strong")).to_have_text(["—"] * 5)
         await expect(row.locator(".thermal-counts strong")).to_have_text(["0"] * 3)
         await expect(row.locator(".thermal-body ha-button")).to_have_count(0)
-        await expect(counts).to_have_text(["0", "3", "2"])
+        await expect(counts).to_have_text(["1", "3", "2"])
         await expect(row.locator(".thermal-cycle")).to_have_count(0)
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()

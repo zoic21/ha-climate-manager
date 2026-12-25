@@ -5,12 +5,17 @@ from datetime import timedelta
 import pytest
 from benchmark_conditions import setup_rooms
 from homeassistant.components.recorder import get_instance
+from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from test_integration import request
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.const import OUTDOOR, WATER
-from custom_components.climate_manager.learning import _degrees, learning_store
+from custom_components.climate_manager.learning import (
+    _degrees,
+    _observe,
+    learning_store,
+)
 from custom_components.climate_manager.thermal import (
     DAY,
     MAX_RECORDS,
@@ -256,7 +261,113 @@ def test_lower_target_at_stop_does_not_create_overshoot():
     model.observe(Reading(0, 20, 20, True))
     for minute, air in ((1, 20), (11, 20.2), (31, 20)):
         model.observe(Reading(minute * MINUTE, air, 17, False))
-    assert model.summary()["overshoot"] is None
+    stats = model.summary()
+    assert stats["overshoot"] is None
+    assert stats["peaks"] == 1 and stats["gain"] == 0.2 and stats["lag"] == 10
+
+
+@pytest.mark.parametrize("valve_first", [False, True])
+def test_bathroom_slot_ends_before_target(valve_first):
+    model = RoomModel()
+    room = {"id": "bath", "climate": "climate.bath", "contacts": []}
+    config = {"rooms": [room]}
+    start = dt_util.utcnow()
+
+    def sample(minute, air, target, actual, action="heating"):
+        stamp = start + timedelta(minutes=minute)
+        state = State(
+            room["climate"],
+            "heat",
+            {"current_temperature": air, "temperature": actual, "hvac_action": action},
+            last_updated=stamp,
+        )
+        decision = {
+            "manual": False,
+            "target": target,
+            "actual": actual,
+            "pending": target < actual,
+        }
+        return _observe(
+            model, room, config, lambda _: state, stamp.timestamp(), decision
+        )
+
+    sample(-1, 18.2, 17, 17, "idle")
+    for minute, air in ((0, 18.2), (40, 19.8), (80, 21), (105, 21.6)):
+        sample(minute, air, 22, 22)
+    target, actual = (22, 18) if valve_first else (18, 22)
+    assert not sample(107, 21.7, target, actual)
+    assert not model.summary()["partials"]
+    assert sample(108, 21.8, 18, 18)
+    sample(109, 21.8, 18, 18, "idle")
+    sample(119, 22.1, 18, 18, "idle")
+    assert sample(139, 22, 18, 18, "idle")
+    stats = model.summary()
+    assert stats["partials"] == 1 and stats["speed"] == 1.96
+    assert stats["recent"][0]["heating_minutes"] == 107
+    assert stats["count"] == stats["reached"] == stats["tested"] == 0
+    assert stats["needed"] == 5 and stats["minutes"] is None
+    assert stats["gain"] == 0.3 and stats["overshoot"] is None
+    assert RoomModel(model.history).summary() == stats
+
+
+@pytest.mark.parametrize(
+    ("heating", "minutes", "air", "accepted"),
+    [(True, 20, 18.5, 1), (True, 19, 19, 0), (True, 21, 18.49, 0), (None, 25, 19, 0)],
+)
+def test_partial_requires_effective_heat_and_measured_gain(
+    heating, minutes, air, accepted
+):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 17, False))
+    model.observe(Reading(0, 18, 22, heating))
+    model.observe(Reading(minutes * MINUTE, air, 22, False))
+    model.observe(Reading(30 * MINUTE, air, 18, False))
+    assert model.summary()["partials"] == accepted
+    if accepted:
+        assert model.summary()["speed"] == 1
+    model.observe(Reading(35 * MINUTE, air + 0.2, 18, False))
+    model.observe(Reading(55 * MINUTE, air, 18, False))
+    assert model.summary()["peaks"] == int(bool(heating))
+
+
+def test_partials_do_not_reduce_forecast_confidence():
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day)
+    for day in range(5, 7):
+        start = day * DAY
+        model.observe(Reading(start - MINUTE, 18, 17, False))
+        model.observe(Reading(start, 18, 20, True))
+        model.observe(Reading(start + 30 * MINUTE, 19, 17, False))
+    assert model.summary()["partials"] == 2
+    assert model.predict(Reading(10 * DAY, 18, 20, False)) == 40
+
+
+@pytest.mark.parametrize("reason", ["manual", "contact", "error", "gap", "cancel"])
+def test_interrupted_drop_discards_the_partial_and_stop(reason):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 17, False))
+    model.observe(Reading(0, 18, 20, True))
+    model.pending_drop(Reading(25 * MINUTE, 19, 17, True))
+    if reason in ("manual", "contact", "error"):
+        decision = {"manual": False, reason: True, "actual": 17, "target": 17}
+        _observe(
+            model,
+            {"climate": "climate.bath", "contacts": []},
+            {},
+            lambda entity: State(
+                entity,
+                "heat",
+                {"temperature": 17, "current_temperature": 19, "hvac_action": "idle"},
+            ),
+            26 * MINUTE,
+            decision,
+        )
+    target = 20 if reason == "cancel" else 17
+    end = 46 if reason == "gap" else 27
+    for minute in (end, end + 10, end + 30):
+        model.observe(Reading(minute * MINUTE, 19, target, False))
+    assert not model.summary()["partials"] and not model.summary()["peaks"]
 
 
 def test_restart_before_a_peak_can_be_measured_is_not_a_zero_gain():

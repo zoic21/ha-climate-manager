@@ -2307,6 +2307,7 @@ class ClimateManagerPanel extends HTMLElement {
       const stats = forecast && !status.contact && data.observing
         ? (data.revised ? "Prévision révisée sur " : "Prévision basée sur ") + forecast.matches + " cycles comparables."
         : data.count ? "Consignes atteintes · " + data.reached + " sur " + data.count
+        : data.partials ? "Vitesse mesurée sur " + data.partials + (data.partials === 1 ? " montée partielle." : " montées partielles.")
         : "En attente d’une première montée en température.";
       body.replaceChildren(
         heading(glyph, label), el("h2", "", title), note(description),

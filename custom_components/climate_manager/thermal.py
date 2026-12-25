@@ -15,10 +15,13 @@ MIN_MATCHES = 5
 CONFIRMATION = 5 * MINUTE
 CHECKPOINT = 15 * MINUTE
 MIN_COVERAGE = 10 * MINUTE
+MIN_PARTIAL_HEAT = 20 * MINUTE
+MIN_PARTIAL_GAIN = 0.5
 SERIES = {
     "cycles": {"gap", "valve_gap", "outdoor", "water", "minutes"},
     "peaks": {"gain", "lag"},
     "cooling": {"rate"},
+    "partials": {"started", "air", "end_air", "target", "speed", "heating_minutes"},
 }
 ROOM_LIMITS = {"gap": 0.5, "valve_gap": 0.75, "outdoor": 5}
 START_LIMITS = {**ROOM_LIMITS, "water": 10}
@@ -208,6 +211,28 @@ class Rise:
         if estimate and estimate["minutes"] * MINUTE > elapsed:
             self.revised = estimate
 
+    def partial(self, previous, end):
+        """A shorter slot gives a measured speed, never a time to target."""
+        elapsed = end.time - self.start.time
+        gain = round(end.air - self.start.air, 3)
+        if not 0 < elapsed < HORIZON or gain < MIN_PARTIAL_GAIN:
+            return None
+        # HeatWindow also tracks unknown activity for water statistics.
+        active = self.heat.seconds if self.heat.reported else 0
+        if previous.heating:
+            active += end.time - previous.time
+        if active < MIN_PARTIAL_HEAT:
+            return None
+        return {
+            "started": self.start.time,
+            "time": end.time,
+            "air": self.start.air,
+            "end_air": end.air,
+            "target": self.start.target,
+            "speed": gain * HOUR / elapsed,
+            "heating_minutes": round(active / MINUTE, 2),
+        }
+
     def observe(self, previous, point, cycles):
         if previous is not None:
             self._integrate(previous, point, cycles)
@@ -262,7 +287,7 @@ class Rest:
     """Track a possible post-heating peak, then measure cooling in hourly windows."""
 
     start: Reading
-    after_heat: bool
+    heating_target: float | None
     peak: Reading | None = None
     baseline: Reading | None = None
 
@@ -283,7 +308,11 @@ class Rest:
             }
 
         elapsed = point.time - self.start.time
-        if self.after_heat and not point.heating and 0 < elapsed <= SETTLING:
+        if (
+            self.heating_target is not None
+            and not point.heating
+            and 0 < elapsed <= SETTLING
+        ):
             best = self.peak or self.start
             self.peak = point if point.air > best.air else best
         if not point.heating and elapsed < SETTLING:
@@ -296,12 +325,14 @@ class Rest:
             "time": point.time,
             "gain": self.peak.air - self.start.air,
             "lag": (self.peak.time - self.start.time) / MINUTE,
-            "overshoot": max(0, self.peak.air - self.start.target),
+            "overshoot": max(0, self.peak.air - self.start.target)
+            if self.start.target == self.heating_target
+            else None,
         }
 
 
 class RoomModel:
-    """Keep only bounded completed observations. Partial cycles never span restarts."""
+    """Keep bounded observations. In-progress cycles never span restarts."""
 
     def __init__(self, history=None):
         saved = history if isinstance(history, dict) else {}
@@ -325,6 +356,14 @@ class RoomModel:
         self.previous = None
         self.rise = None
         self.rest = None
+        self.heating_target = None
+        self.drop = None
+
+    def pending_drop(self, point):
+        """Freeze at the first event until both controller and valve agree."""
+        self.previous = None
+        if self.drop is None:
+            self.drop = point
 
     def _record(self, series, row):
         rows = self.history[series]
@@ -336,17 +375,24 @@ class RoomModel:
         prior = self.confirmed
         if prior and point.time < prior.time:
             return False
-        if prior and point.time - prior.time > MAX_GAP:
+        changed = False
+        if prior and (
+            point.time - prior.time > MAX_GAP
+            or (self.drop and self.drop.target != point.target)
+        ):
             self.interrupt()
-        elif prior and prior.target != point.target:
-            # Never measure overshoot against a new, lower setpoint.
+        elif prior and point.target < prior.target:
+            if self.rise and (row := self.rise.partial(prior, self.drop or point)):
+                self._record("partials", row)
+                changed = True
+            self.rise = self.drop = None
+        elif prior and point.target > prior.target:
             self.interrupt()
-            if point.target > prior.target and point.target - point.air >= 0.3 - 1e-6:
+            if point.target - point.air >= 0.3 - 1e-6:
                 self.rise = Rise(point, _forecast(self.history["cycles"], point))
 
         previous = self.previous
         self.confirmed = self.previous = point
-        changed = False
         if self.rise and (
             cycle := self.rise.observe(previous, point, self.history["cycles"])
         ):
@@ -362,11 +408,15 @@ class RoomModel:
         if point.heating is not False:
             self.rest = None
         elif self.rest is None:
-            self.rest = Rest(point, after_heat=bool(previous and previous.heating))
+            self.rest = Rest(point, self.heating_target)
+        # A valve may report idle after the lower setpoint has been confirmed.
+        self.heating_target = (
+            (self.heating_target or point.target) if point.heating else None
+        )
         return changed
 
     def summary(self):
-        cycles, peaks, cooling = (self.history[k] for k in SERIES)
+        cycles, peaks, cooling, partials = (self.history[k] for k in SERIES)
         by_gap = [[], [], []]
         for r in cooling:
             if r.get("outdoor") is not None and r.get("air") is not None:
@@ -378,6 +428,7 @@ class RoomModel:
         typical = median(times) if times else None
         return {
             "count": len(cycles),
+            "partials": len(partials),
             "reached": len(times),
             # Lower bound only. Forecasts still require comparable conditions.
             "needed": max(0, MIN_MATCHES - len(times)),
@@ -386,7 +437,7 @@ class RoomModel:
             if times
             else None,
             "delay": _typical(cycles, "delay"),
-            "speed": _typical(cycles, "speed"),
+            "speed": _typical(cycles + partials, "speed"),
             "gain": _typical(peaks, "gain"),
             "lag": _typical(peaks, "lag"),
             "overshoot": _typical(peaks, "overshoot"),
@@ -408,5 +459,5 @@ class RoomModel:
             if self.rise
             else None,
             "started": self.rise.start.time if self.rise else None,
-            "recent": cycles[-6:],
+            "recent": sorted(cycles[-6:] + partials[-6:], key=lambda r: r["time"])[-6:],
         }

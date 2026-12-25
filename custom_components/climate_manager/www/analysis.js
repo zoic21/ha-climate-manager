@@ -367,6 +367,7 @@ function showLearning(panel, host, signal, ui, rooms) {
     return el("section", "thermal-recent", el("h3", "", "Dernières montées en température"),
       note("Durée réelle en orange · Estimation initiale en pointillés"),
       ...rows.slice().reverse().map((r) => {
+        const partial = r.end_air != null;
         const bar = el("span", "thermal-bar");
         if (r.minutes != null) {
           const fill = el("span");
@@ -381,10 +382,12 @@ function showLearning(panel, host, signal, ui, rooms) {
         const start = r.started ?? r.time;
         const cycle = el("details", "thermal-cycle",
           el("summary", "", el("span", "", when.format(start * 1000)), bar,
-            el("strong", "", r.minutes == null ? "Non atteinte" : minutes(r.minutes)),
+            el("strong", "", partial ? "Partielle" : r.minutes == null ? "Non atteinte" : minutes(r.minutes)),
             icon("mdi:chevron-down")),
           el("small", "thermal-meta", el("span", "", [
-            r.air != null ? temp(r.air) + " → " + temp(r.target) : "Écart initial " + gain(r.gap),
+            partial ? temp(r.air) + " → " + temp(r.end_air) + " en " + minutes((r.time - start) / 60)
+              : r.air != null ? temp(r.air) + " → " + temp(r.target) : "Écart initial " + gain(r.gap),
+            partial ? "Consigne " + temp(r.target) + " · Chauffe " + minutes(r.heating_minutes) + " · " + rate(r.speed) : null,
             r.valve_gap != null ? "Écart vanne " + gain(r.valve_gap) : null,
             r.outdoor != null ? "Extérieur " + temp(r.outdoor) : null,
           ].filter(Boolean).join(" · ")),
@@ -443,7 +446,7 @@ function showLearning(panel, host, signal, ui, rooms) {
     if (data.loading) return null;
     if (!data.observing)
       return note("L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.");
-    if (!data.count && data.started == null)
+    if (!data.count && !data.partials && data.started == null)
       return note("En attente d’une hausse de consigne confirmée en Auto.");
     if (!data.current && !data.revised && !data.tested)
       return note("La première estimation nécessite cinq montées réussies dans des conditions similaires.");
@@ -453,6 +456,7 @@ function showLearning(panel, host, signal, ui, rooms) {
     return stat(label, prediction, (p) => minutes(p.minutes) + " · " + p.matches + " cycles");
   }
   function line(room, data, expanded) {
+    const rises = data.count + (data.partials || 0);
     const status = data.loading ? "Lecture de l’historique…"
       : !data.observing ? "Observation en pause"
       : data.started != null ? "Montée en cours"
@@ -473,10 +477,10 @@ function showLearning(panel, host, signal, ui, rooms) {
       overview,
     );
     const counts = data.loading ? null : el("div", "thermal-counts",
-      count("Montée", data.count), count("Arrêt", data.peaks), count("Refroidissement", data.rests),
+      count("Montée", rises), count("Arrêt", data.peaks), count("Refroidissement", data.rests),
     );
     let clear = null;
-    if (data.count || data.peaks || data.rests || data.started != null || data.preheat?.recent.length) {
+    if (rises || data.peaks || data.rests || data.started != null || data.preheat?.recent.length) {
       clear = button("Réinitialiser", () => reset(room), "mdi:restore");
       clear.disabled = panel.dirty || data.loading;
     }
@@ -488,7 +492,8 @@ function showLearning(panel, host, signal, ui, rooms) {
         forecast("Durée estimée au départ", data.current),
         forecast("Durée révisée après 15 min", data.revised),
         heatingInfo(data.live_heat)),
-      data.count || data.peaks ? group("Chauffe et inertie",
+      rises || data.peaks ? group("Chauffe et inertie",
+        data.partials ? stat("Montées partielles (vitesse seule)", data.partials) : null,
         ...(data.count ? [
           stat("Cibles atteintes", data.reached + " / " + data.count),
           stat("Délai de réaction", data.delay, minutes),

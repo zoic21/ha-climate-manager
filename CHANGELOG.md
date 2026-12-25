@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.4
+
+- Quand la consigne baisse en Auto avant que la pièce ait atteint sa cible, Climate Manager conserve la vitesse de montée si le thermostat a signalé au moins 20 minutes de chauffe et si la température a augmenté d’au moins 0,5 °C.
+- Dans **Analyse → Détails de l’apprentissage**, les montées **Partielles** affichent les températures mesurées, la durée et la vitesse. Elles restent hors du calcul des prévisions et du taux de réussite.
+- Le retour en Éco permet de mesurer l’inertie après l’arrêt du chauffage. La baisse de consigne ne crée plus de rupture dans le suivi de cet arrêt.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Gardez votre historique. Les montées déjà écartées ne sont pas recalculées.
+
 ## 1.2.0-dev.3
 
 - Dans **Pièces**, chaque profil affiche ses usages sous son nom, y compris **Mode Nuit**, **Mode Absent** et **Mode Vacances**. La fiche distingue les **Créneaux du planning** du profil **Hors créneau**. Si un profil sert à plusieurs endroits, ses usages apparaissent ensemble.

@@ -127,6 +127,15 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
         model.interrupt()
         return False
     if decision.get("pending") or actual != target or decision.get("actual") != target:
+        # Recorder and live events may report the lower valve setting first.
+        lower = min(actual, target)
+        if model.confirmed and lower < model.confirmed.target:
+            point = _reading(room, config, get, stamp, lower, live)
+            if point is None:
+                model.interrupt()
+            else:
+                model.pending_drop(point)
+            return False
         model.interrupt(awaiting_confirmation=True)
         return False
     others = (
