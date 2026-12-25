@@ -1,6 +1,6 @@
 """Passive, per-room observations. No Home Assistant or control dependencies."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from statistics import median
 
@@ -12,12 +12,16 @@ MAX_GAP = 45 * MINUTE
 SETTLING = 30 * MINUTE
 MAX_RECORDS = 120
 MIN_MATCHES = 5
+CHECKPOINT = 15 * MINUTE
+MIN_COVERAGE = 10 * MINUTE
 SERIES = {
     "cycles": {"gap", "valve_gap", "outdoor", "water", "minutes"},
     "peaks": {"gain", "lag"},
     "cooling": {"rate"},
 }
-MATCH_LIMITS = {"gap": 0.5, "valve_gap": 0.75, "outdoor": 5, "water": 10}
+ROOM_LIMITS = {"gap": 0.5, "valve_gap": 0.75, "outdoor": 5}
+START_LIMITS = {**ROOM_LIMITS, "water": 10}
+REVIEW_LIMITS = {**ROOM_LIMITS, "delta_15": 5, "others_15": 1}
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,15 +71,25 @@ def _restore(rows, required):
     ]
 
 
-def _forecast(cycles, start):
-    """Match only information available at the start, never future measurements."""
+def _forecast(cycles, start, early=None):
+    """Compare like windows. Never use final cycle averages to predict duration."""
     context = start.context()
     past = [row for row in cycles if row["time"] < start.time]
+    limits = START_LIMITS
+    if early is not None:
+        context.update(early)
+        limits = REVIEW_LIMITS
+        past = [
+            row
+            for row in past
+            if row.get("reported_15") == early["reported_15"]
+            and (row["minutes"] is None or row["minutes"] > CHECKPOINT / MINUTE)
+        ]
     matches = []
     for row in past:
         distance = 0
-        for key, width in MATCH_LIMITS.items():
-            a, b = context[key], row[key]
+        for key, width in limits.items():
+            a, b = context[key], row.get(key)
             if a is None:
                 continue
             if b is None:
@@ -101,14 +115,101 @@ def _forecast(cycles, start):
 
 
 @dataclass(slots=True)
+class HeatWindow:
+    """Integrate the last known states over time, regardless of report frequency."""
+
+    reported: bool = False
+    seconds: float = 0
+    water_seconds: float = 0
+    water_sum: float = 0
+    water_max: float | None = None
+    delta_sum: float = 0
+    others_seconds: float = 0
+    others_sum: float = 0
+    others_max: int | None = None
+
+    def add(self, reading, seconds):
+        if seconds <= 0 or (self.reported and reading.heating is not True):
+            return
+        self.seconds += seconds
+        water, others = reading.water, reading.others
+        if water is not None:
+            self.water_seconds += seconds
+            self.water_sum += seconds * water
+            self.delta_sum += seconds * (water - reading.air)
+            if self.water_max is None or water > self.water_max:
+                self.water_max = water
+        if others is not None:
+            self.others_seconds += seconds
+            self.others_sum += seconds * others
+            if self.others_max is None or others > self.others_max:
+                self.others_max = others
+
+    def summary(self):
+        def mean(total, seconds):
+            return round(total / seconds, 2) if seconds else None
+
+        return {
+            "heating_minutes": round(self.seconds / MINUTE, 2)
+            if self.reported
+            else None,
+            "water_minutes": round(self.water_seconds / MINUTE, 2),
+            "water_mean": mean(self.water_sum, self.water_seconds),
+            "water_max": self.water_max,
+            "water_delta": mean(self.delta_sum, self.water_seconds),
+            "others_mean": mean(self.others_sum, self.others_seconds),
+            "others_max": self.others_max,
+        }
+
+
+@dataclass(slots=True)
 class Rise:
     start: Reading
     prediction: dict | None
     rising: float | None = None
     delay: float | None = None
     reached: float | None = None
+    heat: HeatWindow = field(default_factory=HeatWindow)
+    at_target: dict | None = None
+    early: dict = field(default_factory=dict)
+    revised: dict | None = None
 
-    def observe(self, point):
+    def _integrate(self, previous, point, cycles):
+        """Split the interval at 15 min and at the four-hour timeout."""
+        end = min(point.time, self.start.time + HORIZON)
+        checkpoint = self.start.time + CHECKPOINT
+        start = previous.time
+        if previous.heating is not None and not self.heat.reported:
+            # Do not mix an unknown activity period with confirmed heating.
+            self.heat = HeatWindow(reported=True)
+        if start < checkpoint <= end:
+            self.heat.add(previous, checkpoint - start)
+            self._review(point, cycles)
+            start = checkpoint
+        self.heat.add(previous, end - start)
+
+    def _review(self, point, cycles):
+        if self.heat.water_seconds < MIN_COVERAGE:
+            return
+        stats = self.heat.summary()
+        self.early = {
+            "reported_15": int(self.heat.reported),
+            "delta_15": stats["water_delta"],
+            "others_15": stats["others_mean"]
+            if self.heat.others_seconds >= MIN_COVERAGE
+            else None,
+        }
+        # A late sample can train future forecasts, but must not backdate one.
+        elapsed = point.time - self.start.time
+        if point.air >= self.start.target or elapsed > CHECKPOINT + 5 * MINUTE:
+            return
+        estimate = _forecast(cycles, self.start, self.early)
+        if estimate and estimate["minutes"] * MINUTE > elapsed:
+            self.revised = estimate
+
+    def observe(self, previous, point, cycles):
+        if previous is not None:
+            self._integrate(previous, point, cycles)
         elapsed = point.time - self.start.time
         if self.delay is None:
             if point.air < self.start.air + 0.1 - 1e-6:
@@ -119,8 +220,11 @@ class Rise:
                 self.delay = self.rising / MINUTE
         if point.air < self.start.target:
             self.reached = None
+            self.at_target = None
         elif self.reached is None and elapsed <= HORIZON:
             self.reached = elapsed
+            # Keep the five-minute confirmation period out of the measurements.
+            self.at_target = self.heat.summary()
         if self.reached is not None:
             if elapsed - self.reached < 5 * MINUTE:
                 return None
@@ -129,6 +233,8 @@ class Rise:
         minutes = self.reached / MINUTE if self.reached is not None else None
         row = {
             **self.start.context(),
+            **(self.at_target or self.heat.summary()),
+            **self.early,
             "started": self.start.time,
             "time": point.time,
             "minutes": minutes,
@@ -137,12 +243,16 @@ class Rise:
             if self.reached is not None and self.reached >= 5 * MINUTE
             else None,
             "estimate": self.prediction["minutes"] if self.prediction else None,
+            "revised_estimate": self.revised["minutes"] if self.revised else None,
+            "revised_error": None,
             "error": None,
             "baseline_error": None,
         }
         if self.prediction and minutes is not None:
             row["error"] = abs(row["estimate"] - minutes)
             row["baseline_error"] = abs(self.prediction["baseline"] - minutes)
+        if self.revised and minutes is not None:
+            row["revised_error"] = abs(row["revised_estimate"] - minutes)
         return row
 
 
@@ -227,7 +337,9 @@ class RoomModel:
         previous = self.previous
         self.confirmed = self.previous = point
         changed = False
-        if self.rise and (cycle := self.rise.observe(point)):
+        if self.rise and (
+            cycle := self.rise.observe(previous, point, self.history["cycles"])
+        ):
             self._record("cycles", cycle)
             self.rise = None
             changed = True
@@ -252,6 +364,7 @@ class RoomModel:
                 by_gap[0 if gap < 10 else 1 if gap < 20 else 2].append(r)
         times = [r["minutes"] for r in cycles if r["minutes"] is not None]
         errors = [r for r in cycles if r.get("error") is not None]
+        paired = [r for r in errors if r.get("revised_error") is not None]
         typical = median(times) if times else None
         return {
             "count": len(cycles),
@@ -274,7 +387,14 @@ class RoomModel:
             "tested": len(errors),
             "error": _typical(errors, "error"),
             "baseline_error": _typical(errors, "baseline_error"),
+            "paired": len(paired),
+            "paired_error": _typical(paired, "error"),
+            "revised_error": _typical(paired, "revised_error"),
             "current": self.rise.prediction if self.rise else None,
+            "revised": self.rise.revised if self.rise else None,
+            "live_heat": (self.rise.at_target or self.rise.heat.summary())
+            if self.rise
+            else None,
             "started": self.rise.start.time if self.rise else None,
             "recent": cycles[-6:],
         }

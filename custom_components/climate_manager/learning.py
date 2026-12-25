@@ -92,6 +92,16 @@ def _other_heating(config, room, get):
     return sum(known) if known else None
 
 
+def _affected(watched, models, water, entity, before, after):
+    """Split active intervals on flow temperature or another room's activity change."""
+    keys = watched.get(entity, set())
+    if entity == water or (
+        entity.startswith("climate.") and _activity(before) != _activity(after)
+    ):
+        return keys | {key for key, model in models.items() if model.rise}
+    return keys
+
+
 def _observe(model, room, config, get, stamp, decision, *, live=False):
     """Use exactly the same eligibility rules for Recorder and live events."""
     climate = get(room["climate"])
@@ -137,7 +147,7 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
             _sensor(get, config.get(OUTDOOR)),
             _sensor(get, config.get(WATER)),
             _other_heating(config, room, get)
-            if model.confirmed and target > model.confirmed.target
+            if model.rise or (model.confirmed and target > model.confirmed.target)
             else None,
         )
     )
@@ -162,8 +172,16 @@ def _replay_day(hass, config, specs, models, states, start, end):
         significant_changes_only=False,
     )
     for state in merge(*history.values(), key=lambda s: s.last_updated):
+        keys = _affected(
+            watched,
+            models,
+            config.get(WATER),
+            state.entity_id,
+            states.get(state.entity_id),
+            state,
+        )
         states[state.entity_id] = state
-        for key in watched.get(state.entity_id, ()):
+        for key in keys:
             room, source = specs[key]
             decision = states.get(source)
             if (
@@ -282,6 +300,9 @@ class Learning:
             previous = self.rooms.get(key)
             if previous and _identity(room) == _identity(previous):
                 models[key] = self.models[key]
+                if models[key].rise and self.config.get(WATER) != config.get(WATER):
+                    # Preserve completed cycles, but never average two different probes.
+                    models[key].interrupt()
             else:
                 self.loading.discard(key)
                 saved = stored.get(key) if stored is not None else None
@@ -296,14 +317,21 @@ class Learning:
         self.config, self.rooms, self.models = config, rooms, models
         self.loading.intersection_update(rooms)
         if watched:
+            water = config.get(WATER)
+            entities = set(watched)
+            if water:
+                entities.add(water)
 
             @callback
             def change(event):
                 entity = event.data["entity_id"]
                 state = event.data["new_state"]
+                keys = _affected(
+                    watched, self.models, water, entity, event.data["old_state"], state
+                )
                 # Even a brief opening must interrupt the cycle if the state
                 # has already changed back by the time the event is processed.
-                if (
+                if entity in watched and (
                     not state
                     or state.state in MISSING
                     or (entity.startswith("binary_sensor.") and state.state != "off")
@@ -311,10 +339,11 @@ class Learning:
                     for key in watched[entity]:
                         self.models[key].interrupt()
                     async_dispatcher_send(self.hass, SIGNAL)
-                    return
-                self.sample(watched[entity], event.time_fired_timestamp)
+                    keys = keys - watched[entity]
+                if keys:
+                    self.sample(keys, event.time_fired_timestamp)
 
-            self.watch = async_track_state_change_event(self.hass, watched, change)
+            self.watch = async_track_state_change_event(self.hass, entities, change)
         if stored is None:
             self.changed()
 
@@ -322,13 +351,13 @@ class Learning:
     def sync(self):
         if self.manager.config is not self.config:
             self.reconfigure()
-        self.tick(dt_util.utcnow())
+        self.sample(self.rooms, dt_util.utcnow().timestamp())
 
     @callback
     def tick(self, now):
-        self.sample(self.rooms, now.timestamp())
+        self.sample(self.rooms, now.timestamp(), refresh=True)
 
-    def sample(self, keys, stamp):
+    def sample(self, keys, stamp, *, refresh=False):
         ctrl = self.manager.ctrl
         if not self.manager.active or ctrl.startup_until is not None:
             return
@@ -336,6 +365,7 @@ class Learning:
         for key in keys:
             model = self.models[key]
             previous = model.rise
+            revised = previous.revised if previous else None
             active = model.previous is not None
             dirty |= _observe(
                 model,
@@ -349,6 +379,8 @@ class Learning:
             update |= previous is not model.rise or active != (
                 model.previous is not None
             )
+            if model.rise and (refresh or revised is not model.rise.revised):
+                update = True
         if dirty:
             self.changed()
         elif update:

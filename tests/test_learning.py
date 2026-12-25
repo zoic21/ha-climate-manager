@@ -21,12 +21,31 @@ from custom_components.climate_manager.thermal import (
 from custom_components.climate_manager.validation import validate
 
 
-def rise(model, day, duration=40, outdoor=4, water=39, valve=18.5):
+def rise(
+    model,
+    day,
+    duration=40,
+    outdoor=4,
+    water=39,
+    valve=18.5,
+    *,
+    heating=None,
+    others=None,
+):
     stamp = day * DAY
 
     def point(minute, air, target=20):
         model.observe(
-            Reading(stamp + minute * MINUTE, air, target, None, valve, outdoor, water)
+            Reading(
+                stamp + minute * MINUTE,
+                air,
+                target,
+                heating,
+                valve,
+                outdoor,
+                water,
+                others,
+            )
         )
 
     point(-1, 18, 18)
@@ -37,6 +56,137 @@ def rise(model, day, duration=40, outdoor=4, water=39, valve=18.5):
     point(duration, 20)
     point(duration + 5, 20.1)
     return prediction
+
+
+def test_time_weighted_heat_excludes_idle_missing_and_confirmation():
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    for minute, air, heating, water, others in (
+        (0, 18, True, 30, 1),
+        (2, 19, True, 50, 3),
+        (3, 19, True, 50, 3),  # Repeated reports must not weight this interval twice.
+        (10, 19, False, 95, 7),
+        (13, 19, True, None, 0),
+        (15, 19.5, True, 40, 2),
+        (20, 20, True, 90, 8),
+        (25, 20.1, True, 90, 8),
+    ):
+        model.observe(
+            Reading(minute * MINUTE, air, 20, heating, water=water, others=others)
+        )
+    row = model.history["cycles"][0]
+    assert row["minutes"] == 20 and row["heating_minutes"] == 17
+    assert row["water_minutes"] == 15
+    assert row["water_mean"] == 44 and row["water_max"] == 50
+    assert row["water_delta"] == 24.97  # (2×12 + 8×31 + 5×20.5) / 15
+    assert row["others_mean"] == 2.12 and row["others_max"] == 3
+    assert row["delta_15"] == 27.2 and row["others_15"] == 2.17
+    assert RoomModel(model.history).summary()["recent"] == [row]
+
+
+def test_review_compares_only_the_first_fifteen_minutes_and_keeps_initial_error():
+    model = RoomModel()
+
+    def cycle(day, flow, others, duration, later):
+        def point(minute, air, water, active, target=20):
+            model.observe(
+                Reading(
+                    day * DAY + minute * MINUTE,
+                    air,
+                    target,
+                    True,
+                    water=water,
+                    others=active,
+                )
+            )
+
+        point(-1, 18, 25, 0, target=18)
+        point(0, 18, 25, 0)
+        point(1, 18, flow, others)
+        assert model.summary()["revised"] is None
+        point(16, 18.5, later, 0)  # Interval straddles the checkpoint.
+        live = model.summary()
+        point(duration, 20, 25, 0)
+        point(duration + 5, 20, 25, 0)
+        return live
+
+    for i in range(5):
+        cycle(3 * i, 35, 1, 50, 70)
+        cycle(3 * i + 1, 55, 1, 30, 25)
+        cycle(3 * i + 2, 55, 4, 45, 70)
+    live = cycle(15, 55, 1, 32, 75)
+    assert live["current"]["minutes"] == 45
+    assert live["revised"]["minutes"] == 30 and live["revised"]["matches"] == 5
+    row = model.history["cycles"][-1]
+    assert row["delta_15"] == 35 and row["water_max"] == 75
+    assert row["estimate"] == 45 and row["revised_estimate"] == 30
+    stats = model.summary()
+    assert stats["paired"] == 1
+    assert stats["paired_error"] == 13 and stats["revised_error"] == 2
+    assert RoomModel(model.history).summary() == stats
+
+
+def test_old_cycles_and_unknown_activity_keep_their_own_baselines():
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day)
+    row = model.history["cycles"][-1]
+    assert row["heating_minutes"] is None and row["water_mean"] == 39
+    assert row["others_max"] is None and row["reported_15"] == 0
+    rise(model, 5, heating=True)
+    assert model.history["cycles"][-1]["revised_estimate"] is None
+    old = {
+        k: row[k] for k in ("time", "gap", "valve_gap", "outdoor", "water", "minutes")
+    }
+    restored = RoomModel({"cycles": [old]})
+    assert restored.summary()["count"] == 1
+    rise(restored, 7, water=None, others=0)
+    row = restored.history["cycles"][-1]
+    assert row["water_mean"] is row["water_delta"] is row["water_max"] is None
+    assert row["others_mean"] == row["others_max"] == 0
+    assert "delta_15" not in row
+
+
+@pytest.mark.parametrize(
+    ("lost_at", "reported_at", "revised"),
+    [(9, 15, False), (10, 15, True), (10, 22, False)],
+)
+def test_review_requires_coverage_and_never_appears_late(lost_at, reported_at, revised):
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day, heating=True)
+    start = 6 * DAY
+    for minute, water, target in (
+        (-1, 39, 18),
+        (0, 39, 20),
+        (lost_at, None, 20),
+        (reported_at, 39, 20),
+    ):
+        model.observe(
+            Reading(start + minute * MINUTE, 18, target, True, 18.5, 4, water)
+        )
+    assert model.summary()["current"]["minutes"] == 40
+    assert (model.summary()["revised"] is not None) == revised
+
+
+def test_false_arrival_and_timeout_do_not_distort_water_stats():
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, True))
+    for minute, air, water in (
+        (0, 18, 30),
+        (10, 20, 50),
+        (12, 19.8, 50),
+        (20, 20, 90),
+        (25, 20, 90),
+    ):
+        model.observe(Reading(minute * MINUTE, air, 20, True, water=water))
+    assert model.history["cycles"][0]["water_mean"] == 40
+    model.observe(Reading(DAY - MINUTE, 18, 18, True))
+    for minute in range(0, 251, 25):
+        model.observe(Reading(DAY + minute * MINUTE, 18, 20, True, water=35))
+    row = model.history["cycles"][-1]
+    assert row["minutes"] is None
+    assert row["water_minutes"] == row["heating_minutes"] == 240
 
 
 def test_forecast_uses_only_previous_comparable_cycles():
@@ -263,7 +413,7 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     assert model.rise is None
     assert len(orders) == 1 and orders[0]["temperature"] == 20
     assert ctrl.status[key]["pending"]
-    await manager.replace(manager.revision, {**manager.config, WATER: ""})
+    await manager.replace(manager.revision, {**manager.config, WATER: "sensor.supply"})
     await hass.async_block_till_done()
     assert manager.ctrl is ctrl and ctrl.status[key]["pending"] and len(orders) == 1
     attrs.update(temperature=20, hvac_action="heating")
@@ -271,6 +421,17 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     await hass.async_block_till_done()
     assert model.rise and model.rise.start.target == 20
     assert model.rise.start.others == 1
+    hass.states.async_set("sensor.supply", "47.5")
+    await hass.async_block_till_done()
+    assert model.previous.water == 47.5
+    hass.states.async_set(
+        other, "heat", {**hass.states.get(other).attributes, "hvac_action": "idle"}
+    )
+    await hass.async_block_till_done()
+    assert model.previous.others == 0
+    hass.states.async_set("sensor.supply", "unavailable")
+    await hass.async_block_till_done()
+    assert model.rise is not None and model.previous.water is None
     hass.states.async_set("sensor.wall", "unavailable")
     await hass.async_block_till_done()
     assert not model.rise and not model.previous
@@ -352,7 +513,13 @@ async def test_seed_from_recorder_once(climate_server):
     rooms = setup_rooms(hass)[:1]
     rooms[0].update(rules=[], temperature_sensor="sensor.wall")
     await manager.replace(
-        0, {**manager.config, "rooms": rooms, OUTDOOR: "sensor.garden"}
+        0,
+        {
+            **manager.config,
+            "rooms": rooms,
+            OUTDOOR: "sensor.garden",
+            WATER: "sensor.flow",
+        },
     )
     await hass.async_block_till_done()
     source = manager.snapshot()["analysis"]["room_0"]["sensor"]
@@ -371,6 +538,14 @@ async def test_seed_from_recorder_once(climate_server):
         )
 
     save("sensor.garden", "4", -2)
+    for minute, value in (
+        (-2, "30"),
+        (5, "50"),
+        (15, "unavailable"),
+        (20, "40"),
+        (42, "90"),
+    ):
+        save("sensor.flow", value, minute)
     save("sensor.wall", "18", -2)
     for minute, target in ((-1, 18), (0, 20)):
         save(
@@ -402,6 +577,8 @@ async def test_seed_from_recorder_once(climate_server):
     stats = observer.summary()["room_0"]
     assert stats["minutes"] == pytest.approx(40, abs=0.1)
     assert stats["recent"][0]["outdoor"] == 4
+    assert stats["recent"][0]["water_max"] == 50
+    assert stats["recent"][0]["water_mean"] == pytest.approx(41.43, abs=0.02)
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.learning.replay is None
     assert entry.runtime_data.learning.summary()["room_0"]["count"] == 1

@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.1.0-dev.2
+
+- Dans **Analyse**, chaque montée indique la température moyenne et maximale de l’eau, l’écart moyen entre l’eau et la pièce, et le nombre moyen et maximal d’autres pièces en chauffe. Les moyennes tiennent compte de la durée de chaque mesure.
+- Après 15 minutes, Climate Manager peut réviser la durée totale prévue grâce à l’écart eau–pièce et à l’activité des autres radiateurs. Il faut au moins 10 minutes de mesures d’eau exploitables et cinq montées réussies dans des conditions comparables.
+- L’estimation initiale reste visible. Une comparaison des erreurs sur les mêmes cycles permet de juger l’apport de la révision. Les consignes et les horaires restent inchangés.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. La sonde de départ d’eau reste facultative dans **Configuration → Apprentissage thermique**. Les cycles de la dev.1 sont conservés. Les nouvelles mesures s’ajoutent au fil des montées, sans remise à zéro.
+
 ## 1.1.0-dev.1
 
 - Dans **Analyse**, chaque pièce apprend ses temps de montée en température, son refroidissement et son inertie. Les durées estimées sont comparées aux durées observées. Aucune commande de chauffage ne dépend de ces résultats.

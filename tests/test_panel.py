@@ -1528,7 +1528,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         model = manager.learning.models["room_0"]
         model.interrupt()
         for i in range(7):
-            rise(model, int(time.time() // 86400) - 7 + i, 36 + i)
+            rise(
+                model, int(time.time() // 86400) - 7 + i, 36 + i, heating=True, others=2
+            )
         nav = panel.locator("hass-tabs-subpage nav")
         await nav.locator('a[href="/climate-manager/analysis"]').click()
         card = panel.locator(".thermal")
@@ -1539,6 +1541,16 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await row.locator("summary").click()
         await expect(row.locator(".thermal-cycle")).to_have_count(6)
+        await expect(row).to_contain_text("Erreur médiane sur les mêmes montées (2)")
+        recent = row.locator(".thermal-cycle").first
+        await expect(recent).to_contain_text("À 15 min → 39 min")
+        await expect(recent).to_contain_text(
+            "Eau au départ 39 °C · Moy. 39 °C · Max. 39 °C"
+        )
+        await expect(recent).to_contain_text("Écart moyen eau–pièce")
+        await expect(recent).to_contain_text(
+            "Autres pièces en chauffe · Moy. 2 · Max. 2"
+        )
         await fits(panel, editing=False)
         await row.locator(".thermal-recent").scroll_into_view_if_needed()
         await row.get_by_role("button", name="Réinitialiser").click()

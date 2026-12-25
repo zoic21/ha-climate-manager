@@ -59,6 +59,19 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Chaqu
 
 `current` indique l’estimation de départ et le nombre de cycles comparables. `recent` regroupe jusqu’à six cycles terminés, du plus ancien au plus récent. Sur les cycles réussis ayant reçu une prévision, `error` et `baseline_error` comparent les erreurs absolues médianes de la prévision et de la durée habituelle de la pièce. Les statistiques sont exclues du YAML.
 
+`live_heat` décrit la montée en cours. Dans `recent`, les mêmes mesures figurent directement sur chaque cycle. Les anciens cycles peuvent ne pas posséder ces champs.
+
+| Champs | Signification |
+|---|---|
+| `water`, `others` | Température de départ d’eau et nombre d’autres pièces en chauffe au début du cycle. |
+| `heating_minutes`, `water_minutes` | Temps de chauffe signalé et durée des mesures d’eau utilisables. Quand `heating_minutes` vaut `null`, l’activité est inconnue et la fenêtre couvre la montée entière. |
+| `water_mean`, `water_max`, `water_delta` | Température moyenne et maximale de l’eau, écart moyen eau moins air. |
+| `others_mean`, `others_max` | Nombre moyen et maximal d’autres pièces signalant une chauffe. |
+| `delta_15`, `others_15`, `reported_15` | Écart eau–pièce et nombre moyen d’autres pièces sur les 15 premières minutes. Le dernier champ vaut 1 pour la chauffe déclarée et 0 pour une montée à activité inconnue. |
+| `estimate`, `revised_estimate`, `revised_error` | Durées totales estimées au départ et après 15 minutes, puis erreur absolue de la révision. |
+
+`revised` indique la nouvelle estimation de durée totale pendant la montée. `paired` compte les cycles réussis avec les deux prévisions. `paired_error` et `revised_error` donnent les erreurs absolues médianes avant et après révision sur ces seuls cycles.
+
 ### Modifier une pièce
 
 ```js

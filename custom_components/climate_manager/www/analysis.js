@@ -120,6 +120,8 @@ const css = `
 .thermal-recent{gap:6px}
 .thermal-cycle{grid-template-columns:auto 1fr auto;gap:3px 12px;padding:5px 0}
 .thermal-cycle small{grid-column:1/-1}
+.thermal small.thermal-meta,.thermal small.thermal-flow{display:flex;flex-wrap:wrap;gap:2px 20px}
+.thermal-estimates{color:var(--primary-text-color);font-weight:500}
 .thermal-bar{position:relative;display:block;background:var(--divider-color);height:8px;border-radius:4px}
 .thermal-bar span{display:block;background:#db7437;height:100%;border-radius:4px}
 .thermal-bar i{position:absolute;top:-4px;height:16px;border-inline-start:2px dashed var(--primary-text-color)}
@@ -285,6 +287,31 @@ function showLearning(panel, host, signal, ui, rooms) {
     hour: "2-digit", minute: "2-digit",
   });
   const stat = (label, value) => el("span", "thermal-stat", el("small", "", label), el("strong", "", value));
+  function heatingInfo(stats) {
+    if (!stats) return null;
+    const groups = [];
+    const water = [];
+    if (stats.water != null) water.push("Eau au départ " + temp(stats.water));
+    if (stats.water_mean != null) {
+      water.push((water.length ? "Moy. " : "Eau moyenne ") + number(stats.water_mean, "°C"),
+        "Max. " + number(stats.water_max, "°C"));
+    }
+    if (water.length) groups.push(water.join(" · "));
+    if (stats.water_mean != null || stats.others_mean != null) {
+      const duration = stats.heating_minutes == null ? "Activité inconnue" : "Chauffe " + minutes(stats.heating_minutes);
+      groups.push(stats.water_mean == null ? duration : "Écart moyen eau–pièce " + number(stats.water_delta, "°C") + " · " + duration);
+      if (stats.water_mean != null && stats.water_minutes + 0.5 < (stats.heating_minutes ?? stats.minutes)) {
+        groups.push("Eau mesurée sur " + minutes(stats.water_minutes));
+      }
+    }
+    if (stats.others_mean != null) {
+      groups.push("Autres pièces en chauffe · Moy. " + stats.others_mean.toLocaleString("fr-FR", { maximumFractionDigits: 1 })
+        + " · Max. " + stats.others_max);
+    } else if (stats.others != null) {
+      groups.push("Autres pièces en chauffe au départ " + stats.others);
+    }
+    return groups.length ? el("small", "thermal-flow", ...groups.map((text) => el("span", "", text))) : null;
+  }
   const reset = (room) => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
     "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
@@ -304,7 +331,7 @@ function showLearning(panel, host, signal, ui, rooms) {
       ? note("En attente d’une hausse de consigne confirmée en Auto.") : null;
     const max = Math.max(1, ...rows.flatMap((r) => [r.minutes || 0, r.estimate || 0]));
     return el("div", "thermal-recent", el("strong", "", "Dernières montées en température"),
-      note("Durée réelle en orange · Durée estimée en pointillés"),
+      note("Durée réelle en orange · Estimation initiale en pointillés"),
       ...rows.slice().reverse().map((r) => {
         const bar = el("span", "thermal-bar");
         if (r.minutes != null) {
@@ -320,14 +347,16 @@ function showLearning(panel, host, signal, ui, rooms) {
         return el("div", "thermal-cycle",
           el("span", "", when.format((r.started ?? r.time) * 1000)), bar,
           el("strong", "", r.minutes == null ? "Non atteinte" : minutes(r.minutes)),
-          el("small", "", [
+          el("small", "thermal-meta", el("span", "", [
             r.air != null ? temp(r.air) + " → " + temp(r.target) : "Écart initial " + gain(r.gap),
             r.valve_gap != null ? "Écart vanne " + gain(r.valve_gap) : null,
             r.outdoor != null ? "Extérieur " + temp(r.outdoor) : null,
-            r.water != null ? "Eau " + temp(r.water) : null,
-            r.others != null ? "Autres pièces en chauffe · " + r.others : null,
-            r.estimate != null ? "Estimation " + minutes(r.estimate) : null,
           ].filter(Boolean).join(" · ")),
+          r.estimate == null && r.revised_estimate == null ? null : el("span", "thermal-estimates", [
+            r.estimate != null ? "Estimation initiale " + minutes(r.estimate) : null,
+            r.revised_estimate != null ? "À 15 min → " + minutes(r.revised_estimate) : null,
+          ].filter(Boolean).join(" · "))),
+          heatingInfo(r),
         );
       }));
   }
@@ -350,7 +379,7 @@ function showLearning(panel, host, signal, ui, rooms) {
     );
     const estimate = data.current
       ? "Durée estimée au départ · " + minutes(data.current.minutes) + " sur " + data.current.matches + " cycles comparables."
-      : data.started || !data.tested
+      : data.revised ? "Aucune estimation au départ." : data.started || !data.tested
         ? "Estimation disponible à partir de cinq montées réussies dans des conditions similaires."
         : "Erreur médiane avec la durée habituelle de la pièce · " + minutes(data.baseline_error) + ".";
     const clear = button("Réinitialiser", () => reset(room), "mdi:restore");
@@ -362,6 +391,11 @@ function showLearning(panel, host, signal, ui, rooms) {
       data.loading || data.observing ? null
         : note("Observation suspendue. La pièce doit être en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée."),
       metrics, note(estimate),
+      data.revised ? el("strong", "", "Durée totale révisée après 15 min · " + minutes(data.revised.minutes)
+        + " sur " + data.revised.matches + " cycles comparables.") : null,
+      heatingInfo(data.live_heat),
+      data.paired ? note("Erreur médiane sur les mêmes montées (" + data.paired + ") · "
+        + minutes(data.paired_error) + " au départ · " + minutes(data.revised_error) + " après révision.") : null,
       note("Mesure · " + (room.temperature_sensor || room.climate) +
         " · Arrêts observés " + data.peaks + " · Périodes de refroidissement " + data.rests),
       groups.length ? note("Refroidissement selon l’écart intérieur–extérieur (nombre de mesures) · " + groups.join(" · ")) : null,
