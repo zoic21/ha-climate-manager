@@ -58,7 +58,7 @@ async def fits(panel, *, editing=True):
     assert not missing
     if editing:
         await expect(
-            panel.locator('ha-button[slot="fab"], .drawer > ha-button')
+            panel.locator('ha-button[slot="fab"], .drawer-actions')
         ).to_be_in_viewport(ratio=1)
 
 
@@ -936,8 +936,17 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             "button", name=re.compile("^Nuit")
         )
         checkbox = drawer.get_by_role("checkbox", name="Mode Nuit")
+        delete = drawer.get_by_role("button", name="Supprimer", exact=True)
 
         await night.click()
+        actions = drawer.locator(".drawer-actions > ha-button")
+        await expect(actions).to_have_text(["Supprimer", "Valider"])
+        await expect(delete).to_be_in_viewport(ratio=1)
+        await expect(validate).to_be_in_viewport(ratio=1)
+        assert await actions.evaluate_all("""buttons => {
+            const [left, right] = buttons.map(b => b.getBoundingClientRect());
+            return left.right < right.left && Math.abs(left.y - right.y) < 1;
+        }""")
         await drawer.locator("ha-control-number-buttons .plus").click()
         await checkbox.uncheck()
         await validate.click()
@@ -968,6 +977,13 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await expect(save).to_be_hidden()
         await drawer.get_by_role("button", name="Fermer", exact=True).click()
         await expect(save).to_be_visible()
+        assert manager.revision == revision
+
+        # Nuit is now unused. Removing it only changes the draft.
+        await night.click()
+        await delete.click()
+        await expect(night).to_have_count(0)
+        assert "night" in manager.config["rooms"][1]["profiles"]
         assert manager.revision == revision
 
         # A second drawer must not save the preceding changes, even on mobile.
@@ -1004,11 +1020,14 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             "vacation": None,
         }
         assert saved["advance"] == 0
+        assert "night" not in saved["profiles"]
         assert saved["profiles"]["away"]["temperature"] == 16.5
         assert saved["plans"] == room["plans"]
 
         # A new profile can own a situation before it has a permanent key.
         await panel.get_by_role("button", name="Créer un profil").click()
+        await expect(validate).to_be_visible()
+        await expect(delete).to_have_count(0)
         await drawer.get_by_role("textbox", name="Nom du profil").fill("Voyage")
         await drawer.get_by_role("checkbox", name="Vacances").check()
         await validate.click()
@@ -1336,7 +1355,7 @@ async def test_create_edit_and_compare(
         ).to_have_attribute("aria-valuenow", "3")
         await click("Valider")
         await click("Nuit Non utilisé")
-        await click("Retirer le profil")
+        await click("Supprimer")
         await expect(markers).to_have_count(4)
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
@@ -1542,7 +1561,7 @@ async def test_create_edit_and_compare(
         await expect(button("Enregistrer")).to_be_hidden()
         # Renaming a profile used by slots, conditions and rules keeps its key.
         await section("Confort")
-        await click("Retirer le profil")
+        await click("Supprimer")
         await panel.get_by_text("Remplacez d’abord ce profil", exact=False).wait_for()
         await panel.get_by_role("textbox", name="Nom du profil").fill("Journée")
         await click("Valider")

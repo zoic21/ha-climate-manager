@@ -1624,9 +1624,9 @@ class ClimateManagerPanel extends HTMLElement {
   // The open form owns a local copy. Only validating it updates the global draft.
   openDetail(title, fields, apply, options = {}) {
     if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, options));
-    const { drawer = this.tab !== 2, expanded = false } = options;
+    const { drawer = this.tab !== 2, expanded = false, secondaryAction } = options;
     const opener = this.shadowRoot.activeElement;
-    this.detail = { title, fields, apply, scroll: this.page.scrollTop, drawer, expanded, opener };
+    this.detail = { title, fields, apply, scroll: this.page.scrollTop, drawer, expanded, opener, secondaryAction };
     if (!drawer) this.page.scrollTop = 0;
     this.render();
   }
@@ -1995,6 +1995,14 @@ class ClimateManagerPanel extends HTMLElement {
     const selected = id ?? Symbol("new profile");
     let name = id ? r.profiles[id].name : "",
       value = id ? r.profiles[id].temperature : 20;
+    const remove = () => {
+      if (this.profileUses(r, id).length)
+        return this.message(
+          "Remplacez d’abord ce profil dans les situations, règles ou plannings qui l’utilisent.",
+        );
+      delete r.profiles[id];
+      this.closeDetail({ removed: true });
+    };
     this.openDetail(
       id ? "Modifier le profil" : "Créer un profil",
       () => [
@@ -2003,20 +2011,6 @@ class ClimateManagerPanel extends HTMLElement {
         el("h3", "", "Utiliser ce profil"),
         note("Chaque situation utilise un seul profil. Vous pouvez en cocher plusieurs."),
         this.situationFields(r, selected, draft),
-        id
-          ? button(
-              "Retirer le profil",
-              () => {
-                if (this.profileUses(r, id).length)
-                  return this.message(
-                    "Remplacez d’abord ce profil dans les situations, règles ou plannings qui l’utilisent.",
-                  );
-                delete r.profiles[id];
-                this.closeDetail({ removed: true });
-              },
-              deleteIcon,
-            )
-          : null,
       ],
       () => {
         name = name.trim();
@@ -2033,7 +2027,7 @@ class ClimateManagerPanel extends HTMLElement {
         for (const [role, target] of Object.entries(draft))
           r.assignments[role] = target === selected ? key : target;
       },
-      { expanded: true },
+      { expanded: true, secondaryAction: id ? button("Supprimer", remove, deleteIcon) : null },
     );
   }
   ruleEditor(r, i = r.rules.length) {

@@ -24,7 +24,8 @@ export const drawerStyle = `
 .drawer ha-dialog-header{flex:none;--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto}
 .drawer .detail{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;gap:16px;padding:18px;margin:0;max-width:none}
 .drawer .detail>*{flex-shrink:0}
-.drawer>ha-button{align-self:flex-end;flex:none;margin:8px 16px 12px}
+.drawer-actions{display:flex;align-items:center;flex:none;flex-wrap:wrap;gap:8px;margin:8px 16px 12px}
+.drawer-actions>ha-button:last-child{margin-inline-start:auto}
 .resize{position:absolute;inset:0 auto 0 -12px;width:24px;cursor:ew-resize;touch-action:none;display:grid;place-items:center;user-select:none;z-index:1}
 .resize::after{content:"";width:6px;height:56px;background:var(--primary-color);border-radius:8px;box-shadow:0 0 0 2px var(--card-background-color)}
 .resize:focus-visible::after{outline:2px solid var(--primary-text-color);outline-offset:3px}
@@ -48,7 +49,10 @@ export function mountDrawer(panel, { el, iconButton }) {
   handle.setAttribute("aria-label", "Largeur du volet");
   handle.setAttribute("aria-orientation", "vertical");
   const body = el("div", "detail ha-scrollbar");
-  const card = el("ha-card", "drawer", handle, header, body, panel.detail.apply ? panel.validateButton : null);
+  const actions = panel.detail.apply
+    ? el("div", "drawer-actions", panel.detail.secondaryAction, panel.validateButton)
+    : null;
+  const card = el("ha-card", "drawer", handle, header, body, actions);
   card.role = "dialog";
   card.ariaModal = "false";
   card.ariaLabel = panel.detail.title;
