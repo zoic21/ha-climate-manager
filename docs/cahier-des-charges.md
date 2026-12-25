@@ -96,6 +96,7 @@ L’apprentissage observe les cycles habituels, même lorsque le panneau est fer
 - Conserver par défaut l’application de la consigne à l’heure du créneau. Avec l’anticipation activée, cette heure devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 minutes, demander 21 °C à 6 h 15.
 - Anticiper uniquement les hausses de consigne. Estimer la durée par pièce à partir des montées comparables de la 1.1 et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
 - Respecter les ouvertures, les dérogations, le mode maison et les règles. Réévaluer le départ si le planning actif ou la date de retour change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
+- Tant que le mode maison **Nuit** est actif, suspendre toute anticipation. Recalculer la consigne à la sortie effective de ce mode, sans demander d’heure de réveil. Un simple profil **Nuit** dans le planning laisse possible l’anticipation du créneau suivant.
 - Dans **Analyse**, indiquer l’heure visée, la durée estimée, l’heure d’envoi de la consigne et l’heure à laquelle la pièce a atteint la cible. Mesurer l’avance ou le retard et distinguer les montées interrompues des cibles non atteintes.
 
 ### 1.3 · Adaptation de la température de confort
