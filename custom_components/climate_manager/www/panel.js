@@ -2034,6 +2034,11 @@ class ClimateManagerPanel extends HTMLElement {
     const rule = creating
       ? { nom: "Nouvelle règle", conditions: [], profil: firstProfile(r), minimum: false }
       : structuredClone(r.rules[i]);
+    const delay = (label, key) =>
+      field(label, rule[key] ?? 0, (v) => {
+        if (v === 0) delete rule[key];
+        else rule[key] = v;
+      }, { type: "number", min: 0, max: 1440, step: 1, required: true });
     let priority = i;
     const order = Array.from({ length: r.rules.length + Number(creating) }, (_, n) => [
       String(n),
@@ -2061,6 +2066,9 @@ class ClimateManagerPanel extends HTMLElement {
             : null,
         ),
         this.conditions(rule),
+        delay("Délai d’activation (min)", "activation"),
+        delay("Délai de désactivation (min)", "deactivation"),
+        note("Une indisponibilité déclenche aussi le délai de désactivation. 0 = immédiat."),
         this.target(r, rule.profil || rule.temperature, setTarget),
         this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => {
           rule.minimum = v;

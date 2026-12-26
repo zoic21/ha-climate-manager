@@ -110,6 +110,8 @@ class Planner:
         self.mode = config["mode_entity"]
         self.return_entity = config["return_entity"]
         self.conditions = Conditions()
+        self.rule_codes = []
+        self.rule_delays = {}
 
     async def prepare(self, hass):
         room = self.room
@@ -153,7 +155,7 @@ class Planner:
             "closed": self.closed,
             "base": self.base,
             "variants": _outcomes(self.conditions.variants),
-            "rules": _outcomes(self.conditions.rules) if self.base else [],
+            "rules": self.rule_codes if self.base else [],
         }
 
     def observe_contact(self, entity, sensor, stamp):
@@ -206,11 +208,34 @@ class Planner:
                 return Decision("pending", command=Command(hvac_mode="off"))
         return None
 
-    def _rule(self, get_state, slot, *, preview=False):
-        for rule, test in self.conditions.rules:
-            # Looking ahead must leave the live condition trace and cache intact.
-            check = copy(test) if preview else test
-            if check.matches(get_state, slot):
+    def _rule(self, get_state, slot, stamp, deadlines):
+        # Only continuously observed rules can keep a pending or confirmed state.
+        previous, self.rule_delays = self.rule_delays, {}
+        self.rule_codes = []
+        for index, (rule, test) in enumerate(self.conditions.rules):
+            matched = test.matches(get_state, slot)
+            code = test.outcome
+            if code == -3:
+                # The required schedule slot has ended.
+                self.rule_codes.append(code)
+                continue
+            if rule.get("activation") or rule.get("deactivation"):
+                active, due = previous.get(index, (False, None))
+                if matched == active:
+                    due = None
+                else:
+                    key = "activation" if matched else "deactivation"
+                    if due is None:
+                        due = stamp + rule.get(key, 0) * 60
+                    if stamp >= due:
+                        active, due = matched, None
+                    else:
+                        deadlines.append(due)
+                        code = -4 if matched else (-6 if code == -2 else -5)
+                self.rule_delays[index] = active, due
+                matched = active
+            self.rule_codes.append(code)
+            if matched:
                 return rule
         return None
 
@@ -259,7 +284,15 @@ class Planner:
         profile, target = self.scheduled(following)
         if target <= current.base_target:
             return current
-        rule = self._rule(get_state, following, preview=True)
+        # Preview raw predicates without advancing the live timers or trace.
+        rule = next(
+            (
+                item
+                for item, test in self.conditions.rules
+                if copy(test).matches(get_state, following)
+            ),
+            None,
+        )
         if rule:
             future = self.strategy.decide(
                 room["profiles"], "schedule", profile, target, rule, None
@@ -340,6 +373,7 @@ class Planner:
             status["error"] = "Mode maison indisponible"
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
+            self.rule_delays.clear()
             override.publish(status)
             return status, slot, min(deadlines)
 
@@ -364,7 +398,7 @@ class Planner:
 
         profile, target = self.scheduled(key)
         self.base = (source, target)
-        match = self._rule(get_state, slot)
+        match = self._rule(get_state, slot, stamp, deadlines)
         decision = self.strategy.decide(
             profiles, source, profile, target, match, forced
         )

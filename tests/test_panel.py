@@ -1270,6 +1270,8 @@ async def test_create_edit_and_compare(
         await click("Valider")
         assert await sheet_position() == original
         await click("Ajouter une règle")
+        await panel.get_by_role("spinbutton", name="Délai d’activation").fill("5")
+        await panel.get_by_role("spinbutton", name="Délai de désactivation").fill("10")
         rule = panel.locator(".conditions")
         await expect(rule.locator("ha-automation-condition")).to_be_visible()
         await expect(button("Éditeur simple")).to_have_count(0)
@@ -1515,6 +1517,8 @@ async def test_create_edit_and_compare(
             "binary_sensor.window"
         ]
         assert [rule["nom"] for rule in room["rules"]] == ["Présence", "Nouvelle règle"]
+        assert room["rules"][1]["activation"] == 5
+        assert room["rules"][1]["deactivation"] == 10
         assert room["rules"][1]["conditions"] == [
             {"condition": "numeric_state", "entity_id": "sensor.humidity", "above": 58},
             {
