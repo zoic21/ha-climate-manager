@@ -19,7 +19,7 @@ from test_panel import fits, open_panel
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_history(climate_server, monkeypatch, engine, width, capture):
+async def test_history(climate_server, monkeypatch, engine, width):
     hass, entry, url = climate_server
     monkeypatch.setattr(
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
@@ -189,7 +189,6 @@ async def test_history(climate_server, monkeypatch, engine, width, capture):
         await expect(rows.first.locator(".heating")).to_have_count(2)
         await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
-        await capture(panel.locator(".heat-view"), f"analysis-week-{width}")
         await rows.first.click()
         await panel.locator("ha-chart-base").wait_for()
         begin = perf_counter()

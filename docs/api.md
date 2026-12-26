@@ -59,6 +59,8 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Avec 
 
 `current` indique l’estimation de départ et le nombre de cycles comparables. `recent` regroupe les six dernières montées au maximum, de la plus ancienne à la plus récente. Une montée partielle se reconnaît à sa température finale `end_air`. Elle contribue à `speed` et au compteur `partials`, sans modifier `count`, `reached`, `needed` ni les prévisions. Le nombre total de montées affiché est `count + partials`. Sur les cycles réussis ayant reçu une prévision, `error` et `baseline_error` comparent les erreurs absolues médianes de la prévision et de la durée habituelle de la pièce. Les statistiques sont exclues du YAML.
 
+`tested` compte les prévisions de départ comparées à une durée réelle sur les cycles conservés. Une fois la lecture de l’historique terminée, **Analyse** compte la pièce comme opérationnelle dès que `tested` est supérieur à zéro. Cette indication est indépendante de la période affichée et d’une éventuelle suspension de l’observation.
+
 `live_heat` décrit la montée en cours. Dans `recent`, les mêmes mesures figurent directement sur chaque cycle. Les anciens cycles peuvent ne pas posséder ces champs.
 
 | Champs | Signification |

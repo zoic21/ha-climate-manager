@@ -1651,7 +1651,7 @@ async def test_create_edit_and_compare(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_learning_panel(climate_server, monkeypatch, engine, width, capture):
+async def test_learning_panel(climate_server, monkeypatch, engine, width):
     from test_learning import rise
 
     from custom_components.climate_manager.thermal import Reading
@@ -1815,7 +1815,6 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, captur
         await expect(summary).to_contain_text("0,32 °C/h")
         await expect(summary).to_contain_text("3 min d’écart médian")
         await panel.locator(".history ha-chart-base").wait_for()
-        await capture(panel.locator(".room-analysis"), f"analysis-room-{width}")
         await expect(summary.locator(".learning-status")).to_be_in_viewport()
         assert await panel.locator(".room-analysis").evaluate(
             """(layout, mobile) => {
@@ -1878,7 +1877,6 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, captur
             manager.learning.changed()
             if i == 2:
                 await expect(states.nth(1)).to_have_text("En cours · 3/5")
-                await capture(comparison, f"analysis-list-{width}")
             if i == 4:
                 await expect(states.nth(1)).to_have_text("En cours")
                 await expect(total).to_have_text("0/3 pièces opérationnelles")

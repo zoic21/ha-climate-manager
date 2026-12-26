@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.5
+
+- Dans **Analyse**, le nombre de pièces opérationnelles apparaît en haut de la liste. Chaque pièce affiche son état d’apprentissage sous son nom, à côté de la frise de chauffe sur ordinateur et au-dessus sur mobile.
+- **En cours · 3/5** indique trois montées réussies sur les cinq requises au minimum. L’état passe à **Opérationnel** dès qu’une première prévision a été comparée à la durée de chauffe réelle.
+- Touchez une pièce pour retrouver ses cinq indicateurs, ses cycles et les détails de ses prévisions. Le choix de la période de chauffe ne modifie pas le suivi de l’apprentissage.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les calculs et les données d’apprentissage restent inchangés.
+
 ## 1.2.0-dev.4
 
 - Quand la consigne baisse en Auto avant que la pièce ait atteint sa cible, Climate Manager conserve la vitesse de montée si le thermostat a signalé au moins 20 minutes de chauffe et si la température a augmenté d’au moins 0,5 °C.

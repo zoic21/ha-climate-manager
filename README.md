@@ -157,7 +157,7 @@ Le pilotage global et les profils forcés sont conservés au redémarrage. Le fo
 
 Dans **Analyse**, comparer les périodes de chauffe des pièces sur les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. L’orange indique la chauffe et le gris le repos. Les hachures signalent les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage.
 
-Sélectionner la ligne d’une pièce, puis toucher la date pour ouvrir le calendrier de Home Assistant. Valider le jour choisi avec **OK**. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches sous le graphique passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+Sélectionner la ligne d’une pièce, puis toucher la date pour ouvrir le calendrier de Home Assistant. Valider le jour choisi avec **OK**. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches du journal passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
 
 Le journal regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher le graphique permet de consulter les relevés d’origine, y compris pendant cette interruption.
 
@@ -175,8 +175,17 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 
 1. Dans **Configuration → Apprentissage thermique**, choisir la **température extérieure**. Si une sonde mesure la température de l’eau au départ du circuit de chauffage, la sélectionner aussi. Une sonde du ballon d’eau chaude sanitaire ne convient pas. Sans ces mesures, la collecte continue avec les informations disponibles.
 2. Dans **Pièces → Réglages → Mesures**, choisir de préférence une sonde d’ambiance représentative. Sans choix explicite, l’apprentissage utilise la température du thermostat. Si la sonde choisie devient indisponible, l’observation s’interrompt pour éviter de mélanger deux sources.
-3. Dans **Analyse → Apprentissage thermique**, les cinq indicateurs restent visibles pour chaque pièce. Un tiret **—** indique qu’une donnée manque. Un zéro correspond à une valeur mesurée. Les valeurs sont les médianes de toutes les observations conservées, indépendamment de la période du graphique. La précision correspond à l’écart absolu médian entre la durée prévue au départ et la durée observée.
-4. Ouvrir **Détails de l’apprentissage** pour voir le nombre de montées, d’arrêts et de périodes de refroidissement observés. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ. Ouvrir une montée pour consulter les températures et les prévisions associées. Le bouton **Réinitialiser** efface uniquement les observations de la pièce.
+3. Dans **Analyse**, le compteur indique combien de pièces ont déjà eu au moins une prévision vérifiée. L’état sous chaque nom reste indépendant des périodes **6 h**, **24 h** et **7 j**, qui concernent uniquement la chauffe.
+4. Sélectionner une pièce pour consulter ses cinq indicateurs dans **Apprentissage thermique**. Un tiret **—** indique qu’une donnée manque. Un zéro correspond à une valeur mesurée. Les valeurs sont les médianes de toutes les observations conservées. La précision correspond à l’écart absolu médian entre la durée prévue au départ et la durée observée.
+5. Ouvrir **Détails de l’apprentissage** pour voir le nombre de montées, d’arrêts et de périodes de refroidissement observés. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ. Ouvrir une montée pour consulter les températures et les prévisions associées. Le bouton **Réinitialiser** efface uniquement les observations de la pièce.
+
+| État de l’apprentissage | Signification |
+|---|---|
+| En attente | La pièce attend sa première hausse de consigne confirmée en Auto. |
+| En cours · 3/5 | Trois montées réussies sur les cinq nécessaires au minimum. Les montées partielles ne comptent pas ici. |
+| En cours | Le minimum est atteint. Il faut encore des cycles comparables ou attendre la vérification d’une première prévision. |
+| En pause | L’observation est interrompue avant la première prévision vérifiée. Les observations déjà enregistrées sont conservées. |
+| Opérationnel | Climate Manager a pu comparer au moins une prévision de départ à la durée réelle. L’apprentissage continue. Une pause temporaire conserve cet état et de nouvelles conditions peuvent empêcher une estimation. |
 
 | Indicateur | Interprétation |
 |---|---|
@@ -210,7 +219,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, la révision de la prévision après 15 minutes reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.
 - En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Pilotage → Retour de vacances** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
-- Dans **Analyse → Détails de l’apprentissage**, consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
+- Dans **Analyse**, choisir une pièce et ouvrir **Détails de l’apprentissage** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Sauvegarde YAML
 
