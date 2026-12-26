@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.2.0-dev.11
+
+- Climate Manager apprend le temps nécessaire pour atteindre chaque palier de **0,5 °C**. Une chauffe qui visait 22 °C et s’est arrêtée à 20,5 °C peut aider à prévoir une prochaine montée à 20 °C. Chaque palier doit tenir 5 minutes.
+- Une chauffe compte pour **un seul cycle**, quel que soit le nombre de paliers franchis. Il faut toujours cinq cycles comparables ayant atteint la température demandée et au moins 80 % de réussite pour prévoir une durée.
+- Dans **Analyse → Détails → Paliers confirmés**, consultez les temps depuis le départ pendant la chauffe ou en ouvrant une montée récente. Le résumé affiche le gain et la vitesse provisoire dès que les mesures suffisent. Les lignes vides sont masquées.
+- Si la consigne reste hors d’atteinte après 4 h, les mesures exploitables sont conservées. La consigne manquée reste comptée comme un échec.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. **Gardez votre historique**. Les nouveaux cycles enregistreront les paliers. Les anciens temps de passage ne sont pas reconstitués.
+
 ## 1.2.0-dev.10
 
 - Quand la consigne baisse en Auto, Climate Manager peut désormais mesurer la vitesse de chauffe même si la vanne a coupé tôt. Une montée partielle demande au moins 15 minutes au total, dont 10 minutes de chauffe confirmées, et une hausse d’au moins 0,5 °C.

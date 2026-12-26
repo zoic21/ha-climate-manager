@@ -1907,9 +1907,11 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await row.get_by_text("Partielle", exact=True).click()
         await expect(row.locator(".thermal-meta")).to_contain_text("18 °C → 19 °C")
         await expect(row.locator(".thermal-meta")).to_contain_text("Chauffe 12 min")
+        await row.get_by_text("Paliers confirmés · 1").click()
+        await expect(row.locator(".thermal-levels strong")).to_have_text("10 min")
         await fits(panel, editing=False)
         await back.click()
-        await expect(states.nth(1)).to_have_text("Montées réussies · 0/5")
+        await expect(states.nth(1)).to_have_text("Cycles utiles · 1/5")
         await rooms_list.first.locator(".heat-track").click()
         await expect(summary.locator(".thermal-stat")).to_have_count(5)
         await expect(summary).to_contain_text("0 °C")
@@ -1938,9 +1940,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row.locator(".thermal-cycle")).to_have_count(6)
         await expect(row).to_contain_text("Erreur médiane sur les mêmes montées (2)")
         recent = row.locator(".thermal-cycle").first
-        await expect(recent.locator("summary")).to_contain_text("42 min")
+        await expect(recent.locator(":scope > summary")).to_contain_text("42 min")
         await expect(recent.locator(".thermal-flow")).not_to_be_visible()
-        await recent.locator("summary").click()
+        await recent.locator(":scope > summary").click()
         await expect(recent.locator(".thermal-flow")).to_be_visible()
         model.history["cooling"].append({"time": time.time(), "rate": 0.32})
         manager.learning.changed()
@@ -1980,7 +1982,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             model.observe(Reading(start + minute * 60, air, 22, True, water=50))
         manager.learning.changed()
         live = summary.locator(".thermal-live")
-        await expect(summary).to_contain_text("Montées réussies · 0/5")
+        await expect(summary).to_contain_text("Cycles utiles · 0/5")
         await expect(live).to_be_visible()
         await expect(live).to_contain_text("1 h 10")
         await expect(live.locator("strong")).to_have_text(["+2,2 °C", "1,89 °C/h"])
@@ -1990,6 +1992,12 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await summary.click()
         await expect(counts).to_have_text(["0"] * 3)
         await expect(row.locator(".thermal-comfort")).to_have_count(0)
+        await row.get_by_text("Paliers confirmés · 2").click()
+        levels = row.locator(".thermal-levels")
+        await expect(levels.locator(".thermal-stat small")).to_have_text(
+            ["19 °C", "19,5 °C"]
+        )
+        await expect(levels.locator("strong")).to_have_text(["20 min", "35 min"])
         await expect(row.locator(".thermal-flow")).not_to_be_visible()
         await row.get_by_text("Circuit de chauffage").click()
         await expect(row.locator(".thermal-flow")).to_be_visible()
@@ -1999,10 +2007,15 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(live).to_have_count(0)
         await expect(values).to_have_text(["0,75 °C/h"])
         await expect(counts).to_have_text(["1", "0", "0"])
+        await expect(summary).to_contain_text("Cycles utiles · 1/5")
         await expect(summary).to_contain_text("Consigne non atteinte en 4 h")
         await row.get_by_text("Non atteinte", exact=True).click()
         await expect(row.locator(".thermal-meta")).to_contain_text(
             "18,3 °C → 21,3 °C en 4 h"
+        )
+        await expect(levels).to_be_visible()
+        await expect(levels.locator("strong")).to_have_text(
+            ["20 min", "35 min", "53 min", "70 min", "95 min"]
         )
         await fits(panel, editing=False)
         await back.click()
@@ -2013,9 +2026,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             rise(second, day + i)
             manager.learning.changed()
             if i == 2:
-                await expect(states.nth(1)).to_have_text("Montées réussies · 3/5")
+                await expect(states.nth(1)).to_have_text("Cycles utiles · 4/5")
                 await expect(help_text).to_contain_text(
-                    "Encore au moins 2 montées comparables"
+                    "Encore au moins 1 cycle comparable"
                 )
             if i == 4:
                 await expect(states.nth(1)).to_have_text("En cours")
@@ -2162,10 +2175,10 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         panel = await open_panel(page, hass, url, path="/rooms/" + key)
         info = panel.get_by_role("button", name=re.compile("^Informations"))
-        await expect(info).to_contain_text("3 montées réussies")
+        await expect(info).to_contain_text("3 cycles utiles")
         await info.click()
         drawer = panel.locator(".drawer")
-        await expect(drawer).to_contain_text("Encore au moins 2 montées réussies")
+        await expect(drawer).to_contain_text("Encore au moins 2 cycles comparables")
         await expect(drawer).not_to_contain_text("null")
         await expect(drawer.get_by_text("18 °C", exact=True)).to_be_visible()
         await expect(drawer.get_by_role("button", name="Valider")).to_have_count(0)

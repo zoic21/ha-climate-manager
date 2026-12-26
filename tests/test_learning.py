@@ -1,5 +1,6 @@
 """Thermal learning against timed observations, real HA events and Recorder."""
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -211,7 +212,9 @@ def test_timeout_keeps_speed_once_and_is_still_a_missed_target(drop):
     assert stats["speed"] == 0.75 and stats["live_heat"] is None
     assert stats["count"] == len(stats["recent"]) == 1
     assert stats["reached"] == stats["partials"] == stats["tested"] == 0
-    assert stats["needed"] == 5 and stats["minutes"] is None
+    assert stats["needed"] == 4 and stats["minutes"] is None
+    assert stats["recent"][0]["levels"]["20.5"] == 200
+    assert "21.0" not in stats["recent"][0]["levels"]
     assert stats["recent"][0]["final_air"] == 21
     assert RoomModel(model.history).summary() == stats
 
@@ -229,6 +232,7 @@ def test_timeout_uses_only_readings_up_to_four_hours(active, air, speed):
     row = model.history["cycles"][0]
     assert row["final_air"] == air and row["minutes"] is None
     assert row["speed"] == speed
+    assert bool(row["levels"]) == (speed is not None)
 
 
 @pytest.mark.parametrize("held", [True, False])
@@ -246,6 +250,8 @@ def test_confirmation_can_finish_after_four_hours(held):
     assert stats["reached"] == int(held)
     assert stats["minutes"] == (240 if held else None)
     assert stats["speed"] == 1 and stats["count"] == 1
+    assert stats["recent"][0]["levels"]["20.0"] == 225
+    assert "22.0" not in stats["recent"][0]["levels"]
 
 
 def test_false_arrival_and_timeout_do_not_distort_water_stats():
@@ -417,7 +423,9 @@ def test_bathroom_slot_ends_before_target(valve_first):
     assert stats["partials"] == 1 and stats["speed"] == 1.96
     assert stats["recent"][0]["heating_minutes"] == 107
     assert stats["count"] == stats["reached"] == stats["tested"] == 0
-    assert stats["needed"] == 5 and stats["minutes"] is None
+    assert stats["needed"] == 4 and stats["minutes"] is None
+    assert stats["recent"][0]["levels"]["21.0"] == 80
+    assert "21.5" not in stats["recent"][0]["levels"]
     assert stats["gain"] == 0.3 and stats["overshoot"] is None
     assert RoomModel(model.history).summary() == stats
 
@@ -479,7 +487,9 @@ def test_office_keeps_rising_after_valve_stops():
     stats = model.summary()
     assert stats["partials"] == 1 and stats["speed"] == 5
     assert stats["recent"][0]["heating_minutes"] == 12
-    assert stats["reached"] == 0 and stats["needed"] == 5
+    assert stats["reached"] == 0 and stats["needed"] == 4
+    assert stats["recent"][0]["levels"]["19.5"] == 12
+    assert "20.5" not in stats["recent"][0]["levels"]
     assert stats["last_skipped"] is None
 
 
@@ -514,6 +524,139 @@ def test_partials_do_not_reduce_forecast_confidence():
         model.observe(Reading(start + 30 * MINUTE, 19, 17, False))
     assert model.summary()["partials"] == 2
     assert model.predict(Reading(10 * DAY, 18, 20, False)) == 40
+
+
+def test_partial_levels_predict_the_requested_temperature_once_per_cycle():
+    model = RoomModel()
+
+    def point(day, minute, air, target=22, **conditions):
+        context = dict(valve=18.6, outdoor=4, water=50, others=1)
+        context.update(conditions)
+        return Reading(day * DAY + minute * MINUTE, air, target, True, **context)
+
+    for day in range(5):
+        for minute, air in (
+            (-1, 18.3),
+            (0, 18.3),
+            (15, 19),
+            (25, 19.5),
+            (40, 20),
+            (70, 20.5),
+        ):
+            model.observe(point(day, minute, air, 18 if minute == -1 else 22))
+        assert model.predict(point(6, 0, 18.3, 20)) is None
+        assert model.summary()["live_heat"]["levels"] == {
+            "19.0": 15,
+            "19.5": 25,
+            "20.0": 40,
+        }
+        model.observe(point(day, 75, 20.5, 18))
+        assert model.summary()["usable"] == day + 1
+        assert model.summary()["needed"] == 4 - day
+    model = RoomModel(json.loads(json.dumps(model.history)))
+    assert model.summary()["reached"] == model.summary()["count"] == 0
+    for target, minutes in (
+        (19, 15),
+        (19.5, 25),
+        (20, 40),
+        (20.5, 70),
+        (21, None),
+        (22, None),
+    ):
+        assert model.predict(point(6, 0, 18.3, target)) == minutes
+    for change in (dict(water=61), dict(outdoor=-2), dict(valve=19.4)):
+        assert model.predict(point(6, 0, 18.3, 20, **change)) is None
+    assert model.predict(point(6, 0, 18.9, 20)) is None
+    assert model.predict(point(4, 0, 18.3, 20)) is None
+
+    model.observe(point(6, -1, 18.3, 18))
+    model.observe(point(6, 0, 18.3, 20))
+    model.observe(point(6, 15, 19, 20))
+    expected = {"matches": 5, "minutes": 40, "baseline": 40}
+    assert model.summary()["current"] == model.summary()["revised"] == expected
+    model.observe(point(6, 43, 20, 20))
+    model.observe(point(6, 48, 20, 20))
+    stats = model.summary()
+    assert stats["tested"] == stats["reached"] == 1
+    assert stats["error"] == stats["revised_error"] == 3
+
+
+def test_levels_interpolate_jumps_reject_spikes_and_keep_first_stable_crossing():
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    for minute, air in (
+        (0, 18),
+        (10, 19),
+        (14, 18.8),
+        (15, 18.8),
+        (22, 19.5),
+        (27, 19.5),
+        (30, 18.8),
+        (40, 20.5),
+        (45, 20.5),
+    ):
+        model.observe(Reading(minute * MINUTE, air, 21, True))
+    # 19 °C first held from the second crossing. The later dip does not
+    # replace it or the two other confirmed levels with a second sample.
+    levels = model.summary()["live_heat"]["levels"]
+    assert levels == pytest.approx(
+        {
+            "18.5": 5,
+            "19.0": 17,
+            "19.5": 22,
+            "20.0": 30 + 10 * 1.2 / 1.7,
+            "20.5": 40,
+        }
+    )
+    model.observe(Reading(50 * MINUTE, 21, 21, True))
+    model.observe(Reading(55 * MINUTE, 21.1, 21, False))
+    row = model.history["cycles"][0]
+    assert row["levels"] == levels and row["minutes"] == 50
+    assert model.summary()["usable"] == 1
+
+
+def test_mix_of_real_targets_and_levels_keeps_the_success_ratio_per_target():
+    model = RoomModel()
+    for day in range(5):
+        start = day * DAY
+        target = 20 if day < 2 else 20.5
+        model.observe(Reading(start - MINUTE, 18, 18, False))
+        for minute, air in ((0, 18), (20, 20), (25, 20), (40, 20.5), (45, 20.5)):
+            model.observe(Reading(start + minute * MINUTE, air, target, True))
+    # With a half-degree tolerance a complete cycle could match twice.
+    model.observe(Reading(5 * DAY - MINUTE, 18, 18, False))
+    model.observe(Reading(5 * DAY, 18, 20, True))
+    assert model.summary()["current"] == {"matches": 5, "minutes": 20, "baseline": 20}
+    # Only three cycles reached 20.5, even though 20 is within the old tolerance.
+    assert model.predict(Reading(6 * DAY, 18, 20.5, False)) is None
+    for day in (6, 7):
+        start = day * DAY
+        model.observe(Reading(start - MINUTE, 18, 18, False))
+        for minute in range(0, 241, 30):
+            model.observe(
+                Reading(start + minute * MINUTE, 19 if minute else 18, 22, True)
+            )
+        # A miss at 20 °C counts against that forecast even if 19 °C was useful.
+        assert model.predict(Reading(8 * DAY, 18, 20, False)) == (
+            20 if day == 6 else None
+        )
+    assert model.predict(Reading(8 * DAY, 18, 19, False)) == 10
+    assert model.predict(Reading(8 * DAY, 18, 22, False)) is None
+
+
+def test_missing_or_invalid_levels_cannot_train_lower_targets():
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day)
+    history = model.history
+    for row in history["cycles"]:
+        del row["levels"]  # Stored before intermediate times were available.
+    restored = RoomModel(history)
+    assert restored.predict(Reading(6 * DAY, 18, 20, True)) == 40
+    assert restored.predict(Reading(6 * DAY, 18, 19.5, True)) is None
+    for levels in (None, [], {"x": 10}, {"19.5": -2}, {"19.5": float("nan")}):
+        history["cycles"][0]["levels"] = levels
+        assert RoomModel(history).summary()["count"] == 4
 
 
 @pytest.mark.parametrize("reason", ["manual", "contact", "error", "gap", "cancel"])

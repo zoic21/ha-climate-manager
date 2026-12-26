@@ -388,11 +388,11 @@ function roomProgress(data, status, air, device, now, time) {
         ". Durée estimée de " + Math.round(plan.minutes) + " min.",
     };
   }
-  const count = (n) => n + (n === 1 ? " montée réussie" : " montées réussies");
+  const count = (n) => n + (n === 1 ? " cycle utile" : " cycles utiles");
   if (data.needed) return {
-    glyph: "chart-timeline-variant", label: "Apprentissage en cours", title: count(data.reached),
-    summary: "Apprentissage · " + count(data.reached),
-    description: "Encore au moins " + count(data.needed) + " dans des conditions proches avant une première estimation.",
+    glyph: "chart-timeline-variant", label: "Apprentissage en cours", title: count(data.usable),
+    summary: "Apprentissage · " + count(data.usable),
+    description: "Encore au moins " + data.needed + (data.needed === 1 ? " cycle comparable." : " cycles comparables."),
   };
   if (plan?.state === "unavailable") return {
     glyph: "calendar-clock", label: "Prévision indisponible", title: "Pas assez de cycles comparables",
@@ -409,7 +409,7 @@ function roomProgress(data, status, air, device, now, time) {
     };
   }
   return {
-    glyph: "chart-timeline-variant", label: "Observation en cours", title: count(data.reached),
+    glyph: "chart-timeline-variant", label: "Observation en cours", title: count(data.usable),
     description: "La prévision dépend des conditions de chaque montée.",
   };
 }

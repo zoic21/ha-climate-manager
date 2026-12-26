@@ -52,7 +52,7 @@ Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret ind
 
 **Informations**, juste au-dessus de **Pilotage**, résume la chauffe de la pièce enregistrée. Ouvrir ce volet pour voir la mesure utilisée par l’apprentissage, la consigne et, si elle existe, l’heure prévue de départ ou d’arrivée à température. Pendant une montée, le temps restant tient compte de la dernière estimation disponible. Si elle manque ou si la durée prévue est dépassée, la fiche indique le temps écoulé. Une mesure à la consigne arrête le décompte dès le premier relevé.
 
-Au début de l’apprentissage, la fiche indique le nombre minimal de montées réussies encore nécessaires. Le délai dépend des conditions de chauffe. **Voir l’analyse** ouvre l’historique de cette pièce. La consultation laisse les modifications en cours dans le brouillon.
+Au début de l’apprentissage, la fiche indique le nombre minimal de cycles utiles encore nécessaires. Le délai dépend des conditions de chauffe. **Voir l’analyse** ouvre l’historique de cette pièce. La consultation laisse les modifications en cours dans le brouillon.
 
 **Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
 
@@ -182,8 +182,8 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 | État de l’apprentissage | Signification |
 |---|---|
 | En attente | Aucune mesure thermique enregistrée. |
-| En cours | Le refroidissement ou l’inertie a déjà été mesuré, ou une première montée est en cours. Après cinq montées réussies, il faut encore des cycles comparables et une première prévision vérifiée. |
-| Montées réussies · 3/5 | Trois montées réussies sur les cinq nécessaires au minimum. Les montées partielles et les cibles manquées ne comptent pas ici. |
+| En cours | Le refroidissement ou l’inertie a déjà été mesuré, ou une première montée est en cours. Une première prévision vérifiée rend la pièce opérationnelle. |
+| Cycles utiles · 3/5 | Trois chauffes ont fourni une durée exploitable. Chaque chauffe compte une seule fois, même si plusieurs paliers sont confirmés. Il faut au moins cinq cycles comparables pour la température demandée. |
 | En pause | L’observation est interrompue avant la première prévision vérifiée. Les observations déjà enregistrées sont conservées. |
 | Opérationnel | Climate Manager a pu comparer au moins une prévision de départ à la durée réelle. L’apprentissage continue. Une pause temporaire conserve cet état et de nouvelles conditions peuvent empêcher une estimation. |
 
@@ -191,8 +191,8 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 |---|---|
 | Montée | Une hausse de consigne confirmée démarre une observation s’il manque au moins 0,3 °C. Le délai de réaction correspond à la première hausse de 0,1 °C maintenue 3 minutes. La cible doit être atteinte pendant 5 minutes. Le temps indiqué s’arrête au début de cette période. La vitesse moyenne inclut le délai de réaction et exclut les montées de moins de 5 minutes. |
 | Vitesse provisoire | Après au moins 15 minutes, dont 10 minutes de chauffe confirmées, il faut un gain d’au moins 0,5 °C. La vitesse est le gain divisé par la durée totale, pauses comprises. Par exemple, +2,2 °C en 1 h 10 donnent 1,89 °C/h. L’affichage en direct ne modifie ni l’historique ni les prévisions. |
-| Montée partielle | Si la consigne baisse en Auto avant la validation de la cible, la vitesse est conservée si les trois seuils sont encore atteints. Ces montées sont exclues des prévisions et du taux de réussite. |
-| Cible non atteinte en 4 h | La chauffe compte une seule fois, comme un échec. Si les trois seuils sont atteints, sa vitesse contribue à la médiane. La température retenue est la dernière connue à 4 h. Une cible atteinte à temps peut encore être confirmée pendant les 5 minutes suivantes. |
+| Montée partielle | Si la consigne baisse en Auto avant la validation de la cible, la vitesse est conservée si les trois seuils sont encore atteints. Ses paliers confirmés restent utilisables. Une interruption avant un palier ne compte pas comme un échec pour celui-ci. |
+| Cible non atteinte en 4 h | La consigne manquée compte comme un échec. Si les trois seuils sont atteints, la vitesse contribue à la médiane et les paliers confirmés restent utilisables. La température retenue est la dernière connue à 4 h. Une cible atteinte à temps peut encore être confirmée pendant les 5 minutes suivantes. |
 | Cibles atteintes | Le compteur compare les montées réussies à toutes les tentatives terminées, y compris les échecs à 4 h. Il exclut les montées partielles. |
 | Dispersion des durées | Écart absolu médian des durées réussies par rapport à leur médiane. |
 | Inertie | L’apprentissage mesure la hausse après arrêt et le délai jusqu’au pic, même lors du retour en Éco. Il mesure le dépassement uniquement si la consigne à l’arrêt correspond à celle de la chauffe. Il observe au plus 30 minutes. Il écarte les reprises de chauffe avant 10 minutes et les arrêts sans mesure intermédiaire au repos. |
@@ -200,7 +200,13 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 
 Une ouverture, une intervention manuelle, une nouvelle hausse de consigne, un ordre en erreur ou une interruption de mesure de plus de 45 minutes invalident le cycle en cours. Sans activité déclarée par le thermostat (`hvac_action`), la durée de montée reste mesurable. L’inertie et le refroidissement demandent un arrêt ou un repos explicite.
 
-**Estimation indicative.** À chaque départ, Climate Manager cherche jusqu’à 20 cycles antérieurs proches et récents dans cette pièce. Les écarts initiaux à la cible peuvent différer de 0,5 °C côté pièce et de 0,75 °C côté vanne. Les températures extérieures et d’eau mesurées au départ doivent être proches à 5 °C et 10 °C près lorsqu’elles sont disponibles. Il faut au moins cinq réussites et 80 % de cibles atteintes parmi les cycles retenus pour afficher leur durée médiane. Une fois la cible atteinte, l’erreur absolue est comparée à celle d’une estimation basée sur la durée habituelle de la pièce, toutes conditions confondues.
+**Paliers de 0,5 °C.** Dans **Détails**, ouvrir **Paliers confirmés** pendant la chauffe ou dans une montée récente. Chaque durée part de la hausse de consigne et inclut les pauses. Pour un départ à 18,3 °C et une consigne à 22 °C, un passage à 19 °C après 15 minutes et à 20 °C après 40 minutes donne une durée de 40 minutes pour viser 20 °C dans des conditions comparables.
+
+Les paliers intermédiaires commencent à au moins 0,3 °C au-dessus de la température de départ. Si la sonde saute un palier, son heure de passage est estimée par interpolation linéaire entre les deux relevés. La confirmation demande 5 minutes à partir du premier relevé au palier ou au-dessus. Une baisse avant confirmation annule ce passage. Le premier passage confirmé est conservé. La consigne finale garde sa propre mesure.
+
+**Prévision.** Chaque chauffe terminée fournit au plus une durée pour la température demandée, issue de sa consigne finale ou du palier correspondant. Une chauffe partielle peut donc aider à prévoir une température plus basse. Après 4 h, un palier manqué compte comme un échec pour cette température. Les anciens cycles conservent leurs mesures sans reconstitution des paliers.
+
+Climate Manager retient jusqu’à 20 cycles proches et récents de la pièce. Pour la température demandée, les écarts initiaux peuvent différer de 0,5 °C côté pièce et de 0,75 °C côté vanne. Les températures extérieures et d’eau au départ doivent être proches à 5 °C et 10 °C près lorsqu’elles sont disponibles. La durée prévue est la médiane des passages confirmés. Il en faut au moins cinq, avec au moins 80 % de réussite parmi les cycles retenus. L’erreur de prévision est comparée à celle de la durée habituelle, toutes conditions confondues.
 
 **Eau de chauffage et autres pièces.** Du départ confirmé à la première atteinte durable de la cible, Climate Manager relève la température moyenne et maximale de l’eau, l’écart moyen entre l’eau et la pièce, et le nombre moyen et maximal d’autres pièces signalant une chauffe. Les cinq minutes de confirmation sont exclues. Chaque valeur compte pour sa durée de validité. Une eau à 30 °C pendant 5 minutes puis à 45 °C pendant 10 minutes donne ainsi une moyenne de 40 °C. Une mesure indisponible est exclue du calcul correspondant.
 
@@ -218,7 +224,7 @@ Dans **Pièces**, ouvrir la pièce puis **Pilotage → Anticipation de la chauff
 
 Avec l’option active, l’heure d’une hausse au planning devient l’heure de confort souhaitée. Si la pièce met habituellement 45 min à atteindre 21 °C dans les conditions actuelles, Climate Manager demande 21 °C à 6 h 15 pour un créneau à 7 h. Le planning conserve ses heures et la vanne sa régulation.
 
-- Le calcul reprend les montées comparables de la pièce. Il faut au moins cinq réussites et 80 % de cibles atteintes. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
+- Le calcul reprend les montées comparables de la pièce. Il faut au moins cinq cycles ayant atteint la température demandée et 80 % de réussite. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, la révision de la prévision après 15 minutes reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.
 - En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Pilotage → Retour de vacances** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.

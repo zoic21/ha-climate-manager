@@ -457,6 +457,7 @@ class Learning:
             skipped = model.last_skipped
             revised = previous.revised if previous else None
             progress = previous.progress if previous else None
+            levels = len(previous.levels) if previous else 0
             active = model.previous is not None
             dirty |= _observe(
                 model,
@@ -484,6 +485,7 @@ class Learning:
                 update |= (
                     refresh
                     or revised is not model.rise.revised
+                    or (current is not None and levels != len(model.rise.levels))
                     or (progress and progress["gain"]) != (current and current["gain"])
                 )
         if dirty:

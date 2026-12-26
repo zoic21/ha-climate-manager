@@ -154,16 +154,16 @@ const css = `
 .thermal-room>summary>.muted{grid-column:1/-1}
 .thermal-room .learning-status{font-size:15px;font-weight:500;--mdc-icon-size:18px}
 .thermal summary::-webkit-details-marker{display:none}
-.thermal-toggle,.thermal-cycle ha-icon,.thermal-circuit summary{color:var(--primary-color)}
+.thermal-toggle,.thermal-cycle ha-icon,.thermal-extra summary{color:var(--primary-color)}
 .thermal-toggle{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;--mdc-icon-size:20px}
-.thermal-room[open] .thermal-toggle ha-icon,.thermal-cycle[open] ha-icon,.thermal-circuit[open] ha-icon{transform:rotate(180deg)}
+.thermal-room[open] .thermal-toggle ha-icon,.thermal-cycle[open]>summary ha-icon,.thermal-extra[open]>summary ha-icon{transform:rotate(180deg)}
 .thermal small:not(.learning-status),.thermal strong{display:block}
 .thermal strong{font-weight:500;line-height:1.5}
 .thermal-live{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--orange-color,#ff9800) 9%,transparent)}
 .thermal-live>span:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500}
 .thermal-live>span:last-child{text-align:end}
 .thermal-live .thermal-stat strong{font-size:18px}
-.thermal-circuit summary{grid-template-columns:1fr auto;min-height:44px;font-size:14px;--mdc-icon-size:20px}
+.thermal-extra summary{grid-template-columns:1fr auto;min-height:44px;font-size:14px;--mdc-icon-size:20px}
 .thermal-overview{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));align-items:start}
 .thermal-overview:empty{display:none}
 .thermal-overview .thermal-stat{display:flex;flex-direction:column;gap:2px}
@@ -185,7 +185,7 @@ const css = `
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
 .thermal-recent>.muted{margin:4px 0 8px}
-.thermal-cycle summary{grid-template-columns:auto 1fr auto auto;min-height:44px;--mdc-icon-size:20px}
+.thermal-cycle>summary{grid-template-columns:auto 1fr auto auto;min-height:44px;--mdc-icon-size:20px}
 .thermal-cycle[open]{padding-bottom:10px}
 .thermal small.thermal-meta,.thermal small.thermal-flow{display:flex;flex-wrap:wrap;gap:2px 20px}
 .thermal-estimates{color:var(--primary-text-color);font-weight:500}
@@ -349,12 +349,12 @@ function learningStatus(data) {
       return status("En cours", "progress-clock", "En attente d’une première montée.", "collecting");
     return status("En attente", "clock-outline", "La consigne doit augmenter en mode Auto.");
   }
-  const progress = data.needed ? "Montées réussies · " + data.reached + "/" + (data.reached + data.needed) : "En cours";
+  const progress = data.needed ? "Cycles utiles · " + data.usable + "/" + (data.usable + data.needed) : "En cours";
   const last = data.recent.at(-1);
   const hint = data.started != null ? "Montée en cours."
     : last && last.minutes == null && last.end_air == null ? "Consigne non atteinte en 4 h."
     : data.needed ? "Encore au moins " + data.needed +
-      (data.needed === 1 ? " montée comparable." : " montées comparables.")
+      (data.needed === 1 ? " cycle comparable." : " cycles comparables.")
     : "En attente de conditions similaires.";
   return status(progress, "progress-clock", hint, "collecting");
 }
@@ -488,7 +488,7 @@ function showLearning(panel, host, signal, ui, room) {
             r.estimate != null ? "Estimation initiale " + minutes(r.estimate) : null,
             r.revised_estimate != null ? "À 15 min → " + minutes(r.revised_estimate) : null,
           ].filter(Boolean).join(" · "))),
-          heatingInfo(r),
+          levels(r, expanded), heatingInfo(r),
         );
         cycle.dataset.key = "cycle-" + room.id + "-" + start;
         cycle.open = expanded.has(cycle.dataset.key);
@@ -533,14 +533,20 @@ function showLearning(panel, host, signal, ui, room) {
       }),
     );
   }
-  function circuit(data, expanded) {
-    const info = heatingInfo(data.live_heat);
+  function extra(key, label, info, expanded) {
     if (!info) return null;
-    const details = el("details", "thermal-circuit",
-      el("summary", "", "Circuit de chauffage", icon("mdi:chevron-down")), info);
-    details.dataset.key = "circuit-" + data.started;
-    details.open = expanded.has(details.dataset.key);
+    const details = el("details", "thermal-extra",
+      el("summary", "", label, icon("mdi:chevron-down")), info);
+    details.dataset.key = key;
+    details.open = expanded.has(key);
     return details;
+  }
+  function levels(row, expanded) {
+    const entries = Object.entries(row.levels ?? {});
+    if (!entries.length) return null;
+    return extra("levels-" + row.started, "Paliers confirmés · " + entries.length,
+      el("div", "thermal-metrics thermal-levels", note("Temps depuis le départ"),
+        ...entries.map(([level, elapsed]) => stat(temp(Number(level)), elapsed, minutes))), expanded);
   }
   function line(data, expanded) {
     const rises = data.count + (data.partials || 0);
@@ -602,7 +608,9 @@ function showLearning(panel, host, signal, ui, room) {
         note(skippedReasons[skipped.reason] || "Mesure interrompue.")) : null,
       !data.loading && !rises && data.started == null && !skipped
         ? note("En Auto, il faut au moins 0,3 °C à gagner quand la consigne augmente.") : null,
-      circuit(data, expanded), comfort(data.preheat), groups, recent(data, expanded), clear));
+      levels({ started: data.started, levels: data.live_heat?.levels }, expanded),
+      extra("circuit-" + data.started, "Circuit de chauffage", heatingInfo(data.live_heat), expanded),
+      comfort(data.preheat), groups, recent(data, expanded), clear));
     details.dataset.key = "room-" + room.id;
     details.open = expanded.has(details.dataset.key);
     return details;
