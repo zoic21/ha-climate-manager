@@ -177,13 +177,13 @@ Climate Manager observe les hausses de consigne habituelles en Auto, même panne
 2. Dans **Pièces → Réglages → Mesures**, choisir de préférence une sonde d’ambiance représentative. Sans choix explicite, l’apprentissage utilise la température du thermostat. Si la sonde choisie devient indisponible, l’observation s’interrompt pour éviter de mélanger deux sources.
 3. Dans **Analyse**, le compteur indique combien de pièces ont déjà eu au moins une prévision vérifiée. Survoler l’icône à côté du nom de la pièce, la toucher ou la sélectionner au clavier pour connaître l’état de l’apprentissage et la prochaine étape. Les périodes **6 h**, **24 h** et **7 j** concernent uniquement la chauffe.
 4. Sélectionner une pièce pour consulter ses cinq indicateurs dans **Apprentissage thermique**. Un tiret **—** indique qu’une donnée manque. Un zéro correspond à une valeur mesurée. Les valeurs sont les médianes de toutes les observations conservées. La précision correspond à l’écart absolu médian entre la durée prévue au départ et la durée observée.
-5. Ouvrir **Détails de l’apprentissage** pour voir le nombre de montées, d’arrêts et de périodes de refroidissement observés. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ. Ouvrir une montée pour consulter les températures et les prévisions associées. Le bouton **Réinitialiser** efface uniquement les observations de la pièce.
+5. Ouvrir **Détails de l’apprentissage** pour voir les observations et, si elle est connue, la raison de la dernière montée écartée. La date et l’heure indiquent le début de cette montée. Les barres orange représentent les durées mesurées et les pointillés les estimations faites au départ. Ouvrir une montée pour consulter les températures et les prévisions associées. Le bouton **Réinitialiser** efface uniquement les observations de la pièce.
 
 | État de l’apprentissage | Signification |
 |---|---|
-| En attente | La pièce attend sa première hausse de consigne confirmée en Auto. |
+| En attente | Aucune mesure thermique enregistrée. |
+| En cours | Le refroidissement ou l’inertie a déjà été mesuré, ou une première montée est en cours. Après cinq montées réussies, il faut encore des cycles comparables et une première prévision vérifiée. |
 | En cours · 3/5 | Trois montées réussies sur les cinq nécessaires au minimum. Les montées partielles ne comptent pas ici. |
-| En cours | Le minimum est atteint. Il faut encore des cycles comparables ou attendre la vérification d’une première prévision. |
 | En pause | L’observation est interrompue avant la première prévision vérifiée. Les observations déjà enregistrées sont conservées. |
 | Opérationnel | Climate Manager a pu comparer au moins une prévision de départ à la durée réelle. L’apprentissage continue. Une pause temporaire conserve cet état et de nouvelles conditions peuvent empêcher une estimation. |
 

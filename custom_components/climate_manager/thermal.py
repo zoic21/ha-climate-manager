@@ -211,18 +211,20 @@ class Rise:
         if estimate and estimate["minutes"] * MINUTE > elapsed:
             self.revised = estimate
 
-    def partial(self, previous, end):
-        """A shorter slot gives a measured speed, never a time to target."""
+    def partial(self, previous, end) -> dict | str:
+        """Return a speed-only measurement or the reason it was discarded."""
         elapsed = end.time - self.start.time
         gain = round(end.air - self.start.air, 3)
-        if not 0 < elapsed < HORIZON or gain < MIN_PARTIAL_GAIN:
-            return None
+        if not 0 < elapsed < HORIZON:
+            return "duration"
+        if gain < MIN_PARTIAL_GAIN:
+            return "low_gain"
         # HeatWindow also tracks unknown activity for water statistics.
         active = self.heat.seconds if self.heat.reported else 0
         if previous.heating:
             active += end.time - previous.time
         if active < MIN_PARTIAL_HEAT:
-            return None
+            return "short_heat"
         return {
             "started": self.start.time,
             "time": end.time,
@@ -334,11 +336,22 @@ class Rest:
 class RoomModel:
     """Keep bounded observations. In-progress cycles never span restarts."""
 
-    def __init__(self, history=None):
+    def __init__(self, history=None, last_skipped=None):
         saved = history if isinstance(history, dict) else {}
         self.history = {
             key: _restore(saved.get(key), fields) for key, fields in SERIES.items()
         }
+        self.last_skipped = None
+        if isinstance(last_skipped, dict):
+            stamp = last_skipped.get("time")
+            reason = last_skipped.get("reason")
+            # Only restore dates the panel can display (years 1970–9999).
+            if (
+                type(stamp) in (float, int)
+                and 0 <= stamp < 253_402_300_800
+                and isinstance(reason, str)
+            ):
+                self.skip(stamp, reason)
         self.interrupt()
 
     def predict(self, point):
@@ -350,7 +363,13 @@ class RoomModel:
             return forecast["minutes"]
         return None
 
-    def interrupt(self, *, awaiting_confirmation=False):
+    def skip(self, start, reason):
+        """Keep one diagnostic, outside the observations used for forecasts."""
+        self.last_skipped = {"time": start, "reason": reason}
+
+    def interrupt(self, reason=None, *, awaiting_confirmation=False):
+        if reason and self.rise:
+            self.skip(self.rise.start.time, reason)
         if not awaiting_confirmation:
             self.confirmed = None
         self.previous = None
@@ -376,20 +395,27 @@ class RoomModel:
         if prior and point.time < prior.time:
             return False
         changed = False
-        if prior and (
-            point.time - prior.time > MAX_GAP
-            or (self.drop and self.drop.target != point.target)
-        ):
-            self.interrupt()
+        if prior and point.time - prior.time > MAX_GAP:
+            self.interrupt("gap")
+            if point.target > prior.target:
+                self.skip(point.time, "gap")
+        elif prior and self.drop and self.drop.target != point.target:
+            self.interrupt("setpoint")
         elif prior and point.target < prior.target:
-            if self.rise and (row := self.rise.partial(prior, self.drop or point)):
-                self._record("partials", row)
-                changed = True
+            if self.rise:
+                result = self.rise.partial(prior, self.drop or point)
+                if isinstance(result, str):
+                    self.skip(self.rise.start.time, result)
+                else:
+                    self._record("partials", result)
+                    changed = True
             self.rise = self.drop = None
         elif prior and point.target > prior.target:
-            self.interrupt()
+            self.interrupt("setpoint")
             if point.target - point.air >= 0.3 - 1e-6:
                 self.rise = Rise(point, _forecast(self.history["cycles"], point))
+            else:
+                self.skip(point.time, "small_gap")
 
         previous = self.previous
         self.confirmed = self.previous = point
@@ -448,6 +474,7 @@ class RoomModel:
             ],
             "rests": len(cooling),
             "tested": len(errors),
+            "last_skipped": self.last_skipped,
             "error": _typical(errors, "error"),
             "baseline_error": _typical(errors, "baseline_error"),
             "paired": len(paired),

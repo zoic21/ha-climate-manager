@@ -61,6 +61,8 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Avec 
 
 `tested` compte les prévisions de départ comparées à une durée réelle sur les cycles conservés. Une fois la lecture de l’historique terminée, **Analyse** compte la pièce comme opérationnelle dès que `tested` est supérieur à zéro. Cette indication est indépendante de la période affichée et d’une éventuelle suspension de l’observation.
 
+`last_skipped` vaut `null` ou contient l’heure de début (`time`, en secondes Unix) et le motif (`reason`) de la dernière montée écartée. Par exemple, `small_gap` indique qu’il manquait moins de 0,3 °C pour atteindre la consigne. Ce diagnostic est conservé séparément, sans effet sur les compteurs ou les prévisions. Réinitialiser la pièce l’efface.
+
 `live_heat` décrit la montée en cours. Dans `recent`, les mêmes mesures figurent directement sur chaque cycle. Les anciens cycles peuvent ne pas posséder ces champs.
 
 | Champs | Signification |

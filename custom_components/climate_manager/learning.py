@@ -103,28 +103,36 @@ def _affected(watched, models, water, entity, before, after):
     return keys
 
 
+def _interruption(room, get, climate, decision):
+    if not climate or climate.state in MISSING:
+        return "unavailable"
+    if climate.state != "heat":
+        return "mode"
+    if not decision or decision.get("manual") is not False:
+        return "manual" if decision and decision.get("manual") else "unavailable"
+    if decision.get("enabled") is False:
+        return "disabled"
+    if decision.get("fault") or decision.get("error"):
+        return "fault"
+    if decision.get("contact"):
+        return "opening"
+    for entity in room["contacts"]:
+        state = get(entity)
+        if not state or state.state != "off":
+            return "opening" if state and state.state == "on" else "unavailable"
+    return None
+
+
 def _observe(model, room, config, get, stamp, decision, *, live=False):
     """Use exactly the same eligibility rules for Recorder and live events."""
     climate = get(room["climate"])
-    if (
-        not climate
-        or climate.state != "heat"
-        or not decision
-        or decision.get("manual") is not False
-        or decision.get("enabled") is False
-        or decision.get("fault")
-        or decision.get("contact")
-        or decision.get("error")
-        or any(
-            not (s := get(entity)) or s.state != "off" for entity in room["contacts"]
-        )
-    ):
-        model.interrupt()
+    if reason := _interruption(room, get, climate, decision):
+        model.interrupt(reason)
         return False
     target = _degrees(decision.get("target"))
     actual = _degrees(climate.attributes.get("temperature"))
     if target is None or actual is None:
-        model.interrupt()
+        model.interrupt("unconfirmed")
         return False
     if decision.get("pending") or actual != target or decision.get("actual") != target:
         # Recorder and live events may report the lower valve setting first.
@@ -132,11 +140,11 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
         if model.confirmed and lower < model.confirmed.target:
             point = _reading(room, config, get, stamp, lower, live)
             if point is None:
-                model.interrupt()
+                model.interrupt("temperature")
             else:
                 model.pending_drop(point)
             return False
-        model.interrupt(awaiting_confirmation=True)
+        model.interrupt("unconfirmed", awaiting_confirmation=True)
         return False
     others = (
         _other_heating(config, room, get)
@@ -145,7 +153,10 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     )
     point = _reading(room, config, get, stamp, target, live, others)
     if point is None:
-        model.interrupt()
+        confirmed = model.confirmed
+        model.interrupt("temperature")
+        if confirmed and target > confirmed.target:
+            model.skip(stamp, "temperature")
         return False
     return model.observe(point)
 
@@ -209,7 +220,10 @@ def _replay_day(hass, config, specs, models, states, start, end):
                 or decision.state in (*MISSING, "disabled", "manual")
                 or decision.attributes.get("room_id") != key
             ):
-                models[key].interrupt()
+                reason = decision.state if decision else None
+                models[key].interrupt(
+                    reason if reason in ("manual", "disabled") else "unavailable"
+                )
                 continue
             _observe(
                 models[key],
@@ -298,6 +312,8 @@ class Learning:
             for key, model in models.items():
                 current = self.models.get(key)
                 if current is originals[key]:
+                    if not current.last_skipped:
+                        current.last_skipped = model.last_skipped
                     for field in SERIES:
                         current.history[field] = (
                             model.history[field] + current.history[field]
@@ -326,12 +342,14 @@ class Learning:
                 comfort[key] = self.comfort[key]
                 if models[key].rise and self.config.get(WATER) != config.get(WATER):
                     # Preserve completed cycles, but never average two different probes.
-                    models[key].interrupt()
+                    models[key].interrupt("water_sensor")
             else:
                 self.loading.discard(key)
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
-                    models[key] = RoomModel(saved.get("history"))
+                    models[key] = RoomModel(
+                        saved.get("history"), saved.get("last_skipped")
+                    )
                     comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
@@ -364,11 +382,21 @@ class Learning:
                     or state.state in MISSING
                     or (entity.startswith("binary_sensor.") and state.state != "off")
                 ):
+                    reason = "unavailable"
+                    if entity.startswith("sensor."):
+                        reason = "temperature"
+                    elif state and state.state == "on":
+                        reason = "opening"
+                    dirty = False
                     for key in watched[entity]:
-                        self.models[key].interrupt()
-                        if self.comfort[key].interrupt():
-                            self.changed()
-                    async_dispatcher_send(self.hass, SIGNAL)
+                        model = self.models[key]
+                        dirty |= model.rise is not None
+                        model.interrupt(reason)
+                        dirty |= self.comfort[key].interrupt()
+                    if dirty:
+                        self.changed()
+                    else:
+                        async_dispatcher_send(self.hass, SIGNAL)
                     keys = keys - watched[entity]
                 if keys:
                     self.sample(keys, event.time_fired_timestamp)
@@ -421,6 +449,7 @@ class Learning:
         for key in keys:
             model = self.models[key]
             previous = model.rise
+            skipped = model.last_skipped
             revised = previous.revised if previous else None
             active = model.previous is not None
             dirty |= _observe(
@@ -432,6 +461,7 @@ class Learning:
                 ctrl.status.get(key),
                 live=True,
             )
+            dirty |= skipped is not model.last_skipped
             status = ctrl.status.get(key, {})
             if self.comfort[key].rows:
                 dirty |= self.comfort[key].observe(stamp, status, model.previous)
@@ -453,6 +483,7 @@ class Learning:
             key: {
                 "identity": _identity(self.rooms[key]),
                 "comfort": self.comfort[key].data(),
+                "last_skipped": model.last_skipped,
                 "history": {k: list(rows) for k, rows in model.history.items()},
             }
             for key, model in self.models.items()

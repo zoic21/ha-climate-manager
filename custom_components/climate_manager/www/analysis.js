@@ -334,30 +334,44 @@ function heatingAreas(spans, targets, color) {
 
 // Reaching the minimum alone doesn't guarantee comparable cycles.
 function learningStatus(data) {
-  const status = (text, glyph, state = "") => ({ text, glyph: "mdi:" + glyph, state });
+  const status = (text, glyph, hint, state = "") => ({ text, glyph: "mdi:" + glyph, hint, state });
   if (!data) return status("Indisponible", "alert-circle-outline");
   if (data.loading) return status("Chargement…", "history");
-  if (data.tested) return status("Opérationnel", "check-circle-outline", "ready");
-  if (!data.observing) return status("En pause", "pause-circle-outline");
-  if (!data.count && !data.partials && data.started == null) return status("En attente", "clock-outline");
+  if (data.tested) return status("Opérationnel", "check-circle-outline",
+    data.observing ? "Prévisions disponibles pour les chauffes comparables." : "Observation en pause.", "ready");
+  if (!data.observing)
+    return status("En pause", "pause-circle-outline", "Vérifiez le mode Auto, les ouvrants et la sonde.");
+  if (!data.count && !data.partials && data.started == null) {
+    if (data.peaks || data.rests)
+      return status("En cours", "progress-clock", "Il reste à mesurer la vitesse de chauffe.", "collecting");
+    return status("En attente", "clock-outline", "La consigne doit augmenter en mode Auto.");
+  }
   const progress = data.needed ? " · " + data.reached + "/" + (data.reached + data.needed) : "";
-  return status("En cours" + progress, "progress-clock", "collecting");
+  const hint = data.current || data.revised ? "Prévision à vérifier en fin de chauffe."
+    : data.started != null ? "Mesure de la vitesse de chauffe."
+    : data.needed ? "Encore au moins " + data.needed +
+      (data.needed === 1 ? " montée réussie" : " montées réussies") + " avant la première prévision."
+    : "En attente d’une chauffe dans des conditions similaires.";
+  return status("En cours" + progress, "progress-clock", hint, "collecting");
 }
 
-function learningHint(data) {
-  if (!data || data.loading) return null;
-  if (!data.observing)
-    return "L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.";
-  if (data.tested)
-    return "Au moins une prévision a été vérifiée. L’apprentissage continue à chaque cycle.";
-  if (!data.count && !data.partials && data.started == null)
-    return "En attente d’une hausse de consigne confirmée en Auto.";
-  if (data.needed) return "Encore au moins " + data.needed +
-    (data.needed === 1 ? " montée réussie" : " montées réussies") + " dans des conditions proches avant une première estimation.";
-  return data.current || data.revised
-    ? "La prévision sera vérifiée lorsque la consigne sera atteinte."
-    : "La première prévision nécessite davantage de montées dans des conditions comparables.";
-}
+const skippedReasons = {
+  small_gap: "Moins de 0,3 °C à gagner.",
+  low_gain: "Hausse inférieure à 0,5 °C avant la baisse de consigne.",
+  short_heat: "Moins de 20 min de chauffe confirmées.",
+  duration: "Durée de chauffe hors limites.",
+  gap: "Plus de 45 min entre deux relevés.",
+  setpoint: "Consigne modifiée en cours de chauffe.",
+  unconfirmed: "Consigne non confirmée par le thermostat.",
+  temperature: "Température manquante ou trop ancienne.",
+  unavailable: "Données indisponibles.",
+  mode: "Thermostat hors mode chauffage.",
+  manual: "Passage en mode manuel.",
+  disabled: "Pilotage désactivé.",
+  fault: "Erreur de pilotage.",
+  opening: "Ouverture détectée.",
+  water_sensor: "Sonde d’eau modifiée.",
+};
 
 function showLearning(panel, host, signal, ui, room) {
   const { el, note, icon, button, temp } = ui;
@@ -520,8 +534,7 @@ function showLearning(panel, host, signal, ui, room) {
       stat("Dépassement de consigne", data.overshoot, increase),
       stat("Précision des prévisions", data.error, (v) => minutes(v) + " d’écart médian"),
     );
-    const { text, glyph, state } = learningStatus(data);
-    const hint = learningHint(data);
+    const { text, glyph, state, hint } = learningStatus(data);
     const summary = el("summary", "",
       el("small", "learning-status " + state, icon(glyph), text),
       el("span", "thermal-toggle", "Détails de l’apprentissage", icon("mdi:chevron-down")),
@@ -532,7 +545,8 @@ function showLearning(panel, host, signal, ui, room) {
       count("Montée", rises), count("Arrêt", data.peaks), count("Refroidissement", data.rests),
     );
     let clear = null;
-    if (rises || data.peaks || data.rests || data.started != null || data.preheat?.recent.length) {
+    const skipped = data.last_skipped;
+    if (rises || data.peaks || data.rests || skipped || data.started != null || data.preheat?.recent.length) {
       clear = button("Réinitialiser", reset, "mdi:restore");
       clear.disabled = panel.dirty || data.loading;
     }
@@ -564,7 +578,13 @@ function showLearning(panel, host, signal, ui, room) {
         ] : [])) : null,
     );
     const details = el("details", "thermal-room", summary, el("div", "thermal-body",
-      counts, comfort(data.preheat), groups, recent(data, expanded), clear));
+      counts,
+      skipped ? el("div", "thermal-skipped",
+        el("strong", "", "Dernière montée écartée · " + when.format(skipped.time * 1000)),
+        note(skippedReasons[skipped.reason] || "Mesure interrompue.")) : null,
+      !data.loading && !rises && data.started == null && !skipped
+        ? note("En Auto, il faut au moins 0,3 °C à gagner quand la consigne augmente.") : null,
+      comfort(data.preheat), groups, recent(data, expanded), clear));
     details.dataset.key = "room-" + room.id;
     details.open = expanded.has(details.dataset.key);
     return details;
@@ -670,8 +690,7 @@ function showHeating(panel, host, signal, ui) {
       if (!data) missing = true;
       else if (data.loading) loading = true;
       else if (data.tested) ready++;
-      const { text, glyph, state } = learningStatus(data);
-      const hint = learningHint(data);
+      const { text, glyph, state, hint } = learningStatus(data);
       const { status, tip, room } = item;
       item.learning = text;
       updateLabel(item);

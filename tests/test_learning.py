@@ -330,6 +330,26 @@ def test_partial_requires_effective_heat_and_measured_gain(
     assert model.summary()["peaks"] == int(bool(heating))
 
 
+def test_last_skipped_rise_is_separate_from_measurements():
+    model = RoomModel()
+    model.observe(Reading(0, 19.8, 18, False))
+    model.observe(Reading(60, 19.8, 20, True))
+    assert model.summary()["last_skipped"] == {"time": 60, "reason": "small_gap"}
+    model.observe(Reading(120, 19.9, 20, True))
+    assert not model.summary()["count"] and not model.summary()["recent"]
+    model.observe(Reading(180, 20.2, 20.5, True))
+    assert model.rise  # Exactly 0.3 °C qualifies.
+    model.observe(Reading(480, 20.3, 18, False))
+    assert model.last_skipped == {"time": 180, "reason": "low_gain"}
+    model.observe(Reading(540, 20, 22, True))
+    model.observe(Reading(900, 20.7, 18, False))
+    assert model.last_skipped == {"time": 540, "reason": "short_heat"}
+    assert not model.summary()["partials"] and model.summary()["needed"] == 5
+    restored = RoomModel(model.history, model.last_skipped)
+    assert restored.summary()["last_skipped"] == model.last_skipped
+    assert RoomModel(model.history, {"time": "bad"}).last_skipped is None
+
+
 def test_partials_do_not_reduce_forecast_confidence():
     model = RoomModel()
     for day in range(5):
@@ -368,6 +388,14 @@ def test_interrupted_drop_discards_the_partial_and_stop(reason):
     for minute in (end, end + 10, end + 30):
         model.observe(Reading(minute * MINUTE, 19, target, False))
     assert not model.summary()["partials"] and not model.summary()["peaks"]
+    expected = {
+        "manual": "manual",
+        "contact": "opening",
+        "error": "fault",
+        "gap": "gap",
+        "cancel": "setpoint",
+    }
+    assert model.last_skipped == {"time": 0, "reason": expected[reason]}
 
 
 def test_restart_before_a_peak_can_be_measured_is_not_a_zero_gain():
@@ -546,6 +574,8 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     hass.states.async_set("sensor.wall", "unavailable")
     await hass.async_block_till_done()
     assert not model.rise and not model.previous
+    assert model.last_skipped["reason"] == "temperature"
+    assert manager.learning.data()[key]["last_skipped"] == model.last_skipped
     hass.states.async_set("sensor.wall", "19.2")
     await hass.async_block_till_done()
     assert model.previous.air == 19.2
@@ -560,8 +590,12 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     assert len(orders) == 1
     for i, m in enumerate(manager.learning.models.values()):
         rise(m, 1, 35 + i)
+    other_model = manager.learning.models["room_1"]
+    other_model.observe(Reading(2 * DAY, 19.9, 18, False))
+    other_model.observe(Reading(2 * DAY + MINUTE, 19.9, 20, True))
     await request(hass, "reset_learning", room_id=key, revision=manager.revision)
     assert not manager.learning.summary()[key]["count"]
+    assert manager.learning.summary()[key]["last_skipped"] is None
     assert manager.learning.summary()["room_1"]["minutes"] == 36
     assert len(orders) == 1 and manager.ctrl.status[key]["manual"]
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -569,6 +603,10 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     assert not manager.learning.summary()[key]["count"]
     assert manager.learning.summary()["room_1"]["minutes"] == 36
     assert manager.learning.replay is None
+    assert manager.learning.summary()["room_1"]["last_skipped"] == {
+        "time": 2 * DAY + MINUTE,
+        "reason": "small_gap",
+    }
     revised = {
         **manager.config,
         "rooms": [{**r, "name": "Nom " + r["id"]} for r in manager.config["rooms"]],
