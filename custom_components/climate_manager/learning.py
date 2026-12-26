@@ -456,6 +456,7 @@ class Learning:
             previous = model.rise
             skipped = model.last_skipped
             revised = previous.revised if previous else None
+            progress = previous.progress if previous else None
             active = model.previous is not None
             dirty |= _observe(
                 model,
@@ -476,8 +477,15 @@ class Learning:
             update |= previous is not model.rise or active != (
                 model.previous is not None
             )
-            if model.rise and (refresh or revised is not model.rise.revised):
-                update = True
+            if model.rise:
+                # Push new gains immediately. A water report alone need not
+                # refresh the panel just because a few seconds have passed.
+                current = model.rise.progress
+                update |= (
+                    refresh
+                    or revised is not model.rise.revised
+                    or (progress and progress["gain"]) != (current and current["gain"])
+                )
         if dirty:
             self.changed()
         elif update:

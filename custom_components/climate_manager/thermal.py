@@ -176,6 +176,8 @@ class Rise:
     reached: float | None = None
     heat: HeatWindow = field(default_factory=HeatWindow)
     at_target: dict | None = None
+    cutoff_air: float | None = None
+    progress: dict | None = None
     early: dict = field(default_factory=dict)
     revised: dict | None = None
 
@@ -212,36 +214,52 @@ class Rise:
         if estimate and estimate["minutes"] * MINUTE > elapsed:
             self.revised = estimate
 
-    def partial(self, previous, end) -> dict | str:
-        """Return a speed-only measurement or the reason it was discarded."""
-        elapsed = end.time - self.start.time
-        gain = round(end.air - self.start.air, 3)
-        if not 0 < elapsed < HORIZON:
-            return "duration"
+    def _measure(self, elapsed, air) -> dict | str:
+        """Use the same evidence for live, interrupted and timed-out rises."""
+        gain = round(air - self.start.air, 3)
         if gain < MIN_PARTIAL_GAIN:
             return "low_gain"
         if elapsed < MIN_PARTIAL_DURATION:
             return "short_cycle"
-        # HeatWindow also tracks unknown activity for water statistics.
-        active = self.heat.seconds if self.heat.reported else 0
-        if previous.heating:
-            active += end.time - previous.time
-        if active < MIN_PARTIAL_HEAT:
+        if not self.heat.reported or self.heat.seconds < MIN_PARTIAL_HEAT:
             return "insufficient_heat"
         return {
-            "started": self.start.time,
-            "time": end.time,
-            "air": self.start.air,
-            "end_air": end.air,
-            "target": self.start.target,
+            "gain": gain,
             "speed": gain * HOUR / elapsed,
-            "heating_minutes": round(active / MINUTE, 2),
+            "elapsed_minutes": elapsed / MINUTE,
         }
+
+    def live_heat(self):
+        stats = self.at_target or self.heat.summary()
+        if not self.progress:
+            return stats
+        return {**stats, **self.progress, "speed": round(self.progress["speed"], 2)}
 
     def observe(self, previous, point, cycles):
         if previous is not None:
             self._integrate(previous, point, cycles)
         elapsed = point.time - self.start.time
+        dropped = point.target < self.start.target
+        # Confirmation can run past four hours. Keep the last temperature
+        # known at the cutoff, even if confirmation subsequently fails.
+        if elapsed >= HORIZON and self.cutoff_air is None:
+            self.cutoff_air = previous.air if elapsed > HORIZON else point.air
+        air = self.cutoff_air if self.cutoff_air is not None else point.air
+        measurement = self._measure(min(elapsed, HORIZON), air)
+        if dropped and elapsed < HORIZON:
+            if isinstance(measurement, str):
+                return measurement
+            return {
+                "started": self.start.time,
+                "time": point.time,
+                "air": self.start.air,
+                "end_air": air,
+                "target": self.start.target,
+                "speed": measurement["speed"],
+                "heating_minutes": round(self.heat.seconds / MINUTE, 2),
+            }
+        if self.reached is None or point.air < self.start.target:
+            self.progress = measurement if isinstance(measurement, dict) else None
         if self.delay is None:
             if point.air < self.start.air + 0.1 - 1e-6:
                 self.rising = None
@@ -249,7 +267,7 @@ class Rise:
                 self.rising = elapsed
             elif elapsed - self.rising >= 3 * MINUTE:
                 self.delay = self.rising / MINUTE
-        if point.air < self.start.target:
+        if dropped or point.air < self.start.target:
             self.reached = None
             self.at_target = None
         elif self.reached is None and elapsed <= HORIZON:
@@ -279,6 +297,12 @@ class Rise:
             "error": None,
             "baseline_error": None,
         }
+        if minutes is None:
+            # Keep one failed cycle in the forecast denominator, never a
+            # second partial observation for the same rise.
+            row["final_air"] = air
+            if isinstance(measurement, dict):
+                row["speed"] = measurement["speed"]
         if self.prediction and minutes is not None:
             row["error"] = abs(row["estimate"] - minutes)
             row["baseline_error"] = abs(self.prediction["baseline"] - minutes)
@@ -404,15 +428,6 @@ class RoomModel:
                 self.skip(point.time, "gap")
         elif prior and self.drop and self.drop.target != point.target:
             self.interrupt("setpoint")
-        elif prior and point.target < prior.target:
-            if self.rise:
-                result = self.rise.partial(prior, self.drop or point)
-                if isinstance(result, str):
-                    self.skip(self.rise.start.time, result)
-                else:
-                    self._record("partials", result)
-                    changed = True
-            self.rise = self.drop = None
         elif prior and point.target > prior.target:
             self.interrupt("setpoint")
             if point.target - point.air >= 0.3 - 1e-6:
@@ -422,12 +437,21 @@ class RoomModel:
 
         previous = self.previous
         self.confirmed = self.previous = point
-        if self.rise and (
-            cycle := self.rise.observe(previous, point, self.history["cycles"])
-        ):
-            self._record("cycles", cycle)
-            self.rise = None
-            changed = True
+        if self.rise:
+            # A pending drop freezes the observation at its first report.
+            result = self.rise.observe(
+                prior if self.drop else previous,
+                self.drop or point,
+                self.history["cycles"],
+            )
+            if isinstance(result, str):
+                self.skip(self.rise.start.time, result)
+            elif result:
+                self._record("partials" if "end_air" in result else "cycles", result)
+                changed = True
+            if result is not None:
+                self.rise = None
+        self.drop = None
 
         # A heat-mode thermostat without hvac_action provides no evidence of rest.
         if self.rest and point.heating is not None:
@@ -485,9 +509,7 @@ class RoomModel:
             "revised_error": _typical(paired, "revised_error"),
             "current": self.rise.prediction if self.rise else None,
             "revised": self.rise.revised if self.rise else None,
-            "live_heat": (self.rise.at_target or self.rise.heat.summary())
-            if self.rise
-            else None,
+            "live_heat": self.rise.live_heat() if self.rise else None,
             "started": self.rise.start.time if self.rise else None,
             "recent": sorted(cycles[-6:] + partials[-6:], key=lambda r: r["time"])[-6:],
         }

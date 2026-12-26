@@ -176,6 +176,78 @@ def test_review_requires_coverage_and_never_appears_late(lost_at, reported_at, r
     assert (model.summary()["revised"] is not None) == revised
 
 
+def test_live_speed_is_provisional_and_includes_pauses():
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18.3, 18, False))
+    model.observe(Reading(0, 18.3, 22, True))
+    model.observe(Reading(10 * MINUTE, 18.8, 22, False))
+    model.observe(Reading(15 * MINUTE - 1, 18.8, 22, False))
+    assert "speed" not in model.summary()["live_heat"]
+    model.observe(Reading(15 * MINUTE, 18.8, 22, True))
+    assert model.summary()["live_heat"]["speed"] == 2
+    model.observe(Reading(25 * MINUTE, 18.79, 22, True))
+    assert "gain" not in model.summary()["live_heat"]
+    model.observe(Reading(70 * MINUTE, 20.5, 22, True))
+    stats = model.summary()
+    live = stats["live_heat"]
+    assert live["gain"] == 2.2 and live["speed"] == 1.89
+    assert live["elapsed_minutes"] == 70 and live["heating_minutes"] == 65
+    assert stats["speed"] is None and not stats["recent"] and stats["needed"] == 5
+    assert not any(model.history.values())
+    model.observe(Reading(70 * MINUTE, 20.5, 18, False))
+    assert model.summary()["live_heat"] is None
+    assert model.summary()["speed"] == 1.89 and model.summary()["partials"] == 1
+
+
+@pytest.mark.parametrize("drop", [False, True])
+def test_timeout_keeps_speed_once_and_is_still_a_missed_target(drop):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    for minute in range(0, 240, 30):
+        model.observe(Reading(minute * MINUTE, 18 + minute / 80, 22, True))
+    model.observe(Reading(240 * MINUTE, 21, 18 if drop else 22, False))
+    model.observe(Reading(245 * MINUTE, 21.3, 18, False))
+    stats = model.summary()
+    assert stats["speed"] == 0.75 and stats["live_heat"] is None
+    assert stats["count"] == len(stats["recent"]) == 1
+    assert stats["reached"] == stats["partials"] == stats["tested"] == 0
+    assert stats["needed"] == 5 and stats["minutes"] is None
+    assert stats["recent"][0]["final_air"] == 21
+    assert RoomModel(model.history).summary() == stats
+
+
+@pytest.mark.parametrize(
+    ("active", "air", "speed"),
+    [(None, 21, None), (False, 21, None), (True, 18.49, None), (True, 21, 0.75)],
+)
+def test_timeout_uses_only_readings_up_to_four_hours(active, air, speed):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    for minute in range(0, 240, 25):
+        model.observe(Reading(minute * MINUTE, air if minute else 18, 22, active))
+    model.observe(Reading(250 * MINUTE, 22.5, 22, True))
+    row = model.history["cycles"][0]
+    assert row["final_air"] == air and row["minutes"] is None
+    assert row["speed"] == speed
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_confirmation_can_finish_after_four_hours(held):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    for minute in range(0, 240, 30):
+        model.observe(Reading(minute * MINUTE, 18, 22, True))
+    model.observe(Reading(240 * MINUTE, 22, 22, False))
+    model.observe(Reading(242 * MINUTE, 22.4, 22, False))
+    assert model.summary()["live_heat"]["gain"] == 4
+    assert not model.history["cycles"]
+    model.observe(Reading(245 * MINUTE, 22 if held else 21.9, 22, False))
+    stats = model.summary()
+    assert stats["reached"] == int(held)
+    assert stats["minutes"] == (240 if held else None)
+    assert stats["speed"] == 1 and stats["count"] == 1
+
+
 def test_false_arrival_and_timeout_do_not_distort_water_stats():
     model = RoomModel()
     model.observe(Reading(-MINUTE, 18, 18, True))
@@ -383,6 +455,8 @@ def test_partial_thresholds_at_first_sign_of_setpoint_drop(active, elapsed, reas
     model.observe(Reading(-MINUTE, 18, 17, False))
     model.observe(Reading(0, 18, 20, True))
     model.observe(Reading(active, 18.3, 20, False))
+    model.observe(Reading(elapsed, 18.5, 20, False))
+    assert ("speed" in model.summary()["live_heat"]) == (reason is None)
     model.pending_drop(Reading(elapsed, 18.5, 17, False))
     model.observe(Reading(elapsed + MINUTE, 18.6, 17, False))
     stats = model.summary()

@@ -65,7 +65,9 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Avec 
 
 Pour une montée partielle, `low_gain` indique une hausse inférieure à 0,5 °C, `short_cycle` une durée totale inférieure à 15 minutes et `insufficient_heat` moins de 10 minutes de chauffe confirmées. Le motif `short_heat` correspond à l’ancien seuil de 20 minutes de chauffe.
 
-`live_heat` décrit la montée en cours. Dans `recent`, les mêmes mesures figurent directement sur chaque cycle. Les anciens cycles peuvent ne pas posséder ces champs.
+`live_heat` décrit la montée en cours. Lorsque la montée dure au moins 15 minutes avec 10 minutes de chauffe confirmées et un gain d’au moins 0,5 °C, il contient aussi `gain` (°C), `elapsed_minutes` (pauses comprises) et `speed` (°C/h). Ces valeurs provisoires restent séparées de la médiane `speed` et du gain après arrêt `gain` du résumé. Elles ne sont pas enregistrées pendant la montée.
+
+Dans `recent`, un cycle terminé sans atteindre la cible en quatre heures conserve `minutes: null`. Le champ `final_air` correspond à la dernière température connue à cette limite. Si les mêmes seuils sont atteints, sa vitesse contribue à la médiane. Ce cycle reste un échec dans `count` et le calcul du taux de réussite. Il ne modifie ni `partials` ni `reached`. Les anciens cycles peuvent ne pas posséder ces champs.
 
 | Champs | Signification |
 |---|---|

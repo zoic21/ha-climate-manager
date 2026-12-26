@@ -1825,7 +1825,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             await rooms_list.nth(1).locator(".comparison-row").focus()
             await page.keyboard.press("Tab")
         await expect(states.nth(1)).to_be_in_viewport()
-        pending = "Il reste à mesurer la vitesse de chauffe."
+        pending = "En attente d’une première montée."
         help_text = rooms_list.nth(1).locator("ha-tooltip > span")
         await expect(help_text).to_have_text(pending)
         await expect(card).to_have_count(0)
@@ -1852,13 +1852,11 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         summary = row.locator(":scope > summary")
         await expect(summary).to_contain_text("En cours")
         await expect(summary.locator(".muted")).to_have_text(pending)
-        values = summary.locator(".thermal-stat strong")
-        await expect(values).to_have_text(["—", "0,16 °C/h", "—", "—", "—"])
-        await expect(summary.locator(".thermal-missing").first).to_have_accessible_name(
-            "Donnée non disponible"
-        )
+        values = summary.locator(".thermal-overview strong")
+        await expect(values).to_have_text(["0,16 °C/h"])
+        await expect(summary).not_to_contain_text("—")
         await fits(panel, editing=False)
-        await summary.get_by_text("Détails de l’apprentissage").click()
+        await summary.get_by_text("Détails", exact=True).click()
         counts = row.locator(".thermal-counts strong")
         await expect(counts).to_have_text(["0", "0", "1"])
         await expect(row.locator(".thermal-body")).to_contain_text("0,3 °C à gagner")
@@ -1870,7 +1868,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             for i in range(3)
         ]
         manager.learning.changed()
-        await expect(values).to_have_text(["—", "0,16 °C/h", "+0,7 °C", "+0,5 °C", "—"])
+        await expect(values).to_have_text(["0,16 °C/h", "+0,7 °C", "+0,5 °C"])
         await expect(summary).not_to_contain_text("25 min")
         await expect(counts).to_have_text(["0", "3", "1"])
         metrics = row.locator(".thermal-metrics")
@@ -1888,10 +1886,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(skipped).to_contain_text("Dernière montée écartée")
         for reason, message in (
             ("short_heat", "Ancien seuil de 20 min"),
-            (
-                "short_cycle",
-                "Moins de 15 min entre la hausse et la baisse de consigne.",
-            ),
+            ("short_cycle", "Montée de moins de 15 min."),
             ("insufficient_heat", "Moins de 10 min de chauffe confirmées."),
         ):
             second.skip(now - 1980, reason)
@@ -1914,12 +1909,12 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row.locator(".thermal-meta")).to_contain_text("Chauffe 12 min")
         await fits(panel, editing=False)
         await back.click()
-        await expect(states.nth(1)).to_have_text("En cours · 0/5")
+        await expect(states.nth(1)).to_have_text("Montées réussies · 0/5")
         await rooms_list.first.locator(".heat-track").click()
         await expect(summary.locator(".thermal-stat")).to_have_count(5)
         await expect(summary).to_contain_text("0 °C")
         await expect(summary).to_contain_text("0,32 °C/h")
-        await expect(summary).to_contain_text("3 min d’écart médian")
+        await expect(values.last).to_have_text("3 min")
         await panel.locator(".history ha-chart-base").wait_for()
         await expect(summary.locator(".learning-status")).to_be_in_viewport()
         assert await panel.locator(".room-analysis").evaluate(
@@ -1971,11 +1966,45 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row).to_contain_text("En attente")
         await expect(summary).to_contain_text("La consigne doit augmenter")
         await expect(skipped).to_have_count(0)
-        await expect(values).to_have_text(["—"] * 5)
+        await expect(values).to_have_count(0)
         await expect(counts).to_have_text(["0"] * 3)
         await expect(row.locator(".thermal-body ha-button")).to_have_count(0)
         assert second.summary()["partials"] == 1
         await expect(row.locator(".thermal-cycle")).to_have_count(0)
+        await summary.click()
+        model = manager.learning.models["room_0"]
+        model.interrupt()
+        start = time.time() - 4 * 3600
+        model.observe(Reading(start - 60, 18.3, 18, False))
+        for minute, air in ((0, 18.3), (35, 19.5), (70, 20.5)):
+            model.observe(Reading(start + minute * 60, air, 22, True, water=50))
+        manager.learning.changed()
+        live = summary.locator(".thermal-live")
+        await expect(summary).to_contain_text("Montées réussies · 0/5")
+        await expect(live).to_be_visible()
+        await expect(live).to_contain_text("1 h 10")
+        await expect(live.locator("strong")).to_have_text(["+2,2 °C", "1,89 °C/h"])
+        await expect(values).to_have_count(0)
+        await expect(row.locator(".thermal-counts")).not_to_be_visible()
+        await fits(panel, editing=False)
+        await summary.click()
+        await expect(counts).to_have_text(["0"] * 3)
+        await expect(row.locator(".thermal-comfort")).to_have_count(0)
+        await expect(row.locator(".thermal-flow")).not_to_be_visible()
+        await row.get_by_text("Circuit de chauffage").click()
+        await expect(row.locator(".thermal-flow")).to_be_visible()
+        for minute in (110, 150, 190, 230, 240):
+            model.observe(Reading(start + minute * 60, 21.3, 22, True, water=50))
+        manager.learning.changed()
+        await expect(live).to_have_count(0)
+        await expect(values).to_have_text(["0,75 °C/h"])
+        await expect(counts).to_have_text(["1", "0", "0"])
+        await expect(summary).to_contain_text("Consigne non atteinte en 4 h")
+        await row.get_by_text("Non atteinte", exact=True).click()
+        await expect(row.locator(".thermal-meta")).to_contain_text(
+            "18,3 °C → 21,3 °C en 4 h"
+        )
+        await fits(panel, editing=False)
         await back.click()
         await expect(total).to_have_text("Apprentissage 0/3 pièces")
         second.interrupt()
@@ -1984,9 +2013,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             rise(second, day + i)
             manager.learning.changed()
             if i == 2:
-                await expect(states.nth(1)).to_have_text("En cours · 3/5")
+                await expect(states.nth(1)).to_have_text("Montées réussies · 3/5")
                 await expect(help_text).to_contain_text(
-                    "Encore au moins 2 montées réussies"
+                    "Encore au moins 2 montées comparables"
                 )
             if i == 4:
                 await expect(states.nth(1)).to_have_text("En cours")
