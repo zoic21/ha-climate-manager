@@ -95,7 +95,7 @@ const css = `
 .heat-view .heat-row>.comparison-row{grid-area:1/1/2/-1}
 .heat-view .heat-track,.heat-view .scale{grid-column:3}
 .heat-view .room-name{min-height:44px}
-.heat-view .learning-status{grid-area:1/2;z-index:1;justify-self:center;--ha-icon-button-size:44px;--mdc-icon-size:20px;color:var(--secondary-text-color)}
+.heat-view .learning-status{grid-area:1/2;z-index:1;place-self:center;--ha-icon-button-size:44px;width:44px;height:44px;--mdc-icon-size:20px;color:var(--secondary-text-color)}
 .heat-view ha-tooltip{--max-width:min(280px,100vw - 24px)}
 .heat-view ha-tooltip strong{display:block;font-weight:500}
 .heat-view ha-tooltip span{display:block;margin-top:4px;font-weight:400}

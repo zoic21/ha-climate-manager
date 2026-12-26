@@ -1112,7 +1112,7 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                         el.parentElement.getBoundingClientRect().right + 1;
                 }""")
             index = 3 if tab == "rooms" else 2
-            await panel.locator(".comparison-row").nth(index).click()
+            await panel.locator(".comparison-row .room-name").nth(index).click()
             picker = panel.locator(".sheet-picker ha-button")
             await expect(picker).to_have_text(rooms[index]["name"])
             for width in (402, 390, 320):
@@ -1753,20 +1753,6 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             comparison.get_by_role("button", name=re.compile("^Séjour · Opérationnel"))
         ).to_be_visible()
         await fits(panel, editing=False)
-        # A separate, finger-sized target between the name and the timeline.
-        assert await rooms_list.last.evaluate(
-            """(row, mobile) => {
-                const box = s => row.querySelector(s).getBoundingClientRect();
-                const status = box('.learning-status'), track = box('.heat-track');
-                const name = box('.room-label'), totals = box('.totals');
-                return status.width >= 44 && status.height >= 44 &&
-                    status.left >= name.right && status.right <= totals.left &&
-                    status.bottom >= name.bottom && status.top <= name.top &&
-                    track.width > 100 && (mobile ? track.top >= status.bottom :
-                        track.left >= status.right && track.right <= totals.left);
-            }""",
-            width < 600,
-        )
         await expect(
             comparison.get_by_role(
                 "button", name="Apprentissage · Séjour · Opérationnel"
@@ -1782,10 +1768,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         else:
             await icons.first.hover()
             await expect(states.first).to_be_in_viewport()
-            await total.hover()
+            await comparison.locator(".legend").hover()
             await expect(states.first).not_to_be_visible()
-            await icons.first.focus()
-            await page.keyboard.press("Tab")
+            await rooms_list.nth(1).locator(".comparison-row").focus()
             await page.keyboard.press("Tab")
         await expect(states.nth(1)).to_be_in_viewport()
         await expect(rooms_list.nth(1).locator("ha-tooltip > span")).to_contain_text(
@@ -1793,10 +1778,23 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await expect(card).to_have_count(0)
         if width < 600:
-            await total.tap()
+            await comparison.locator(".legend").tap()
         else:
             await page.keyboard.press("Escape")
         await expect(states.nth(1)).not_to_be_visible()
+        # A separate, finger-sized target between the name and the timeline.
+        name, status, track, totals = await rooms_list.last.evaluate(
+            """row => ['.room-label', '.learning-status', '.heat-track', '.totals']
+                .map(s => row.querySelector(s).getBoundingClientRect().toJSON())"""
+        )
+        assert status["width"] >= 44 and status["height"] >= 44
+        assert name["right"] <= status["left"] < status["right"] <= totals["left"]
+        assert status["top"] <= name["top"] < name["bottom"] <= status["bottom"]
+        assert track["width"] > 100
+        if width < 600:
+            assert track["top"] >= status["bottom"]
+        else:
+            assert status["right"] <= track["left"] < track["right"] <= totals["left"]
         await rooms_list.nth(1).locator(".room-name").click()
         row = card.locator(".thermal-room")
         summary = row.locator(":scope > summary")

@@ -375,6 +375,7 @@ async def test_resume_analysis(climate_server, monkeypatch):
         panel = await open_panel(page, hass, url, path="/analysis")
         await panel.get_by_role("button", name="6 h", exact=True).click()
         learning = panel.locator(".heat-view .learning-status")
+        hint = panel.locator(".heat-view ha-tooltip strong")
         history = panel.locator(".heat-track span").first
         await expect(learning).to_be_visible()
         await expect(history).to_be_attached()
@@ -382,7 +383,7 @@ async def test_resume_analysis(climate_server, monkeypatch):
         # Remount the panel and drop the socket before its get can resolve.
         # The second interruption happens with all subscriptions already active.
         for remount in (True, False):
-            previous = await learning.element_handle()
+            previous = await hint.element_handle()
             await panel.evaluate(
                 """(el, remount) => {
                     const conn = el.ha.connection;
@@ -395,8 +396,10 @@ async def test_resume_analysis(climate_server, monkeypatch):
                 }""",
                 remount,
             )
-            # The status is populated only after receiving the learning event.
-            await previous.wait_for_element_state("hidden", timeout=10000)
+            # The button stays focusable. Only a fresh learning event replaces its hint.
+            await page.wait_for_function(
+                "el => !el.isConnected", arg=previous, timeout=10000
+            )
             await expect(learning).to_be_visible(timeout=10000)
             await expect(history).to_be_attached()
             await expect(panel.locator(".heat-view .selected")).to_have_text("6 h")
