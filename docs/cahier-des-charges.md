@@ -87,14 +87,15 @@ L’apprentissage observe les cycles habituels, même lorsque le panneau est fer
 **Fiabilité et validation**
 
 - Écarter les périodes perturbées par une ouverture, une intervention manuelle, une commande non confirmée ou un trou de mesure. Un changement de cible interrompt l’épisode précédent. Distinguer les épisodes interrompus des échecs à atteindre la cible.
-- Comparer les épisodes de la même pièce dans des conditions proches, notamment les écarts initiaux à la cible côté pièce et côté vanne, ainsi que la température extérieure. Afficher la proportion de cibles atteintes puis, pour les réussites, la durée médiane et sa dispersion. Signaler les situations trop peu observées pour donner une estimation.
+- Comparer les épisodes de la même pièce dans des conditions proches, notamment les écarts initiaux à la cible côté pièce et côté vanne, ainsi que la température extérieure. Afficher la proportion de cibles atteintes, la durée médiane des réussites et la confiance fondée sur la dispersion des cycles comparables. Signaler les situations trop peu observées pour donner une estimation.
 - Évaluer chaque estimation sur des épisodes plus récents que ceux utilisés pour la calculer. Comparer l’erreur absolue en minutes à celle d’une estimation simple fondée sur la durée médiane de la pièce. Conserver les résultats localement après redémarrage et proposer une remise à zéro par pièce.
 - À événements identiques, vérifier que les commandes envoyées restent identiques avec ou sans apprentissage, y compris si l’historique est absent.
 
 ### 1.2 · Anticipation de la chauffe
 
 - Conserver par défaut l’application de la consigne à l’heure du créneau. Avec l’anticipation activée, cette heure devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 minutes, demander 21 °C à 6 h 15.
-- Anticiper uniquement les hausses de consigne. Estimer la durée par pièce à partir des montées comparables de la 1.1 et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
+- Pour les hausses, anticiper la mise en chauffe sur demande. Estimer la durée par pièce à partir des montées comparables de la 1.1 et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
+- Proposer séparément une baisse anticipée facultative de 30 minutes maximum, limitée à la consigne suivante du planning, si les observations d’inertie et de refroidissement permettent de maintenir le confort.
 - Respecter les ouvertures, les dérogations, le mode maison et les règles. Réévaluer le départ si le planning actif ou la date de retour change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
 - Tant que le mode maison **Nuit** est actif, suspendre toute anticipation. Recalculer la consigne à la sortie effective de ce mode, sans demander d’heure de réveil. Un simple profil **Nuit** dans le planning laisse possible l’anticipation du créneau suivant.
 - Dans **Analyse**, indiquer l’heure visée, la durée estimée, l’heure d’envoi de la consigne et l’heure à laquelle la pièce a atteint la cible. Mesurer l’avance ou le retard et distinguer les montées interrompues des cibles non atteintes.

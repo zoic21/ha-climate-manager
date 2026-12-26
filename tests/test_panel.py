@@ -1868,12 +1868,13 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             for i in range(3)
         ]
         manager.learning.changed()
-        await expect(values).to_have_text(["0,16 °C/h", "+0,7 °C", "+0,5 °C"])
+        await expect(values).to_have_text(["0,16 °C/h", "+0,7 °C"])
         await expect(summary).not_to_contain_text("25 min")
         await expect(counts).to_have_text(["0", "3", "1"])
         metrics = row.locator(".thermal-metrics")
         await expect(metrics).to_be_visible()
         await expect(metrics).to_contain_text("25 min")
+        await expect(metrics).to_contain_text("+0,5 °C")
         await expect(metrics).not_to_contain_text("—")
         await expect(metrics).not_to_contain_text("Prévisions vérifiées")
         second.interrupt()
@@ -1913,7 +1914,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await back.click()
         await expect(states.nth(1)).to_have_text("Cycles utiles · 1/5")
         await rooms_list.first.locator(".heat-track").click()
-        await expect(summary.locator(".thermal-stat")).to_have_count(5)
+        await expect(summary.locator(".thermal-stat")).to_have_count(4)
         await expect(summary).to_contain_text("0 °C")
         await expect(summary).to_contain_text("0,32 °C/h")
         await expect(values.last).to_have_text("3 min")
@@ -1934,7 +1935,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await summary.click()
         groups = row.locator(".thermal-groups")
         await expect(groups).to_contain_text("7 / 7")
-        await expect(groups).to_contain_text("10 à moins de 20 °C (1)")
+        await expect(groups).not_to_contain_text("10 à moins de 20 °C")
         await expect(groups).to_contain_text("0 min")
         await expect(row.locator(".thermal-recent")).to_be_visible()
         await expect(row.locator(".thermal-cycle")).to_have_count(6)
@@ -1950,15 +1951,23 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(recent.locator(".thermal-flow")).to_be_visible()
         await expect(row.locator(".thermal-cycle[open]")).to_have_count(1)
         await expect(recent).to_contain_text("À 15 min → 39 min")
-        await expect(recent).to_contain_text(
-            "Eau au départ 39 °C · Moy. 39 °C · Max. 39 °C"
-        )
-        await expect(recent).to_contain_text("Écart moyen eau–pièce")
-        await expect(recent).to_contain_text(
-            "Autres pièces en chauffe · Moy. 2 · Max. 2"
-        )
+        await expect(recent).to_contain_text("Eau moyenne 39 °C")
+        await expect(recent).not_to_contain_text("Max.")
+        await expect(recent).to_contain_text("Autres pièces en chauffe · Moy. 2")
         await fits(panel, editing=False)
         await row.locator(".thermal-recent").scroll_into_view_if_needed()
+        model.interrupt()
+        now = time.time()
+        model.observe(Reading(now - 660, 18, 18, False))
+        model.observe(Reading(now - 600, 18, 20, True))
+        manager.learning.changed()
+        await expect(summary).to_contain_text("Consigne vers")
+        await expect(summary).to_contain_text("Confiance moyenne")
+        model.observe(Reading(now + 1260, 18, 20, True, water=20))
+        manager.learning.changed()
+        await expect(summary).to_contain_text("Chauffe insuffisante")
+        await expect(summary).to_contain_text("Vérifiez le circuit")
+        await fits(panel, editing=False)
         await row.get_by_role("button", name="Réinitialiser").click()
         await (
             panel.locator("ha-dialog")
@@ -2084,7 +2093,9 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
         await expect(drawer.get_by_text("Anticipation de la chauffe")).to_be_visible()
         advance = drawer.get_by_role("spinbutton", name="Avance maximale")
         await expect(advance).to_have_count(0)
-        await drawer.locator("ha-switch").click()
+        await drawer.locator("ha-switch").first.click()
+        await drawer.locator("ha-switch").last.click()
+        await expect(drawer).to_contain_text("30 min au maximum")
         await expect(advance).to_have_attribute("aria-valuenow", "2")
         await drawer.locator("ha-control-number-buttons .minus").click()
         await expect(advance).to_have_attribute("aria-valuenow", "1.5")
@@ -2102,6 +2113,7 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
         await expect(panel.locator(".room-settings")).to_be_visible()
         await expect(page).to_have_url(url + "/climate-manager/rooms/room_0")
         saved = manager.config["rooms"][0]
+        assert saved["prestop"] is True
         assert saved["preheat"] is True and saved["preheat_max"] == 1.5
         now = time.time()
         manager.learning.comfort[r["id"]].rows.append(
@@ -2200,6 +2212,7 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         learning.changed()
         await expect(drawer).to_contain_text("Encore 18 min environ")
         await expect(drawer).to_contain_text("6 cycles comparables")
+        await expect(drawer).to_contain_text("Confiance moyenne")
         await expect(drawer.get_by_text("0 min", exact=True)).to_be_visible()
         await expect(
             drawer.get_by_role("button", name="Voir l’analyse")

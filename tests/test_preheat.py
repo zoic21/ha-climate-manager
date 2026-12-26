@@ -467,3 +467,144 @@ async def test_no_preheat_for_a_skipped_spring_slot(conditions_hass):
         assert status["target"] == 18 and "preheat" not in status
     finally:
         planner.conditions.close()
+
+
+def test_prestop_requires_both_inertia_and_current_cooling():
+    model = RoomModel()
+    point = Reading(10 * DAY, 20.9, 21, True, outdoor=1)
+    for i in range(5):
+        model.history["peaks"].append(dict(time=i, lag=20, gain=0.4))
+        model.history["cooling"].append(dict(time=i, air=21, outdoor=1, rate=0.6))
+    assert model.can_coast(point, 20 * 60)
+    assert not model.can_coast(point, 21 * 60)
+    assert not model.can_coast(point, 5 * 60)
+    assert not model.can_coast(Reading(10 * DAY, 20.9, 21, True), 20 * 60)
+    assert not model.can_coast(Reading(10 * DAY, 20.9, 21, False, outdoor=1), 20 * 60)
+    assert not model.can_coast(Reading(10 * DAY, 20.5, 21, True, outdoor=1), 20 * 60)
+    assert not model.can_coast(Reading(10 * DAY, 20.9, 21, True, outdoor=-20), 20 * 60)
+    peak = model.history["peaks"].pop()
+    assert not model.can_coast(point, 20 * 60)
+    model.history["peaks"].append(peak)
+    model.history["cooling"].pop()
+    assert not model.can_coast(point, 20 * 60)
+
+
+@pytest.mark.asyncio
+async def test_only_advance_a_scheduled_drop_in_auto(conditions_hass):
+    hass = conditions_hass
+    config = settings()
+    r = config["rooms"][0]
+    r.update(delay=0, rules=room(0)["rules"][:1])
+    r["prestop"] = 1
+    with pytest.raises(ValueError):
+        validate(config)
+    r["prestop"] = True
+    assert _parse(export_yaml(config)) == config
+    set_state = hass.states.async_set
+    set_state("input_select.mode", "Présent")
+    set_state("binary_sensor.window", "off")
+    set_state("switch.plug_0", "off")
+    p = Planner(config, r)
+    await p.prepare(hass)
+
+    def at(minutes, forced=None):
+        def stop(room, stamp, change, target, following):
+            assert change == DUE + timedelta(hours=1)
+            assert target == 21 and following == 18
+            return True
+
+        return p.evaluate(
+            DUE + timedelta(minutes=minutes), hass.states.get, forced, stop=stop
+        )
+
+    try:
+        assert at(-10)[0]["source"] == "schedule"
+        assert at(29)[0]["target"] == 21
+        status, slot, deadline = at(30)
+        assert slot == "home" and p.explain()["planned"] == 21
+        assert status["source"] == "prestop" and status["target"] == 18
+        assert status["command"] == {"hvac_mode": "heat", "temperature": 18}
+        assert deadline == (DUE + timedelta(minutes=35)).timestamp()
+        assert at(60)[0]["source"] == "schedule"
+        assert at(45, "home")[0]["source"] == "forced"
+        set_state("input_select.mode", "Nuit")
+        assert at(45)[0]["source"] == "night"
+        set_state("input_select.mode", "Absent")
+        assert at(45)[0]["source"] == "away"
+        set_state("input_select.mode", "Présent")
+        set_state("switch.plug_0", "on")
+        assert at(45)[0]["source"] == "rule"
+        set_state("switch.plug_0", "off")
+        set_state("binary_sensor.window", "on")
+        assert at(45)[0]["target"] == "off"
+        set_state("binary_sensor.window", "off")
+        del r["prestop"]
+        assert at(45)[0]["target"] == 21
+    finally:
+        p.conditions.close()
+
+
+@pytest.mark.asyncio
+async def test_live_prestop_holds_after_echo_and_restores_comfort(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    key, climate = r["id"], r["climate"]
+    r.update(prestop=True, rules=[], temperature_sensor="sensor.wall")
+    now = dt_util.now()
+    due = now + timedelta(minutes=15)
+    end = due.hour * 60 + due.minute
+    week = [[] for _ in range(7)]
+    if due.date() != now.date():
+        week[now.weekday()] = [{"start": 0, "end": 1440, "target": "home"}]
+    if end:
+        week[due.weekday()] = [{"start": 0, "end": end, "target": "home"}]
+    r["plans"][0]["week"] = week
+    attrs = {
+        **hass.states.get(climate).attributes,
+        "temperature": 21,
+        "hvac_action": "heating",
+    }
+    hass.states.async_set(climate, "heat", attrs)
+    hass.states.async_set("sensor.wall", "20.9")
+    hass.states.async_set("sensor.garden", "1")
+    await manager.replace(
+        0,
+        {**manager.config, "outdoor_temperature_sensor": "sensor.garden", "rooms": [r]},
+    )
+    await hass.async_block_till_done()
+    orders = []
+
+    async def record(call):
+        orders.append(call.data["temperature"])
+
+    hass.services.async_register("climate", "set_temperature", record)
+    model = manager.learning.models[key]
+    assert manager.ctrl.status[key]["source"] == "schedule"
+    for i in range(5):
+        model.history["peaks"].append(dict(time=i, lag=20, gain=0.5))
+        model.history["cooling"].append(dict(time=i, air=21, outdoor=1, rate=0.4))
+    await manager.ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["source"] == "prestop" and orders == [18]
+    await manager.ctrl.async_recalculate()
+    hass.states.async_set(
+        climate, "heat", dict(attrs, temperature=18, hvac_action="idle")
+    )
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["source"] == "prestop" and orders == [18]
+    hass.states.async_set("sensor.wall", "20.7")
+    await manager.ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["source"] == "schedule" and orders == [18, 21]
+    hass.states.async_set(climate, "heat", attrs)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.wall", "20.9")
+    await manager.ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["source"] == "schedule" and orders == [18, 21]
+    await manager.ctrl.async_mode(key, True)
+    hass.states.async_set("sensor.wall", "21")
+    await manager.ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["manual"] and orders == [18, 21]

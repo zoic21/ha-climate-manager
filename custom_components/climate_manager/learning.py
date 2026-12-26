@@ -182,10 +182,11 @@ def _reading(room, config, get, stamp, target, live, others=None):
         air,
         target,
         _activity(climate),
-        valve,
+        valve if probe else None,
         _sensor(get, config.get(OUTDOOR)),
         _sensor(get, config.get(WATER)),
         others,
+        min(stamp, reported.timestamp()),
     )
 
 
@@ -240,6 +241,23 @@ def _replay_day(hass, config, specs, models, states, start, end):
             )
 
 
+def _live_state(model):
+    """Compare visible changes without pushing every boiler event to the panel."""
+    reading, rise = model.previous, model.rise
+    cooling = (
+        (reading.air, reading.outdoor) if reading and model.history["cooling"] else None
+    )
+    return (
+        reading is not None,
+        cooling,
+        model.slow_heating,
+        rise.start.time if rise else None,
+        rise.reached if rise else None,
+        rise.revised if rise else None,
+        (rise.progress["gain"], len(rise.levels)) if rise and rise.progress else None,
+    )
+
+
 class Learning:
     def __init__(self, manager):
         self.manager = manager
@@ -248,6 +266,7 @@ class Learning:
         self.models = {}
         self.comfort = {}
         self.plans = {}
+        self.last_stop = {}
         self.rooms = {}
         self.listeners = []
         self.watch = None
@@ -366,6 +385,7 @@ class Learning:
         self.config, self.rooms, self.models = config, rooms, models
         self.comfort = comfort
         self.plans.clear()
+        self.last_stop.clear()
         self.loading.intersection_update(rooms)
         if watched:
             water = config.get(WATER)
@@ -432,6 +452,38 @@ class Learning:
 
         return self.comfort[key].plan(stamp, due, target, vacation, limit, predict)
 
+    def plan_stop(self, room, stamp, change, target, following):
+        key = room["id"]
+        previous = self.manager.ctrl.status.get(key, {})
+        if (
+            key in self.loading
+            or previous.get("manual") is not False
+            or previous.get("error")
+            or not previous.get("enabled")
+        ):
+            return False
+        get = self.hass.states.get
+        point = _reading(room, self.manager.config, get, stamp, target, True)
+        if not point or get(room["climate"]).state != "heat":
+            return False
+        active = previous.get("source") == "prestop"
+        if active:
+            if (
+                previous["next"] != change.isoformat()
+                or previous["target"] != following
+            ):
+                return False
+        elif (
+            self.last_stop.get(key) == change.isoformat()
+            or previous.get("pending")
+            or previous.get("target") != target
+            or _degrees(get(room["climate"]).attributes.get("temperature")) != target
+        ):
+            return False
+        return self.models[key].can_coast(
+            point, change.timestamp() - stamp, active=active
+        )
+
     def sent(self, key, plan, stamp):
         self.comfort[key].sent(plan, stamp)
         self.changed()
@@ -453,12 +505,8 @@ class Learning:
         dirty = update = False
         for key in keys:
             model = self.models[key]
-            previous = model.rise
+            before = _live_state(model)
             skipped = model.last_skipped
-            revised = previous.revised if previous else None
-            progress = previous.progress if previous else None
-            levels = len(previous.levels) if previous else 0
-            active = model.previous is not None
             dirty |= _observe(
                 model,
                 self.rooms[key],
@@ -468,26 +516,19 @@ class Learning:
                 ctrl.status.get(key),
                 live=True,
             )
+            update |= before != _live_state(model) or (
+                refresh and model.rise is not None
+            )
             dirty |= skipped is not model.last_skipped
             status = ctrl.status.get(key, {})
+            if status.get("source") == "prestop":
+                # Once comfort is restored, never alternate setpoints for this slot.
+                self.last_stop[key] = status["next"]
             if self.comfort[key].rows:
                 dirty |= self.comfort[key].observe(stamp, status, model.previous)
             if self.plans.get(key) != status.get("preheat"):
                 self.plans[key] = status.get("preheat")
                 update = True
-            update |= previous is not model.rise or active != (
-                model.previous is not None
-            )
-            if model.rise:
-                # Push new gains immediately. A water report alone need not
-                # refresh the panel just because a few seconds have passed.
-                current = model.rise.progress
-                update |= (
-                    refresh
-                    or revised is not model.rise.revised
-                    or (current is not None and levels != len(model.rise.levels))
-                    or (progress and progress["gain"]) != (current and current["gain"])
-                )
         if dirty:
             self.changed()
         elif update:
@@ -532,7 +573,7 @@ class Learning:
         self.models[key] = RoomModel()
         self.comfort[key] = Comfort()
         self.loading.discard(key)
-        if self.rooms[key].get("preheat"):
+        if self.rooms[key].get("preheat") or self.rooms[key].get("prestop"):
             await self.manager.ctrl.async_recalculate(key)
         self.sample([key], dt_util.utcnow().timestamp())
         await self.store.async_save(self.data())

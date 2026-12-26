@@ -405,12 +405,14 @@ class Controller:
             planner = self.planners[key]
             state = self.hass.states.get
             strategy = planner.strategy
-            predict = (
-                self.learning.plan_start if self.learning and self.enabled else None
-            )
+            learning = self.learning if self.enabled else None
             previous_rules = planner.rule_codes
             status, slot, deadline = planner.evaluate(
-                now, state, self.forced.get(key), predict
+                now,
+                state,
+                self.forced.get(key),
+                learning.plan_start if learning else None,
+                learning.plan_stop if learning else None,
             )
             climate = planner.room["climate"]
             device = state(climate)

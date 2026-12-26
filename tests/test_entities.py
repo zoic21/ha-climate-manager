@@ -98,8 +98,8 @@ async def test_devices_and_profile_lifecycle(house):
     assert parent.name == "Climate Manager" and bureau.via_device_id == parent.id
     assert bureau.name == "Climate Manager Bureau"
     assert len(er.async_entries_for_device(entities, parent.id)) == 6
-    assert len(er.async_entries_for_device(entities, bureau.id)) == 15
-    assert len(er.async_entries_for_config_entry(entities, entry.entry_id)) == 36
+    assert len(er.async_entries_for_device(entities, bureau.id)) == 16
+    assert len(er.async_entries_for_config_entry(entities, entry.entry_id)) == 38
     assert hass.states.get("sensor.climate_manager_pieces_pilotees").state == "2"
     assert hass.states.get(SOURCE).state == "schedule"
     assert hass.states.get("sensor.climate_manager_bureau_profil_actif").state == "idle"
@@ -335,3 +335,32 @@ async def test_rename_keeps_entity_and_override(house):
     assert hass.states.get(SOURCE).attributes["profile"] == "home"
     await call(TEMP, "set_value", value=22)
     assert manager.config["rooms"][0]["profiles"]["home"]["temperature"] == 22
+
+
+@pytest.mark.asyncio
+async def test_slow_heating_is_independent_of_control_faults(house):
+    from test_learning import rise
+
+    from custom_components.climate_manager.thermal import DAY, MINUTE, Reading
+
+    hass, entry, orders, call = house
+    learning = entry.runtime_data.learning
+    model = learning.models["bureau"]
+    model.interrupt()
+    for day in range(5):
+        rise(model, day, heating=True)
+    entity = "binary_sensor.climate_manager_bureau_chauffe_insuffisante"
+    assert hass.states.get(entity).state == "off"
+    for t in (0, 35):
+        model.observe(Reading(6 * DAY + t * MINUTE, 18, 20, True, water=21))
+    learning.changed()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).state == "on"
+    assert hass.states.get(entity).attributes["reason"] == "cold_water"
+    assert (
+        hass.states.get("binary_sensor.climate_manager_bureau_defaut_de_pilotage").state
+        == "off"
+    )
+    await call(AUTO, "turn_off")
+    assert hass.states.get(entity).state == "off"
+    assert not orders

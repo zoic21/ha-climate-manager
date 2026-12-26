@@ -24,6 +24,7 @@ const sources = {
   vacation: "Vacances",
   anticipation: "Retour anticipé",
   preheat: "Chauffe anticipée",
+  prestop: "Baisse anticipée",
   window: "Fenêtre ouverte",
   rule: "Règle",
   manual: "Manuel",
@@ -339,6 +340,8 @@ function roomIcon(hass, room) {
   return "mdi:home-thermometer-outline";
 }
 
+const confidence = { low: "faible", medium: "moyenne", high: "élevée" };
+
 // Durations are measured from the confirmed start, even for a revised forecast.
 function roomProgress(data, status, air, device, now, time) {
   const { target } = status;
@@ -350,6 +353,11 @@ function roomProgress(data, status, air, device, now, time) {
       description: "L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.",
     };
   }
+
+  if (data.slow_heating) return {
+    glyph: "alert-outline", label: "Chauffe insuffisante", title: "Montée plus lente que prévu",
+    description: "Vérifiez le circuit de chauffage et la vanne de cette pièce.",
+  };
 
   if (data.started != null) {
     if (air >= target) return {
@@ -1203,7 +1211,7 @@ class ClimateManagerPanel extends HTMLElement {
               sensorTemperature,
               profile: (key) => profile(current, key),
               temperatureColor,
-              sources,
+              sources, confidence,
               alertBox,
               localTime,
             });
@@ -1835,7 +1843,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   pilot(r, creating = false) {
     const data = { name: r.name, climate: r.climate };
-    let enabled = !!r.preheat, maximum = r.preheat_max ?? 2, advance = r.advance;
+    let stop = !!r.prestop, enabled = !!r.preheat, maximum = r.preheat_max ?? 2, advance = r.advance;
     this.openDetail(
       creating ? "Ajouter une pièce" : "Pilotage",
       () => [
@@ -1859,6 +1867,11 @@ class ClimateManagerPanel extends HTMLElement {
           this.stepper("Avance maximale", maximum, "h", { min: 0.5, max: 4, step: 0.5 }, (v) => (maximum = v)),
           note("La pièce vise la consigne à l’heure du créneau. Sans estimation fiable, le planning garde ses horaires. Le mode maison Nuit suspend l’anticipation."),
         ] : []),
+        this.selector("Baisse anticipée", { boolean: {} }, stop, (value) => {
+          stop = value;
+          this.render();
+        }),
+        ...(stop ? [note("Si l’inertie suffit, la prochaine baisse du planning peut avancer de 30 min au maximum.")] : []),
         el("h3", "", "Retour de vacances"),
         ...(r.assignments.vacation ? [
           this.stepper("Avance fixe", advance, "h", { min: 0, max: 24, step: 0.5 }, (v) => (advance = v)),
@@ -1879,6 +1892,8 @@ class ClimateManagerPanel extends HTMLElement {
           return "Ce thermostat appartient déjà à une pièce.";
         Object.assign(r, data, { name: data.name.trim() });
         if (r.assignments.vacation) r.advance = advance;
+        if (stop) r.prestop = true;
+        else delete r.prestop;
         if (enabled) {
           r.preheat = true;
           r.preheat_max = maximum;
@@ -2372,7 +2387,7 @@ class ClimateManagerPanel extends HTMLElement {
       if (!this.detail || this.detail.apply) return;
       const forecast = data.revised ?? data.current;
       const stats = forecast && !status.contact && data.observing
-        ? (data.revised ? "Prévision révisée sur " : "Prévision basée sur ") + forecast.matches + " cycles comparables."
+        ? (data.revised ? "Prévision révisée sur " : "Prévision basée sur ") + forecast.matches + " cycles comparables · Confiance " + confidence[forecast.confidence]
         : data.count ? "Consignes atteintes · " + data.reached + " sur " + data.count
         : data.partials ? "Vitesse mesurée sur " + data.partials + (data.partials === 1 ? " montée partielle." : " montées partielles.")
         : "En attente d’une première montée en température.";
@@ -2412,9 +2427,10 @@ class ClimateManagerPanel extends HTMLElement {
     });
     const n = r.contacts.length;
     const device = this.ha.states[r.climate]?.attributes.friendly_name || r.climate;
-    const anticipation = r.preheat
-      ? "Anticipation jusqu’à " + (r.preheat_max ?? 2).toLocaleString("fr-FR") + " h"
-      : "Anticipation désactivée";
+    const anticipation = [
+      r.preheat && "Chauffe anticipée jusqu’à " + (r.preheat_max ?? 2).toLocaleString("fr-FR") + " h",
+      r.prestop && "Baisse anticipée",
+    ].filter(Boolean).join(" · ") || "Anticipation désactivée";
     const sheet = grid(
       el(
         "ha-card",

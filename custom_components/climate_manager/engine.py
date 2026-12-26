@@ -311,7 +311,7 @@ class Planner:
         # During a vacation the fixed fallback and the learned lead never add up.
         return current
 
-    def evaluate(self, now, get_state, forced=None, predict=None):
+    def evaluate(self, now, get_state, forced=None, predict=None, stop=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
         room, profiles = self.room, self.room["profiles"]
         assignments = room["assignments"]
@@ -418,6 +418,32 @@ class Planner:
                 (change, following),
                 end,
             )
+        if (
+            room.get("prestop")
+            and stop
+            and change
+            and decision.source == "schedule"
+            and not match
+            and not status["error"]
+            and (not self.mode or self.present)
+            and next_target < target
+            and change.timestamp() > stamp
+            and datetime.fromtimestamp(change.timestamp(), now.tzinfo) == change
+        ):
+            window = change.timestamp() - 1800
+            if stamp < window:
+                deadlines.append(window)
+            else:
+                deadlines.append((int(stamp) // 300 + 1) * 300)
+                if not self._rule(get_state, following, stamp) and stop(
+                    room, stamp, change, target, next_target
+                ):
+                    decision = Decision(
+                        "prestop",
+                        next_profile,
+                        next_target,
+                        self.strategy.command(next_target),
+                    )
         decision.publish(status)
         return status, slot, min(deadlines)
 

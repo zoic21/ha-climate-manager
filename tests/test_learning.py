@@ -85,9 +85,9 @@ def test_time_weighted_heat_excludes_idle_missing_and_confirmation():
     row = model.history["cycles"][0]
     assert row["minutes"] == 20 and row["heating_minutes"] == 17
     assert row["water_minutes"] == 15
-    assert row["water_mean"] == 44 and row["water_max"] == 50
+    assert row["water_mean"] == 44 and "water_max" not in row
     assert row["water_delta"] == 24.97  # (2×12 + 8×31 + 5×20.5) / 15
-    assert row["others_mean"] == 2.12 and row["others_max"] == 3
+    assert row["others_mean"] == 2.12 and "others_max" not in row
     assert row["delta_15"] == 27.2 and row["others_15"] == 2.17
     assert RoomModel(model.history).summary()["recent"] == [row]
 
@@ -126,7 +126,7 @@ def test_review_compares_only_the_first_fifteen_minutes_and_keeps_initial_error(
     assert live["current"]["minutes"] == 45
     assert live["revised"]["minutes"] == 30 and live["revised"]["matches"] == 5
     row = model.history["cycles"][-1]
-    assert row["delta_15"] == 35 and row["water_max"] == 75
+    assert row["delta_15"] == 35 and row["gain_15"] == 0.467
     assert row["estimate"] == 45 and row["revised_estimate"] == 30
     stats = model.summary()
     assert stats["paired"] == 1
@@ -140,7 +140,7 @@ def test_old_cycles_and_unknown_activity_keep_their_own_baselines():
         rise(model, day)
     row = model.history["cycles"][-1]
     assert row["heating_minutes"] is None and row["water_mean"] == 39
-    assert row["others_max"] is None and row["reported_15"] == 0
+    assert row["others_mean"] is None and row["reported_15"] == 0
     rise(model, 5, heating=True)
     assert model.history["cycles"][-1]["revised_estimate"] is None
     old = {
@@ -150,9 +150,9 @@ def test_old_cycles_and_unknown_activity_keep_their_own_baselines():
     assert restored.summary()["count"] == 1
     rise(restored, 7, water=None, others=0)
     row = restored.history["cycles"][-1]
-    assert row["water_mean"] is row["water_delta"] is row["water_max"] is None
-    assert row["others_mean"] == row["others_max"] == 0
-    assert "delta_15" not in row
+    assert row["water_mean"] is row["water_delta"] is None
+    assert row["others_mean"] == 0
+    assert row["delta_15"] is None and row["gain_15"] == 0.4
 
 
 @pytest.mark.parametrize(
@@ -282,7 +282,13 @@ def test_forecast_uses_only_previous_comparable_cycles():
     assert rise(model, 6, 25, water=60) is None
     assert rise(model, 7, 26, valve=20) is None
     prediction = rise(model, 8, 48)
-    assert prediction == {"matches": 5, "minutes": 40, "baseline": 38.5}
+    assert prediction == {
+        "matches": 5,
+        "minutes": 40,
+        "baseline": 38.5,
+        "confidence": "medium",
+        "spread": 1,
+    }
     stats = model.summary()
     assert stats["count"] == stats["reached"] == 9
     assert stats["delay"] == 10 and stats["tested"] == 1
@@ -312,7 +318,13 @@ def test_inclusive_matching_limits_and_past_only_baseline():
     replay = RoomModel(model.history)
     replay.observe(Reading(6 * DAY - MINUTE, 18.9, 18, None))
     replay.observe(Reading(6 * DAY, 18.9, 20, None, 18.25, 8, 45))
-    assert replay.summary()["current"] == {"matches": 6, "minutes": 35, "baseline": 35}
+    assert replay.summary()["current"] == {
+        "matches": 6,
+        "minutes": 40,
+        "baseline": 35,
+        "confidence": "medium",
+        "spread": 10,
+    }
 
 
 def test_durations_rates_and_dispersion_are_in_minutes_and_degrees_per_hour():
@@ -332,7 +344,7 @@ def test_first_idle_observation_starts_settling_and_uses_actual_duration():
     stats = model.summary()
     # A drop of 0.75 °C in 75 minutes after the 30-minute settling period.
     assert stats["cooling"] == 0.6 and stats["rests"] == 1
-    assert stats["cooling_by_gap"][2] == {"count": 1, "rate": 0.6}
+    assert stats["cooling_now"] is None and stats["cooling"] == 0.6
     assert stats["peaks"] == 0
 
 
@@ -410,6 +422,7 @@ def test_bathroom_slot_ends_before_target(valve_first):
         )
 
     sample(-1, 18.2, 17, 17, "idle")
+    assert model.previous.valve is None and model.previous.air == 18.2
     for minute, air in ((0, 18.2), (40, 19.8), (80, 21), (105, 21.6)):
         sample(minute, air, 22, 22)
     target, actual = (22, 18) if valve_first else (18, 22)
@@ -572,7 +585,13 @@ def test_partial_levels_predict_the_requested_temperature_once_per_cycle():
     model.observe(point(6, -1, 18.3, 18))
     model.observe(point(6, 0, 18.3, 20))
     model.observe(point(6, 15, 19, 20))
-    expected = {"matches": 5, "minutes": 40, "baseline": 40}
+    expected = {
+        "matches": 5,
+        "minutes": 40,
+        "baseline": 40,
+        "confidence": "medium",
+        "spread": 0,
+    }
     assert model.summary()["current"] == model.summary()["revised"] == expected
     model.observe(point(6, 43, 20, 20))
     model.observe(point(6, 48, 20, 20))
@@ -626,7 +645,13 @@ def test_mix_of_real_targets_and_levels_keeps_the_success_ratio_per_target():
     # With a half-degree tolerance a complete cycle could match twice.
     model.observe(Reading(5 * DAY - MINUTE, 18, 18, False))
     model.observe(Reading(5 * DAY, 18, 20, True))
-    assert model.summary()["current"] == {"matches": 5, "minutes": 20, "baseline": 20}
+    assert model.summary()["current"] == {
+        "matches": 5,
+        "minutes": 20,
+        "baseline": 20,
+        "confidence": "medium",
+        "spread": 0,
+    }
     # Only three cycles reached 20.5, even though 20 is within the old tolerance.
     assert model.predict(Reading(6 * DAY, 18, 20.5, False)) is None
     for day in (6, 7):
@@ -770,7 +795,7 @@ def test_inertia_cooling_and_unknown_activity():
     assert stats["gain"] == 0.4 and stats["lag"] == 15
     assert stats["overshoot"] == 0.3 and stats["peaks"] == 1
     assert stats["cooling"] == 0.5 and stats["rests"] == 1
-    assert stats["cooling_by_gap"][1] == {"count": 1, "rate": 0.5}
+    assert stats["cooling_now"] is None and stats["cooling"] == 0.5
 
 
 def test_global_sensors_are_optional_and_portable():
@@ -1022,8 +1047,157 @@ async def test_seed_from_recorder_once(climate_server):
     stats = observer.summary()["room_0"]
     assert stats["minutes"] == pytest.approx(40, abs=0.1)
     assert stats["recent"][0]["outdoor"] == 4
-    assert stats["recent"][0]["water_max"] == 50
+    assert "water_max" not in stats["recent"][0]
     assert stats["recent"][0]["water_mean"] == pytest.approx(41.43, abs=0.02)
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.learning.replay is None
     assert entry.runtime_data.learning.summary()["room_0"]["count"] == 1
+
+
+def test_only_air_readings_time_levels_and_review():
+    start = dt_util.utcnow()
+    room = {
+        "id": "office",
+        "climate": "climate.office",
+        "temperature_sensor": "sensor.air",
+        "contacts": [],
+    }
+    cfg = {"rooms": [room], WATER: "sensor.flow"}
+
+    def cycle(extra):
+        model = RoomModel()
+        states = {}
+        for minute in (-1, 0, *extra, 20, 25, 30):
+            stamp = start + timedelta(minutes=minute)
+            target = 18 if minute in (-1, 30) else 21
+            if minute in (-1, 0, 30):
+                states[room["climate"]] = State(
+                    room["climate"],
+                    "heat",
+                    {
+                        "temperature": target,
+                        "current_temperature": 18.5,
+                        "hvac_action": "heating",
+                    },
+                    last_updated=stamp,
+                    last_reported=stamp,
+                )
+            if minute in (-1, 20):
+                states["sensor.air"] = State(
+                    "sensor.air",
+                    "18" if minute < 0 else "19",
+                    last_updated=stamp,
+                    last_reported=stamp,
+                )
+            states["sensor.flow"] = State(
+                "sensor.flow", str(40 + minute), last_updated=stamp, last_reported=stamp
+            )
+            _observe(
+                model,
+                room,
+                cfg,
+                states.get,
+                stamp.timestamp(),
+                {"target": target, "actual": target, "manual": False},
+                live=True,
+            )
+            if 15 <= minute < 20:
+                assert "gain_15" not in model.rise.early
+        row = model.history["partials"][0]
+        assert row["valve"] == 18.5
+        assert row["gain_15"] == 0.75
+        return row["levels"]
+
+    assert cycle([]) == cycle([5, 10, 15, 19]) == {"18.5": 10, "19.0": 20}
+
+
+@pytest.mark.parametrize("water", [None, 48])
+def test_review_changes_only_remaining_time_with_actual_gain(water):
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day, 45, water=water, heating=True)
+    for air, expected in ((18.4, 45), (18, 52.5), (19.9, 30)):
+        current = RoomModel(model.history)
+        for t, temp in ((-1, 18), (0, 18), (15, air)):
+            current.observe(
+                Reading(
+                    6 * DAY + t * MINUTE,
+                    temp,
+                    18 if t < 0 else 20,
+                    True,
+                    18.5,
+                    4,
+                    water,
+                )
+            )
+        stats = current.summary()
+        assert stats["current"]["minutes"] == 45
+        assert stats["revised"]["minutes"] == expected
+        assert stats["count"] == 5
+    for row in model.history["cycles"]:
+        del row["gain_15"]
+    rise(model, 7, 45, water=water, heating=True)
+    latest = model.history["cycles"][-1]
+    assert latest["estimate"] == 45 and latest["revised_estimate"] is None
+
+
+def test_forecast_recency_confidence_and_cooling():
+    model = RoomModel()
+    for i, day in enumerate((0, 1, 2, 60, 61)):
+        rise(model, day, 60 if i < 3 else 30)
+    assert rise(model, 62, 30)["minutes"] == 30
+    for day in range(63, 67):
+        rise(model, day, 30)
+    assert rise(model, 67, 30)["confidence"] == "high"
+    varied = RoomModel()
+    for day, duration in enumerate((25, 28, 40, 55, 59)):
+        rise(varied, day, duration)
+    assert rise(varied, 6)["confidence"] == "low"
+
+    rows = model.history["cooling"]
+    for gap in (1, 5, 10, 15, 20):
+        rows.append(dict(time=gap, air=20, outdoor=20 - gap, rate=0.02 * gap))
+    point = Reading(70 * DAY, 20, 20, False, outdoor=10)
+    model.observe(point)
+    assert model.summary()["cooling_now"] is None
+    rows.append(dict(time=30, air=20, outdoor=0, rate=4))
+    assert model.summary()["cooling_now"] == 0.2
+    model.observe(Reading(point.time + MINUTE, 20, 20, False, outdoor=0))
+    assert model.summary()["cooling_now"] == 0.4
+    model.observe(Reading(point.time + 2 * MINUTE, 20, 20, False, outdoor=23))
+    assert model.summary()["cooling_now"] == 0
+    model.interrupt()
+    assert model.summary()["cooling_now"] is None
+
+
+def test_slow_heat_needs_independent_cycles_and_uninterrupted_activity():
+    model = RoomModel()
+    for day in range(4):
+        rise(model, day, heating=True)
+
+    def sample(day, minute, air=18, heating=True, water=None):
+        model.observe(
+            Reading(day * DAY + minute * MINUTE, air, 20, heating, 18.5, 4, water)
+        )
+        return model.slow_heating
+
+    assert sample(5, 0) is sample(5, 40) is None
+    rise(model, 6, heating=True)
+    assert sample(7, 0) is sample(7, 29) is None
+    model.observe(
+        Reading(7 * DAY + 30 * MINUTE, 18, 20, True, air_time=7 * DAY + 25 * MINUTE)
+    )
+    assert model.slow_heating is None  # A timer alone cannot prove stagnation.
+    assert sample(7, 30, water=19) == "cold_water"
+    assert sample(7, 31, water=47) == "warm_water"
+    assert sample(7, 32, air=18.3) is None
+    assert sample(7, 33, heating=False) is None
+    assert sample(7, 35) is sample(7, 62) is None
+    assert sample(7, 66) == "slow"
+    assert sample(7, 67, heating=None) is None
+    assert sample(7, 68) is sample(7, 118) is None
+    assert sample(7, 150) == "slow"
+    model.pending_drop(Reading(7 * DAY + 151 * MINUTE, 18, 17, False))
+    assert model.slow_heating is None
+    model.interrupt("opening")
+    assert model.check is None
