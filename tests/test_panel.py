@@ -1742,10 +1742,10 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         comparison = panel.locator(".heat-view")
         rooms_list = comparison.locator(".comparison-row")
         states = comparison.locator(".learning-status")
-        total = comparison.locator(".learning-total strong")
+        total = comparison.locator(".learning-total")
         back = panel.get_by_role("button", name="Toutes les pièces", exact=True)
         card = panel.locator(".thermal")
-        await expect(total).to_have_text("1/3 pièces opérationnelles")
+        await expect(total).to_have_text("Apprentissage 1/3 pièces")
         await expect(states).to_have_text(["Opérationnel", "En attente", "En pause"])
         await expect(card).to_have_count(0)
         await expect(
@@ -1869,7 +1869,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         assert second.summary()["partials"] == 1
         await expect(row.locator(".thermal-cycle")).to_have_count(0)
         await back.click()
-        await expect(total).to_have_text("0/3 pièces opérationnelles")
+        await expect(total).to_have_text("Apprentissage 0/3 pièces")
         second.interrupt()
         day = int(time.time() // 86400) - 6
         for i in range(6):
@@ -1879,13 +1879,13 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
                 await expect(states.nth(1)).to_have_text("En cours · 3/5")
             if i == 4:
                 await expect(states.nth(1)).to_have_text("En cours")
-                await expect(total).to_have_text("0/3 pièces opérationnelles")
+                await expect(total).to_have_text("Apprentissage 0/3 pièces")
         await expect(states.nth(1)).to_have_text("Opérationnel")
-        await expect(total).to_have_text("1/3 pièces opérationnelles")
+        await expect(total).to_have_text("Apprentissage 1/3 pièces")
         for period in ("6 h", "7 j"):
             await comparison.get_by_role("button", name=period, exact=True).click()
             await expect(comparison.locator(".selected")).to_have_text(period)
-            await expect(total).to_have_text("1/3 pièces opérationnelles")
+            await expect(total).to_have_text("Apprentissage 1/3 pièces")
             await expect(states.nth(1)).to_have_text("Opérationnel")
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()

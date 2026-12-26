@@ -92,8 +92,8 @@ const css = `
 .heat-view .compare-grid{grid-template-columns:max(200px,24%) minmax(0,1fr) 120px 18px;padding:10px 4px}
 .heat-view .room-symbol{border-radius:50%;background:color-mix(in srgb,var(--primary-color) 12%,transparent);color:var(--primary-color)}
 .heat-view .legend{justify-content:center;padding-inline:0}
-.learning-total{font-size:14px;color:var(--secondary-text-color);display:flex;flex-wrap:wrap;gap:2px 6px}
-.learning-total strong{font-weight:500}
+.learning-total{font-size:14px;color:var(--secondary-text-color)}
+.learning-total strong{font-weight:500;white-space:nowrap}
 .inspection .learning-status{display:flex;gap:5px;align-items:center;font-weight:400;line-height:1.4;margin-top:2px;--mdc-icon-size:15px}
 .learning-status ha-icon{flex:none}
 .learning-status.ready,.learning-total .ready{color:color-mix(in srgb,var(--success-color) 65%,var(--primary-text-color))}
@@ -119,10 +119,10 @@ const css = `
  .heat-view .tools{padding-inline:0}
  .heat-view .tools .weekdays{grid-row:1;grid-template-columns:repeat(3,44px);gap:0}
  .heat-view .tools ha-dropdown ha-button::part(base){font-size:16px;gap:2px}
- .learning-total{grid-column:1/-1;font-size:13px;gap:2px 4px;margin-top:4px}
+ .learning-total{grid-column:1/-1;font-size:13px;margin-top:4px}
 }
 @container(max-width:325px){
- .heat-view .room-symbol,.learning-total .long-label{display:none}
+ .heat-view .room-symbol{display:none}
  .heat-view .tools ha-dropdown ha-button::part(base){font-size:15px}
 }
 
@@ -595,8 +595,7 @@ function showHeating(panel, host, signal, ui) {
   const classes = ["heating", "resting", "unknown"];
   const buffers = new Map();
   const total = el("strong", "", "Chargement…");
-  const summary = el("div", "learning-total",
-    el("span", "", "Apprentissage", el("span", "long-label", " thermique"), " ·"), total);
+  const summary = el("div", "learning-total", "Apprentissage ", total);
   const saved = new Map(panel.saved.rooms.map((r) => [r.id, r]));
   const rows = panel.config.rooms.map((r, i) => {
     const room = saved.get(r.id);
@@ -641,7 +640,7 @@ function showHeating(panel, host, signal, ui) {
     }
     total.classList.toggle("ready", !missing && !loading && ready > 0);
     total.textContent = missing ? "Indisponible" : loading ? "Chargement…"
-      : ready + "/" + buffers.size + (buffers.size === 1 ? " pièce opérationnelle" : " pièces opérationnelles");
+      : ready + "/" + buffers.size + (buffers.size === 1 ? " pièce" : " pièces");
   }
   panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
   let frame, timer;
