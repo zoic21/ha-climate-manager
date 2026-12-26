@@ -1,5 +1,11 @@
 # Climate Manager
 
+## 1.2.0-dev.7
+
+- L’apprentissage conserve la dernière consigne pendant la minute d’attente au changement de mode de la maison. Au passage de **Nuit** à **Présent**, la mesure de la montée démarre dès que le thermostat confirme la hausse de consigne.
+
+Après la mise à jour, redémarrez Home Assistant. Gardez votre historique. Les montées manquées ne sont pas recalculées.
+
 ## 1.2.0-dev.6
 
 - Dans **Analyse**, le compteur devient plus compact. Survolez ou touchez l’icône à côté de chaque pièce pour voir son état d’apprentissage. Le reste de la ligne ouvre la fiche.
