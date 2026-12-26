@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.9
+
+- Dans **Pièces → Règles**, l’éditeur natif de Home Assistant reste visible. Le menu **⋮** à droite de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
+- **Consigne** et **Délais** affichent un résumé. Touchez une ligne pour la modifier. Les délais d’activation et de désactivation se règlent côte à côte.
+- **Supprimer** et **Valider** restent accessibles en bas du volet. Utilisez ensuite **Enregistrer** sur la fiche de la pièce pour appliquer vos modifications.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les règles existantes conservent leurs réglages.
+
 ## 1.2.0-dev.8
 
 - Dans **Pièces → Règles**, réglez séparément les délais d’activation et de désactivation en minutes. Les deux valent 0 par défaut pour conserver le comportement actuel.
