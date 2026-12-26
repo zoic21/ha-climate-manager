@@ -93,6 +93,8 @@ const css = `
 .heat-view .compare-grid{padding:6px 0}
 .heat-view .compare-grid:not(.axis){min-height:56px}
 .heat-view .heat-row>.comparison-row{grid-area:1/1/2/-1}
+.heat-view .comparison-row::part(base){gap:0;border-width:0}
+.heat-view .comparison-row::part(label){padding:0}
 .heat-view .heat-track,.heat-view .scale{grid-column:3}
 .heat-view .room-name{min-height:44px}
 .heat-view .learning-status{grid-area:1/2;z-index:1;place-self:center;--ha-icon-button-size:44px;width:44px;height:44px;--mdc-icon-size:20px;color:var(--secondary-text-color)}
