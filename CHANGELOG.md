@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.8
+
+- Dans **Pièces → Règles**, réglez séparément les délais d’activation et de désactivation en minutes. Les deux valent 0 par défaut pour conserver le comportement actuel.
+- Si une sonde devient indisponible, une règle déjà active reste en vigueur pendant le délai de désactivation. Si la mesure revient et satisfait la règle avant la fin du délai, la consigne est maintenue. Une fenêtre ouverte reste prioritaire.
+- **Analyse** indique quand une règle attend son activation ou sa désactivation, ou reste active pendant une coupure. La chauffe anticipée respecte aussi ces délais.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les réglages et l’apprentissage sont conservés.
+
 ## 1.2.0-dev.7
 
 - L’apprentissage conserve la dernière consigne pendant la minute d’attente au changement de mode de la maison. Au passage de **Nuit** à **Présent**, la mesure de la montée démarre dès que le thermostat confirme la hausse de consigne.
