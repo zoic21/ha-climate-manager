@@ -696,3 +696,28 @@ def test_invalid_rule_delay(room, bad):
     room["rules"] = [drying(activation=bad)]
     with pytest.raises(ValueError, match="Délai de règle"):
         validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+
+
+@pytest.mark.asyncio
+async def test_pending_rule_does_not_interrupt_preheat(room, conditions_hass, planners):
+    hass = conditions_hass
+    room.update(preheat=True, rules=[drying(activation=5, temperature=22)])
+    planner = await plan(room, hass, planners)
+    hass.states.async_set("input_select.mode", "Présent")
+
+    def before(minutes, humidity):
+        hass.states.async_set("sensor.humidity", str(humidity))
+        result, _, _ = planner.evaluate(
+            MONDAY - timedelta(minutes=minutes),
+            hass.states.get,
+            predict=lambda *_: {"state": "ready"},
+        )
+        return result["target"]
+
+    assert before(25, 55) == 20.5
+    assert before(24, 61) == 20.5
+    assert planner.explain()["rules"] == [-4]
+    assert before(23, 55) == 20.5
+    assert before(20, 61) == 20.5
+    assert before(16, 61) == 20.5
+    assert before(15, 61) == 22

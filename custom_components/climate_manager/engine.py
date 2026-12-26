@@ -208,19 +208,21 @@ class Planner:
                 return Decision("pending", command=Command(hvac_mode="off"))
         return None
 
-    def _rule(self, get_state, slot, stamp, deadlines):
-        # Only continuously observed rules can keep a pending or confirmed state.
-        previous, self.rule_delays = self.rule_delays, {}
-        self.rule_codes = []
+    def _rule(self, get_state, slot, stamp, deadlines=None):
+        """Preview the next slot with the same delays, without changing live state."""
+        preview = deadlines is None
+        codes, delays = [], {}
+        selected = None
         for index, (rule, test) in enumerate(self.conditions.rules):
-            matched = test.matches(get_state, slot)
-            code = test.outcome
+            check = copy(test) if preview else test
+            matched = check.matches(get_state, slot)
+            code = check.outcome
             if code == -3:
                 # The required schedule slot has ended.
-                self.rule_codes.append(code)
+                codes.append(code)
                 continue
             if rule.get("activation") or rule.get("deactivation"):
-                active, due = previous.get(index, (False, None))
+                active, due = self.rule_delays.get(index, (False, None))
                 if matched == active:
                     due = None
                 else:
@@ -229,15 +231,19 @@ class Planner:
                         due = stamp + rule.get(key, 0) * 60
                     if stamp >= due:
                         active, due = matched, None
-                    else:
+                    elif not preview:
                         deadlines.append(due)
                         code = -4 if matched else (-6 if code == -2 else -5)
-                self.rule_delays[index] = active, due
+                delays[index] = active, due
                 matched = active
-            self.rule_codes.append(code)
+            codes.append(code)
             if matched:
-                return rule
-        return None
+                selected = rule
+                break
+        if not preview:
+            # Drop timers for rules hidden by a higher priority match.
+            self.rule_codes, self.rule_delays = codes, delays
+        return selected
 
     def _preheat(
         self,
@@ -284,15 +290,7 @@ class Planner:
         profile, target = self.scheduled(following)
         if target <= current.base_target:
             return current
-        # Preview raw predicates without advancing the live timers or trace.
-        rule = next(
-            (
-                item
-                for item, test in self.conditions.rules
-                if copy(test).matches(get_state, following)
-            ),
-            None,
-        )
+        rule = self._rule(get_state, following, stamp)
         if rule:
             future = self.strategy.decide(
                 room["profiles"], "schedule", profile, target, rule, None

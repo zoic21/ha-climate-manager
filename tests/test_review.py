@@ -475,3 +475,53 @@ async def test_renaming_room_preserves_house_mode_stabilization(rig, config, tmp
         assert manager.ctrl.status["office"]["error"]
     finally:
         await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_drying_survives_valve_and_humidity_outage(rig, config, monkeypatch):
+    hass, journal, start, _ = rig
+    room = config["rooms"][0]
+    room["profiles"]["home"]["temperature"] = 18.5
+    room["rules"] = [
+        {
+            "nom": "Séchage",
+            "minimum": True,
+            "temperature": 19,
+            "deactivation": 5,
+            "conditions": [
+                {
+                    "condition": "numeric_state",
+                    "entity_id": "sensor.humidity",
+                    "above": 57,
+                }
+            ],
+        }
+    ]
+    valve(hass, temperature=19)
+    hass.states.async_set("sensor.humidity", "61")
+    begin = now = dt_util.now()
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    controller = await start()
+    hass.states.async_set("climate.office", "unavailable")
+    hass.states.async_set("sensor.humidity", "unavailable")
+    await hass.async_block_till_done()
+    assert controller.status["office"]["target"] == 19
+    assert controller.status["office"]["fault"]
+    valve(hass, temperature=19)
+    await hass.async_block_till_done()
+    now = begin + timedelta(seconds=45)
+    await controller.async_recalculate()
+    assert controller.status["office"]["target"] == 19
+    assert not controller.status["office"]["fault"]
+    hass.states.async_set("sensor.humidity", "61")
+    await hass.async_block_till_done()
+    now = begin + timedelta(seconds=310)
+    await controller.async_recalculate()
+    assert not orders(journal)
+    hass.states.async_set("sensor.humidity", "unavailable")
+    await hass.async_block_till_done()
+    now += timedelta(minutes=5)
+    await controller.async_recalculate()
+    assert controller.status["office"]["target"] == 18.5
+    assert orders(journal) == ["set_temperature"]
+    assert journal[-1][1]["temperature"] == 18.5
