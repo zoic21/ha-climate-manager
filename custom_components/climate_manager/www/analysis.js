@@ -650,6 +650,13 @@ function showHeating(panel, host, signal, ui) {
     notice.textContent = "Enregistrez les pièces pour commencer leur historique.";
     return;
   }
+  // WebKit can skip the click used by ha-tooltip to dismiss on non-interactive areas.
+  document.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return;
+    for (const { status, tip } of buffers.values()) {
+      if (tip.open && !event.composedPath().includes(status)) tip.open = false;
+    }
+  }, { capture: true, signal });
   function updateLabel({ line, room, learning = "Chargement…", duration, percent }) {
     line.accessibleLabel = room.name + " · " + learning + " · " +
       (duration.textContent === "—" ? "Sans données" : "Chauffe " + duration.textContent + " · " + percent.textContent);
