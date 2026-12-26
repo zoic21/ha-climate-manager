@@ -1886,12 +1886,24 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         skipped = row.locator(".thermal-skipped")
         await expect(skipped).to_contain_text("Moins de 0,3 °C à gagner.")
         await expect(skipped).to_contain_text("Dernière montée écartée")
+        for reason, message in (
+            ("short_heat", "Ancien seuil de 20 min"),
+            (
+                "short_cycle",
+                "Moins de 15 min entre la hausse et la baisse de consigne.",
+            ),
+            ("insufficient_heat", "Moins de 10 min de chauffe confirmées."),
+        ):
+            second.skip(now - 1980, reason)
+            manager.learning.changed()
+            await expect(skipped).to_contain_text(message)
         await expect(summary.locator(".muted")).to_have_text(pending)
         await expect(counts).to_have_text(["0", "3", "1"])
         await fits(panel, editing=False)
         second.interrupt()
         second.observe(Reading(now - 1860, 18, 17, False))
         second.observe(Reading(now - 1800, 18, 22, True))
+        second.observe(Reading(now - 1080, 18.6, 22, False))
         second.observe(Reading(now, 19, 18, False))
         manager.learning.changed()
         await expect(counts).to_have_text(["1", "3", "1"])
@@ -1899,6 +1911,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row).not_to_contain_text("Cibles atteintes")
         await row.get_by_text("Partielle", exact=True).click()
         await expect(row.locator(".thermal-meta")).to_contain_text("18 °C → 19 °C")
+        await expect(row.locator(".thermal-meta")).to_contain_text("Chauffe 12 min")
         await fits(panel, editing=False)
         await back.click()
         await expect(states.nth(1)).to_have_text("En cours · 0/5")

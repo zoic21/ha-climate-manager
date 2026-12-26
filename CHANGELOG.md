@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.10
+
+- Quand la consigne baisse en Auto, Climate Manager peut désormais mesurer la vitesse de chauffe même si la vanne a coupé tôt. Une montée partielle demande au moins 15 minutes au total, dont 10 minutes de chauffe confirmées, et une hausse d’au moins 0,5 °C.
+- Dans **Analyse → Détails de l’apprentissage**, le motif de rejet distingue une montée trop courte d’un temps de chauffe insuffisant.
+- Seules les montées complètes, avec 5 minutes à la cible ou au-dessus, comptent pour les prévisions.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Gardez votre historique. Les montées déjà écartées ne sont pas recalculées.
+
 ## 1.2.0-dev.9
 
 - Dans **Pièces → Règles**, l’éditeur natif de Home Assistant reste visible. Le menu **⋮** à droite de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.

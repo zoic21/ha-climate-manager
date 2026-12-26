@@ -15,7 +15,8 @@ MIN_MATCHES = 5
 CONFIRMATION = 5 * MINUTE
 CHECKPOINT = 15 * MINUTE
 MIN_COVERAGE = 10 * MINUTE
-MIN_PARTIAL_HEAT = 20 * MINUTE
+MIN_PARTIAL_DURATION = 15 * MINUTE
+MIN_PARTIAL_HEAT = 10 * MINUTE
 MIN_PARTIAL_GAIN = 0.5
 SERIES = {
     "cycles": {"gap", "valve_gap", "outdoor", "water", "minutes"},
@@ -219,12 +220,14 @@ class Rise:
             return "duration"
         if gain < MIN_PARTIAL_GAIN:
             return "low_gain"
+        if elapsed < MIN_PARTIAL_DURATION:
+            return "short_cycle"
         # HeatWindow also tracks unknown activity for water statistics.
         active = self.heat.seconds if self.heat.reported else 0
         if previous.heating:
             active += end.time - previous.time
         if active < MIN_PARTIAL_HEAT:
-            return "short_heat"
+            return "insufficient_heat"
         return {
             "started": self.start.time,
             "time": end.time,

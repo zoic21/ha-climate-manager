@@ -352,7 +352,7 @@ def test_bathroom_slot_ends_before_target(valve_first):
 
 @pytest.mark.parametrize(
     ("heating", "minutes", "air", "accepted"),
-    [(True, 20, 18.5, 1), (True, 19, 19, 0), (True, 21, 18.49, 0), (None, 25, 19, 0)],
+    [(True, 10, 18.5, 1), (True, 9, 19, 0), (True, 21, 18.49, 0), (None, 25, 19, 0)],
 )
 def test_partial_requires_effective_heat_and_measured_gain(
     heating, minutes, air, accepted
@@ -370,6 +370,45 @@ def test_partial_requires_effective_heat_and_measured_gain(
     assert model.summary()["peaks"] == int(bool(heating))
 
 
+@pytest.mark.parametrize(
+    ("active", "elapsed", "reason"),
+    [
+        (10 * MINUTE, 15 * MINUTE, None),
+        (10 * MINUTE - 1, 15 * MINUTE, "insufficient_heat"),
+        (10 * MINUTE, 15 * MINUTE - 1, "short_cycle"),
+    ],
+)
+def test_partial_thresholds_at_first_sign_of_setpoint_drop(active, elapsed, reason):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 17, False))
+    model.observe(Reading(0, 18, 20, True))
+    model.observe(Reading(active, 18.3, 20, False))
+    model.pending_drop(Reading(elapsed, 18.5, 17, False))
+    model.observe(Reading(elapsed + MINUTE, 18.6, 17, False))
+    stats = model.summary()
+    if reason:
+        assert stats["last_skipped"] == {"time": 0, "reason": reason}
+        assert stats["partials"] == 0 and stats["speed"] is None
+    else:
+        assert stats["partials"] == 1 and stats["speed"] == 2
+        assert stats["recent"][0]["heating_minutes"] == 10
+
+
+def test_office_keeps_rising_after_valve_stops():
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18.7, 18.5, False))
+    model.observe(Reading(0, 18.7, 20.5, True))
+    model.observe(Reading(12 * MINUTE, 19.5, 20.5, False))
+    model.observe(Reading(21 * MINUTE, 20.5, 20.5, False))
+    # The target was reached, but the setpoint drops before confirmation.
+    model.observe(Reading(24 * MINUTE, 20.7, 18.5, False))
+    stats = model.summary()
+    assert stats["partials"] == 1 and stats["speed"] == 5
+    assert stats["recent"][0]["heating_minutes"] == 12
+    assert stats["reached"] == 0 and stats["needed"] == 5
+    assert stats["last_skipped"] is None
+
+
 def test_last_skipped_rise_is_separate_from_measurements():
     model = RoomModel()
     model.observe(Reading(0, 19.8, 18, False))
@@ -383,7 +422,7 @@ def test_last_skipped_rise_is_separate_from_measurements():
     assert model.last_skipped == {"time": 180, "reason": "low_gain"}
     model.observe(Reading(540, 20, 22, True))
     model.observe(Reading(900, 20.7, 18, False))
-    assert model.last_skipped == {"time": 540, "reason": "short_heat"}
+    assert model.last_skipped == {"time": 540, "reason": "short_cycle"}
     assert not model.summary()["partials"] and model.summary()["needed"] == 5
     restored = RoomModel(model.history, model.last_skipped)
     assert restored.summary()["last_skipped"] == model.last_skipped

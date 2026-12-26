@@ -63,6 +63,8 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Avec 
 
 `last_skipped` vaut `null` ou contient l’heure de début (`time`, en secondes Unix) et le motif (`reason`) de la dernière montée écartée. Par exemple, `small_gap` indique qu’il manquait moins de 0,3 °C pour atteindre la consigne. Ce diagnostic est conservé séparément, sans effet sur les compteurs ou les prévisions. Réinitialiser la pièce l’efface.
 
+Pour une montée partielle, `low_gain` indique une hausse inférieure à 0,5 °C, `short_cycle` une durée totale inférieure à 15 minutes et `insufficient_heat` moins de 10 minutes de chauffe confirmées. Le motif `short_heat` correspond à l’ancien seuil de 20 minutes de chauffe.
+
 `live_heat` décrit la montée en cours. Dans `recent`, les mêmes mesures figurent directement sur chaque cycle. Les anciens cycles peuvent ne pas posséder ces champs.
 
 | Champs | Signification |

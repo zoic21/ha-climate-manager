@@ -358,7 +358,9 @@ function learningStatus(data) {
 const skippedReasons = {
   small_gap: "Moins de 0,3 °C à gagner.",
   low_gain: "Hausse inférieure à 0,5 °C avant la baisse de consigne.",
-  short_heat: "Moins de 20 min de chauffe confirmées.",
+  short_cycle: "Moins de 15 min entre la hausse et la baisse de consigne.",
+  insufficient_heat: "Moins de 10 min de chauffe confirmées.",
+  short_heat: "Ancien seuil de 20 min de chauffe non atteint.",
   duration: "Durée de chauffe hors limites.",
   gap: "Plus de 45 min entre deux relevés.",
   setpoint: "Consigne modifiée en cours de chauffe.",
