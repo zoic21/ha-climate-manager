@@ -83,8 +83,9 @@ function sharpenChart(element) {
 const css = `
 .inspection .explanation>.muted{margin:0 15px 13px}
 .heat-view .tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px;padding:0 4px 6px}
-.heat-view .tools ha-dropdown{justify-self:start;max-width:100%}
-.heat-view .tools ha-dropdown ha-button::part(base){font-size:19px;padding-inline:0}
+.heat-view .tools ha-dropdown{display:block;width:fit-content;max-width:100%}
+.heat-view .tools ha-dropdown ha-button{display:block}
+.heat-view .tools ha-dropdown ha-button::part(base){font-size:19px;padding-inline:0;justify-content:start}
 .heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,60px);grid-column:2;grid-row:1/3;background:var(--secondary-background-color);border-radius:11px;padding:2px}
 .heat-view .weekdays ha-button::part(base){font-size:14px}
 .heat-view .tools .weekdays ha-icon,.heat-view .tools ha-button::part(start){display:none}
@@ -127,19 +128,22 @@ const css = `
 
 .room-analysis{display:grid;align-items:start;gap:12px}
 .room-analysis .thermal{container-type:inline-size;gap:8px;font-variant-numeric:tabular-nums}
-@container(min-width:1000px){
- .room-analysis{grid-template-columns:minmax(0,1fr) 336px}
- .room-analysis .thermal{grid-column:2;grid-row:1/3;padding:16px}
+@container(min-width:940px){
+ .room-analysis{grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:auto auto 1fr;row-gap:0}
+ .room-analysis .thermal{grid-column:2;grid-row:1/-1;padding:16px}
+ .room-analysis .analysis-body{margin-top:12px}
 }
 .thermal details{border-top:1px solid var(--divider-color)}
-.thermal summary,.thermal-name,.thermal-overview,.thermal-metrics,.thermal-body,.thermal-recent{display:grid;align-items:center;gap:12px}
+.thermal summary,.thermal-overview,.thermal-metrics,.thermal-body,.thermal-recent{display:grid;align-items:center;gap:12px}
 .thermal summary{cursor:pointer;list-style:none}
-.thermal-room>summary{grid-template-columns:1fr auto;padding:14px 0}
+.thermal-room>summary{grid-template-columns:1fr auto;padding:12px 0 0}
+.thermal-room[open]>summary{padding-bottom:14px}
+.thermal-room>summary>.muted{grid-column:1/-1}
+.thermal-room .learning-status{font-size:15px;font-weight:500;--mdc-icon-size:18px}
 .thermal summary::-webkit-details-marker{display:none}
-.thermal-toggle,.thermal-name>ha-icon,.thermal-cycle ha-icon{color:var(--primary-color)}
+.thermal-toggle,.thermal-cycle ha-icon{color:var(--primary-color)}
 .thermal-toggle{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;--mdc-icon-size:20px}
 .thermal-room[open] .thermal-toggle ha-icon,.thermal-cycle[open] ha-icon{transform:rotate(180deg)}
-.thermal-name{grid-template-columns:24px 1fr}
 .thermal small:not(.learning-status),.thermal strong{display:block}
 .thermal strong{font-weight:500;line-height:1.5}
 .thermal-overview{grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start}
@@ -329,7 +333,7 @@ function learningStatus({ el, icon }, data) {
 }
 
 function showLearning(panel, host, signal, ui, room) {
-  const { el, note, icon, button, temp, roomIcon } = ui;
+  const { el, note, icon, button, temp } = ui;
   const table = el("div", "thermal-table");
   const title = el("h2", "", "Apprentissage thermique");
   const card = el("ha-card", "thermal", title, table);
@@ -382,7 +386,7 @@ function showLearning(panel, host, signal, ui, room) {
     }
     return groups.length ? el("small", "thermal-flow", ...groups.map((text) => el("span", "", text))) : null;
   }
-  const reset = (room) => panel.dialog(
+  const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
     "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
     ["Réinitialiser", "mdi:delete-outline"],
@@ -395,7 +399,7 @@ function showLearning(panel, host, signal, ui, room) {
       }
     },
   );
-  function recent(room, data, expanded) {
+  function recent(data, expanded) {
     const rows = data.recent;
     if (!rows.length) return null;
     const max = Math.max(1, ...rows.flatMap((r) => [r.minutes || 0, r.estimate || 0]));
@@ -480,14 +484,16 @@ function showLearning(panel, host, signal, ui, room) {
   function learningHint(data) {
     if (data.loading) return null;
     if (!data.observing)
-      return note("L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.");
+      return "L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.";
+    if (data.tested)
+      return "Au moins une prévision a été vérifiée. L’apprentissage continue à chaque cycle.";
     if (!data.count && !data.partials && data.started == null)
-      return note("En attente d’une hausse de consigne confirmée en Auto.");
-    if (data.needed) return note("Encore au moins " + data.needed +
-      (data.needed === 1 ? " montée réussie" : " montées réussies") + " dans des conditions proches avant une première estimation.");
-    if (!data.current && !data.revised && !data.tested)
-      return note("La première prévision nécessite davantage de montées dans des conditions comparables.");
-    return null;
+      return "En attente d’une hausse de consigne confirmée en Auto.";
+    if (data.needed) return "Encore au moins " + data.needed +
+      (data.needed === 1 ? " montée réussie" : " montées réussies") + " dans des conditions proches avant une première estimation.";
+    return data.current || data.revised
+      ? "La prévision sera vérifiée lorsque la consigne sera atteinte."
+      : "La première prévision nécessite davantage de montées dans des conditions comparables.";
   }
   function forecast(label, prediction) {
     return stat(label, prediction, (p) => minutes(p.minutes) + " · " + p.matches + " cycles");
@@ -501,10 +507,11 @@ function showLearning(panel, host, signal, ui, room) {
       stat("Dépassement de consigne", data.overshoot, increase),
       stat("Précision des prévisions", data.error, (v) => minutes(v) + " d’écart médian"),
     );
+    const hint = learningHint(data);
     const summary = el("summary", "",
-      el("span", "thermal-name", icon(roomIcon(panel.ha, room)),
-        el("span", "", el("strong", "", room.name), learningStatus(ui, data))),
+      learningStatus(ui, data),
       el("span", "thermal-toggle", "Détails de l’apprentissage", icon("mdi:chevron-down")),
+      hint ? el("span", "muted", hint) : null,
       overview,
     );
     const counts = data.loading ? null : el("div", "thermal-counts",
@@ -512,7 +519,7 @@ function showLearning(panel, host, signal, ui, room) {
     );
     let clear = null;
     if (rises || data.peaks || data.rests || data.started != null || data.preheat?.recent.length) {
-      clear = button("Réinitialiser", () => reset(room), "mdi:restore");
+      clear = button("Réinitialiser", reset, "mdi:restore");
       clear.disabled = panel.dirty || data.loading;
     }
     const cooling = data.cooling_by_gap.map(({ count, rate: value }, i) => count
@@ -543,7 +550,7 @@ function showLearning(panel, host, signal, ui, room) {
         ] : [])) : null,
     );
     const details = el("details", "thermal-room", summary, el("div", "thermal-body",
-      counts, comfort(data.preheat), learningHint(data), groups, recent(room, data, expanded), clear));
+      counts, comfort(data.preheat), groups, recent(data, expanded), clear));
     details.dataset.key = "room-" + room.id;
     details.open = expanded.has(details.dataset.key);
     return details;
@@ -755,9 +762,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
     details = el("ha-card", "explanation");
   const body = el("div", "analysis-body", journal, details);
   const notice = el("div");
-  const layout = el("div", "room-analysis", el("ha-card", "history", top, notice, graph), body);
+  const layout = el("div", "room-analysis", el("ha-card", "history", top, notice, graph));
   host.replaceChildren(el("style", "", css), layout);
   showLearning(panel, layout, signal, ui, room);
+  layout.append(body);
   const info = panel.analysisInfo[room.id];
   const decision =
     info.sensor ||
