@@ -23,6 +23,8 @@ Les copies sont indépendantes. **Valider** met à jour le brouillon. **Enregist
 
 Les règles et les variantes utilisent directement l’éditeur de conditions des automatisations Home Assistant. Sélectionner **Ajouter une condition**, choisir le type puis renseigner les champs. Pour combiner plusieurs tests, utiliser les groupes ET, OU et NON. Sans groupe, tous les tests de la liste doivent réussir.
 
+Dans une règle, le menu **⋮** à droite du titre **Conditions** regroupe **Ajouter le planning de la pièce** et **Éditeur JSON**. Dans une variante, ces actions restent sous les conditions.
+
 Pour tester le planning interne, sélectionner **Ajouter le planning de la pièce** puis choisir un profil, **Créneau actif** ou **Hors créneau**. Cette commande ajoute une condition d’état Home Assistant sur `schedule.internal`. Une variante teste la semaine standard. Une règle teste la semaine retenue après sélection de la variante. Le profil correspond au créneau avant les éventuels changements liés au mode maison ou aux règles.
 
 **Éditeur JSON** permet de coller les listes d’exemples ci-dessous. **Éditeur Home Assistant** revient à l’édition visuelle. Si une condition est refusée à l’enregistrement, la configuration en service reste active et le brouillon reste modifiable.
@@ -46,7 +48,7 @@ La première variante dont toutes les conditions sont réunies remplace la semai
 
 ## Exemple de minimum pendant le séchage
 
-Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle « Séchage ». Dans **Éditeur JSON**, saisir la liste JSON suivante.
+Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle « Séchage ». Dans **Conditions → ⋮ → Éditeur JSON**, saisir la liste suivante.
 
 ```json
 [
@@ -55,9 +57,9 @@ Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle «
 ]
 ```
 
-Choisir **Température fixe** à 19 °C et cocher **Utiliser comme minimum**. Avec 65 % d’humidité exactement, la règle reste inactive. Au-dessus de ce seuil en Présent, la règle relève une cible à 18 °C jusqu’à 19 °C et conserve une cible déjà à 20,5 °C.
+Déplier **Consigne**, choisir **Température fixe** à 19 °C et cocher **Utiliser comme minimum**. Avec 65 % d’humidité exactement, la règle reste inactive. Au-dessus de ce seuil en Présent, la règle relève une cible à 18 °C jusqu’à 19 °C et conserve une cible déjà à 20,5 °C.
 
-Pour éviter les bascules autour du seuil, régler le **délai d’activation** sur 5 minutes et le **délai de désactivation** sur 10 minutes. La règle doit rester vraie pendant 5 minutes pour agir, puis fausse pendant 10 minutes pour cesser d’agir. Un changement inverse annule le décompte. Chaque délai vaut 0 par défaut (effet immédiat).
+Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Activation** sur 5 minutes et **Désactivation** sur 10 minutes. La règle doit rester vraie pendant 5 minutes pour agir, puis fausse pendant 10 minutes pour cesser d’agir. Un changement inverse annule le décompte. Chaque délai vaut 0 par défaut (effet immédiat).
 
 Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
 

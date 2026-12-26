@@ -42,6 +42,10 @@ const profile = (room, key) =>
   room.profiles?.[key]?.name ?? (key === "fixed" ? "Fixe" : key === "off" ? "Arrêt" : key || "—");
 const profileChoices = (room) =>
   Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
+const ruleTarget = (room, rule) =>
+  (rule.profil
+    ? profile(room, rule.profil) + " · " + temp(room.profiles[rule.profil]?.temperature)
+    : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
 const firstProfile = (room) => Object.keys(room.profiles)[0];
 
 // Live cards and Recorder must agree. Heat mode alone doesn't mean the valve
@@ -686,6 +690,19 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .detail>.row>ha-selector:nth-child(2),.detail>.row>ha-input:nth-child(2){flex:1 1 98px}
 .detail-top{margin:-6px 0 0 -8px}
 .detail .conditions{display:grid;gap:10px}
+.drawer .detail:has(.rule-settings){gap:8px}
+.detail:has(.rule-settings)>.row>ha-input,.rule-settings ha-input{--ha-input-padding-bottom:0px}
+.drawer .conditions{gap:2px}
+.rule-settings details{border-top:1px solid var(--divider-color)}
+.rule-settings summary{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:60px;cursor:pointer;list-style:none;font-weight:500}
+.rule-settings summary::-webkit-details-marker{display:none}
+.rule-settings summary .room-symbol{width:36px;height:36px;--mdc-icon-size:20px}
+.rule-settings summary small{display:block;font-weight:400}
+.rule-settings summary>ha-icon{color:var(--secondary-text-color);flex:none;--mdc-icon-size:20px}
+.rule-settings details[open] summary>ha-icon{transform:rotate(180deg)}
+.rule-settings details[open] small{display:none}
+.rule-settings .fields{display:grid;gap:10px;padding-bottom:12px}
+.rule-settings .fields .row{align-items:flex-start}
 
 @media(max-width:550px){
  .sheet-top{padding:9px 6px 9px 12px;gap:2px}
@@ -1592,6 +1609,8 @@ class ClimateManagerPanel extends HTMLElement {
     const form = this.drawer?.body || this.main;
     for (const control of form.querySelectorAll("ha-input:not([hidden]), ha-form")) {
       if (!control.reportValidity()) {
+        const section = control.closest("details");
+        if (section) section.open = true;
         control.scrollIntoView({ block: "center" });
         return false;
       }
@@ -1692,9 +1711,9 @@ class ClimateManagerPanel extends HTMLElement {
   temperature(title, n, set) {
     return field(title, n, set, { type: "number", ...climateRange, required: true });
   }
-  conditions(item) {
+  conditions(item, compact = false) {
     const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
-    const toggle = button(
+    const toggle = [
       this.jsonEditors.has(item) ? "Éditeur Home Assistant" : "Éditeur JSON",
       () => {
         if (!this.valid()) return;
@@ -1703,7 +1722,7 @@ class ClimateManagerPanel extends HTMLElement {
         this.render();
       },
       this.jsonEditors.has(item) ? "mdi:home-assistant" : "mdi:code-json",
-    );
+    ];
     if (this.jsonEditors.has(item)) {
       const error = alertBox("Une liste JSON de conditions est attendue.");
       error.hidden = true;
@@ -1727,12 +1746,12 @@ class ClimateManagerPanel extends HTMLElement {
         el("h3", "", "Conditions Home Assistant · JSON"),
         editor,
         error,
-        toggle,
+        button(...toggle),
       );
     }
     // A direct visit to this panel doesn't preload automation translations.
     this.ha.loadFragmentTranslation("config");
-    const editor = this.selector("Conditions", { condition: {} }, list, (conditions) => {
+    const editor = this.selector(compact ? "" : "Conditions", { condition: {} }, list, (conditions) => {
       item.conditions = conditions || [];
       this.changed();
     });
@@ -1752,14 +1771,16 @@ class ClimateManagerPanel extends HTMLElement {
       const receive = event.callback;
       event.callback = (states, unsubscribe) => receive(withSchedule(states), unsubscribe);
     });
+    const schedule = ["Ajouter le planning de la pièce", () => this.addScheduleCondition(item), "mdi:calendar-plus"];
     return el(
       "div",
       "conditions",
+      compact ? row(
+        el("h3", "spacer", "Conditions"),
+        dropdown(iconButton("Options des conditions", "dots-vertical"), [schedule, toggle]),
+      ) : null,
       editor,
-      row(
-        button("Ajouter le planning de la pièce", () => this.addScheduleCondition(item), "mdi:calendar-plus"),
-        toggle,
-      ),
+      compact ? null : row(button(...schedule), button(...toggle)),
     );
   }
   addScheduleCondition(item) {
@@ -2034,11 +2055,49 @@ class ClimateManagerPanel extends HTMLElement {
     const rule = creating
       ? { nom: "Nouvelle règle", conditions: [], profil: firstProfile(r), minimum: false }
       : structuredClone(r.rules[i]);
-    const delay = (label, key) =>
-      field(label, rule[key] ?? 0, (v) => {
-        if (v === 0) delete rule[key];
-        else rule[key] = v;
-      }, { type: "number", min: 0, max: 1440, step: 1, required: true });
+    let expanded;
+    const section = (title, glyph, color, summary, ...fields) => {
+      const value = el("small", "", summary());
+      const header = el(
+        "summary", "", symbol(glyph, color),
+        el("span", "spacer", title, value), icon("mdi:chevron-down"),
+      );
+      const details = el("details", "", header, el("div", "fields", ...fields));
+      details.name = "rule-settings";
+      details.open = expanded === title;
+      details.ontoggle = () => {
+        if (!details.isConnected) return;
+        if (details.open) expanded = title;
+        else {
+          if (expanded === title) expanded = null;
+          value.textContent = summary();
+        }
+      };
+      return details;
+    };
+    const delays = () => {
+      const help = note("");
+      const explain = () => {
+        help.textContent = rule.deactivation
+          ? "Si une donnée manque, la règle reste active au maximum " + rule.deactivation + " min."
+          : "Si une donnée manque, la règle se désactive immédiatement.";
+      };
+      const delay = (label, key) =>
+        field(label, rule[key] ?? 0, (v) => {
+          if (v === 0 || v === "") delete rule[key];
+          else rule[key] = v;
+          explain();
+        }, { type: "number", inputSuffix: "min", placeholder: "0", min: 0, max: 1440, step: 1 });
+      explain();
+      return section("Délais", "mdi:timer-outline", "var(--primary-color)",
+        () => [
+          rule.activation && "Activation " + rule.activation + " min",
+          rule.deactivation && "Désactivation " + rule.deactivation + " min",
+        ].filter(Boolean).join(" · ") || "Aucun délai",
+        el("div", "times", delay("Activation", "activation"), delay("Désactivation", "deactivation")),
+        help,
+      );
+    };
     let priority = i;
     const order = Array.from({ length: r.rules.length + Number(creating) }, (_, n) => [
       String(n),
@@ -2065,24 +2124,17 @@ class ClimateManagerPanel extends HTMLElement {
             ? this.pick("Priorité", String(priority), order, (v) => (priority = Number(v)))
             : null,
         ),
-        this.conditions(rule),
-        delay("Délai d’activation (min)", "activation"),
-        delay("Délai de désactivation (min)", "deactivation"),
-        note("Une indisponibilité déclenche aussi le délai de désactivation. 0 = immédiat."),
-        this.target(r, rule.profil || rule.temperature, setTarget),
-        this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => {
-          rule.minimum = v;
-        }),
-        creating
-          ? null
-          : button(
-              "Supprimer la règle",
-              () => {
-                r.rules.splice(i, 1);
-                this.closeDetail({ removed: true });
-              },
-              deleteIcon,
-            ),
+        this.conditions(rule, true),
+        el("div", "rule-settings",
+          section("Consigne", "mdi:thermometer", "var(--orange-color, #ff9800)",
+            () => ruleTarget(r, rule),
+            this.target(r, rule.profil || rule.temperature, setTarget),
+            this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => {
+              rule.minimum = v;
+            }),
+          ),
+          delays(),
+        ),
       ],
       () => {
         rule.nom = rule.nom.trim();
@@ -2091,6 +2143,13 @@ class ClimateManagerPanel extends HTMLElement {
           return "Ajoutez au moins une condition.";
         if (!creating) r.rules.splice(i, 1);
         r.rules.splice(priority, 0, rule);
+      },
+      {
+        expanded: true,
+        secondaryAction: creating ? null : button("Supprimer", () => {
+          r.rules.splice(i, 1);
+          this.closeDetail({ removed: true });
+        }, deleteIcon),
       },
     );
   }
@@ -2336,12 +2395,8 @@ class ClimateManagerPanel extends HTMLElement {
   roomEditor(r) {
     const heading = (name, action, add) =>
       el("div", "sheet-title", el("h2", "", name), iconButton(action, "plus", add));
-    const effect = (rule) =>
-      (rule.profil
-        ? profile(r, rule.profil) + " · " + temp(r.profiles[rule.profil]?.temperature)
-        : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
     const rules = r.rules.map((rule, i) =>
-      listEntry(priority(i), rule.nom, effect(rule), () => this.ruleEditor(r, i)),
+      listEntry(priority(i), rule.nom, ruleTarget(r, rule), () => this.ruleEditor(r, i)),
     );
     const profiles = Object.entries(r.profiles).map(([id, value]) => {
       const uses = this.profileUses(r, id);

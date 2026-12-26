@@ -58,7 +58,7 @@ Au début de l’apprentissage, la fiche indique le nombre minimal de montées r
 
 Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
-Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions, la cible et la priorité.
+Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions et la priorité. Déplier **Consigne** pour choisir un profil ou une température fixe et **Délais** pour régler les durées d’activation et de désactivation. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 
 Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. La consigne figure à droite. Sous chaque nom, la liste indique les usages du profil dans la pièce. Par exemple, **Hors créneau · Mode Nuit** signifie que ce profil s’applique dans les intervalles vides du planning et en mode Nuit. **Non utilisé** indique qu’aucune situation, aucun planning et aucune règle ne font référence à ce profil.
 
