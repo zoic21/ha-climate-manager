@@ -1539,7 +1539,7 @@ async def test_create_edit_and_compare(
         assert variant["week"][0] == week[0]
         assert variant["week"][1] == week[1][:1]
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
-        await panel.locator(".heat-view .comparison-row").click()
+        await panel.locator(".heat-view .room-name").click()
         proof = panel.locator(".proof")
         await proof.get_by_text("Consigne relevée", exact=True).wait_for()
         await expect(proof).not_to_contain_text("climate.office")
@@ -1740,8 +1740,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         nav = panel.locator("hass-tabs-subpage nav")
         await nav.locator('a[href="/climate-manager/analysis"]').click()
         comparison = panel.locator(".heat-view")
-        rooms_list = comparison.locator(".comparison-row")
-        states = comparison.locator(".learning-status")
+        rooms_list = comparison.locator(".heat-row")
+        icons = rooms_list.locator(".learning-status")
+        states = rooms_list.locator("ha-tooltip strong")
         total = comparison.locator(".learning-total")
         back = panel.get_by_role("button", name="Toutes les pièces", exact=True)
         card = panel.locator(".thermal")
@@ -1749,23 +1750,54 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(states).to_have_text(["Opérationnel", "En attente", "En pause"])
         await expect(card).to_have_count(0)
         await expect(
-            comparison.get_by_role("button", name=re.compile("Séjour · Opérationnel"))
+            comparison.get_by_role("button", name=re.compile("^Séjour · Opérationnel"))
         ).to_be_visible()
         await fits(panel, editing=False)
-        # The status belongs under the room name. Only the mobile timeline
-        # should wrap onto its own row, below both the status and the totals.
+        # A separate, finger-sized target between the name and the timeline.
         assert await rooms_list.last.evaluate(
             """(row, mobile) => {
                 const box = s => row.querySelector(s).getBoundingClientRect();
                 const status = box('.learning-status'), track = box('.heat-track');
                 const name = box('.room-label'), totals = box('.totals');
-                return status.top > name.top && status.right <= totals.left &&
+                return status.width >= 44 && status.height >= 44 &&
+                    status.left >= name.right && status.right <= totals.left &&
+                    status.bottom >= name.bottom && status.top <= name.top &&
                     track.width > 100 && (mobile ? track.top >= status.bottom :
                         track.left >= status.right && track.right <= totals.left);
             }""",
             width < 600,
         )
-        await rooms_list.nth(1).click()
+        await expect(
+            comparison.get_by_role(
+                "button", name="Apprentissage · Séjour · Opérationnel"
+            )
+        ).to_be_visible()
+        await expect(states.first).not_to_be_visible()
+        if width < 600:
+            await icons.first.tap()
+            await expect(states.first).to_be_in_viewport()
+            await icons.first.tap()
+            await expect(states.first).not_to_be_visible()
+            await icons.nth(1).tap()
+        else:
+            await icons.first.hover()
+            await expect(states.first).to_be_in_viewport()
+            await total.hover()
+            await expect(states.first).not_to_be_visible()
+            await icons.first.focus()
+            await page.keyboard.press("Tab")
+            await page.keyboard.press("Tab")
+        await expect(states.nth(1)).to_be_in_viewport()
+        await expect(rooms_list.nth(1).locator("ha-tooltip > span")).to_contain_text(
+            "hausse de consigne"
+        )
+        await expect(card).to_have_count(0)
+        if width < 600:
+            await total.tap()
+        else:
+            await page.keyboard.press("Escape")
+        await expect(states.nth(1)).not_to_be_visible()
+        await rooms_list.nth(1).locator(".room-name").click()
         row = card.locator(".thermal-room")
         summary = row.locator(":scope > summary")
         await expect(summary).to_contain_text("En attente")
@@ -1809,7 +1841,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await fits(panel, editing=False)
         await back.click()
         await expect(states.nth(1)).to_have_text("En cours · 0/5")
-        await rooms_list.first.click()
+        await rooms_list.first.locator(".heat-track").click()
         await expect(summary.locator(".thermal-stat")).to_have_count(5)
         await expect(summary).to_contain_text("0 °C")
         await expect(summary).to_contain_text("0,32 °C/h")
@@ -1954,7 +1986,7 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
             Attempt(now - 600, 21, 45, False, now - 3300, "reached", now - 360)
         )
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
-        await panel.locator(".heat-view .comparison-row").click()
+        await panel.locator(".heat-view .room-name").click()
         await panel.locator(".thermal-room > summary").click()
         section = panel.locator(".thermal-comfort")
         await expect(section).to_contain_text("4 min de retard")

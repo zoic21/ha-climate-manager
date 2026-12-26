@@ -189,7 +189,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(rows.first.locator(".heating")).to_have_count(2)
         await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
-        await rows.first.click()
+        await rows.first.locator(".heat-track").click()
         await panel.locator("ha-chart-base").wait_for()
         begin = perf_counter()
         await panel.get_by_role("button", name="Jour précédent").click()
