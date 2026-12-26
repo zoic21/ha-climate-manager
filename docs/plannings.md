@@ -57,6 +57,10 @@ Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle «
 
 Choisir **Température fixe** à 19 °C et cocher **Utiliser comme minimum**. Avec 65 % d’humidité exactement, la règle reste inactive. Au-dessus de ce seuil en Présent, la règle relève une cible à 18 °C jusqu’à 19 °C et conserve une cible déjà à 20,5 °C.
 
+Pour éviter les bascules autour du seuil, régler le **délai d’activation** sur 5 minutes et le **délai de désactivation** sur 10 minutes. La règle doit rester vraie pendant 5 minutes pour agir, puis fausse pendant 10 minutes pour cesser d’agir. Un changement inverse annule le décompte. Chaque délai vaut 0 par défaut (effet immédiat).
+
+Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
+
 S’il existe plusieurs règles, régler **Priorité** dans la fiche de la règle, puis valider. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en Nuit, Absent ou Vacances.
 
 ## Dépendre du créneau courant

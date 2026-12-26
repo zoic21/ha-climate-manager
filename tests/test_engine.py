@@ -575,3 +575,149 @@ async def test_unknown_profile_in_nested_schedule_condition(
     ]
     with pytest.raises(ValueError, match="Profil de planning inconnu"):
         await plan(room, conditions_hass, planners)
+
+
+def drying(**options):
+    return {
+        "nom": "Séchage",
+        "temperature": 19,
+        "minimum": True,
+        "conditions": [
+            {"condition": "numeric_state", "entity_id": "sensor.humidity", "above": 57}
+        ],
+        **options,
+    }
+
+
+@pytest.mark.asyncio
+async def test_humidity_threshold(room, conditions_hass, planners):
+    hass = conditions_hass
+    room["rules"] = [drying()]
+    room["profiles"]["idle"]["temperature"] = 18.5
+    planner = await plan(room, hass, planners)
+    hass.states.async_set("input_select.mode", "Présent")
+    for minute, value in enumerate([61] * 60 + [57, 58] * 5 + ["unavailable", 61]):
+        hass.states.async_set("sensor.humidity", str(value))
+        now = MONDAY.replace(hour=10) + timedelta(minutes=minute)
+        result, _, _ = planner.evaluate(now, hass.states.get)
+        assert result["target"] == (19 if value in (58, 61) else 18.5)
+
+
+@pytest.mark.asyncio
+async def test_drying_delays(room, conditions_hass, planners):
+    hass = conditions_hass
+    room["rules"] = [drying(activation=5, deactivation=10)]
+    planner = await plan(room, hass, planners)
+    hass.states.async_set("input_select.mode", "Présent")
+    start = MONDAY.replace(hour=10)
+
+    def check(seconds, humidity, code, target, due=None):
+        hass.states.async_set("sensor.humidity", str(humidity))
+        result, _, deadline = planner.evaluate(
+            start + timedelta(seconds=seconds), hass.states.get
+        )
+        assert planner.explain()["rules"] == [code]
+        assert result["target"] == target
+        if due is not None:
+            assert deadline == start.timestamp() + due
+
+    check(0, "unavailable", -2, 18)
+    check(10, 61, -4, 18, 310)
+    check(60, "unknown", -2, 18)
+    check(90, 61, -4, 18, 390)
+    check(389, 62, -4, 18, 390)
+    check(390, 62, -1, 19)
+    for t in range(400, 700, 60):
+        check(t, "unavailable", -6, 19, t + 600)
+        check(t + 15, 61, -1, 19)
+    check(700, 57, -5, 19, 1300)
+    check(760, 58, -1, 19)
+    check(800, "unavailable", -6, 19, 1400)
+    check(1399, "unknown", -6, 19, 1400)
+    check(1400, "unavailable", -2, 18)
+    check(1410, 61, -4, 18, 1710)
+
+
+@pytest.mark.asyncio
+async def test_deactivation_only_with_fallback(room, conditions_hass, planners):
+    hass = conditions_hass
+    room["rules"] = [
+        drying(deactivation=2),
+        {
+            "nom": "Repli",
+            "temperature": 17,
+            "conditions": [
+                {
+                    "condition": "state",
+                    "entity_id": "input_select.mode",
+                    "state": "Présent",
+                }
+            ],
+        },
+    ]
+    planner = await plan(room, hass, planners)
+    hass.states.async_set("input_select.mode", "Présent")
+    for minute, value, target in [
+        (0, 61, 19),
+        (1, "unavailable", 19),
+        (2, 57, 19),
+        (3, 56, 17),
+    ]:
+        hass.states.async_set("sensor.humidity", str(value))
+        result, _, _ = planner.evaluate(
+            MONDAY.replace(hour=10, minute=minute), hass.states.get
+        )
+        assert result["target"] == target
+    assert planner.explain()["rules"] == [0, -1]
+
+
+@pytest.mark.asyncio
+async def test_window_overrides_held_rule(room, conditions_hass, planners):
+    hass = conditions_hass
+    room.update(
+        rules=[drying(deactivation=10)], contacts=["binary_sensor.window"], delay=0
+    )
+    planner = await plan(room, hass, planners)
+    hass.states.async_set("input_select.mode", "Présent")
+    hass.states.async_set("binary_sensor.window", "off", timestamp=MONDAY.timestamp())
+    hass.states.async_set("sensor.humidity", "61")
+    now = MONDAY.replace(hour=10)
+    assert planner.evaluate(now, hass.states.get)[0]["target"] == 19
+    hass.states.async_set("sensor.humidity", "unavailable")
+    assert planner.evaluate(now, hass.states.get)[0]["target"] == 19
+    hass.states.async_set("binary_sensor.window", "on", timestamp=MONDAY.timestamp())
+    assert planner.evaluate(now, hass.states.get)[0]["source"] == "window"
+    hass.states.async_set("binary_sensor.window", "off", timestamp=MONDAY.timestamp())
+    assert planner.evaluate(now, hass.states.get)[0]["target"] == 18
+
+
+@pytest.mark.parametrize("bad", [-1, 1441, 0.5, True, "5"])
+def test_invalid_rule_delay(room, bad):
+    room["rules"] = [drying(activation=bad)]
+    with pytest.raises(ValueError, match="Délai de règle"):
+        validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+
+
+@pytest.mark.asyncio
+async def test_pending_rule_does_not_interrupt_preheat(room, conditions_hass, planners):
+    hass = conditions_hass
+    room.update(preheat=True, rules=[drying(activation=5, temperature=22)])
+    planner = await plan(room, hass, planners)
+    hass.states.async_set("input_select.mode", "Présent")
+
+    def before(minutes, humidity):
+        hass.states.async_set("sensor.humidity", str(humidity))
+        result, _, _ = planner.evaluate(
+            MONDAY - timedelta(minutes=minutes),
+            hass.states.get,
+            predict=lambda *_: {"state": "ready"},
+        )
+        return result["target"]
+
+    assert before(25, 55) == 20.5
+    assert before(24, 61) == 20.5
+    assert planner.explain()["rules"] == [-4]
+    assert before(23, 55) == 20.5
+    assert before(20, 61) == 20.5
+    assert before(16, 61) == 20.5
+    assert before(15, 61) == 22

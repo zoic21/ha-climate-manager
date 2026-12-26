@@ -1216,9 +1216,12 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const group = el("div", "checks", el("h3", "", title));
     items.forEach((item, j) => {
       const code = codes[j],
-        match = code === -1;
+        match = code === -1 || code === -5 || code === -6;
       const applied = match && (variant || s.source === "rule");
-      const label = applied
+      const label = code === -4 ? "Activation en attente"
+        : code === -6 ? "Maintenue"
+        : code === -5 ? "Désactivation en attente"
+        : applied
         ? variant
           ? "Retenue"
           : "Appliquée"
@@ -1232,7 +1235,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
                 ? "Indisponible"
                 : "Non retenue";
       const data = el("div", "rule-info");
-      if (code === -3)
+      if (code === -4)
+        data.append(note("Conditions remplies. Activation après " + item.activation + " min en continu."));
+      else if (code === -6)
+        data.append(note("Condition indisponible. Maintien limité à " + item.deactivation + " min."));
+      else if (code === -5)
+        data.append(note("Conditions non remplies. Règle maintenue jusqu’à " + item.deactivation + " min en continu."));
+      else if (code === -3)
         data.append(
           note("Aucun créneau explicite. Le profil de repli ne valide pas cette condition."),
         );

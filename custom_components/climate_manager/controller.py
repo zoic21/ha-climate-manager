@@ -408,6 +408,7 @@ class Controller:
             predict = (
                 self.learning.plan_start if self.learning and self.enabled else None
             )
+            previous_rules = planner.rule_codes
             status, slot, deadline = planner.evaluate(
                 now, state, self.forced.get(key), predict
             )
@@ -523,7 +524,8 @@ class Controller:
             for field in ("profile", "next_profile"):
                 profile = planner.room["profiles"].get(status[field])
                 status[field + "_name"] = profile["name"] if profile else None
-            if self.status.get(key) != status:
+            # Starting or cancelling a delay can leave the setpoint unchanged.
+            if self.status.get(key) != status or previous_rules != planner.rule_codes:
                 self.status[key] = status
                 self._changed = True
             if self._changed and not self._queued:

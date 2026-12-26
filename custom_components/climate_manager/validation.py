@@ -155,7 +155,16 @@ def _validate_room(room):
     for rule in _list(room["rules"]):
         require(
             isinstance(rule, dict)
-            and rule.keys() <= {"nom", "conditions", "profil", "temperature", "minimum"}
+            and rule.keys()
+            <= {
+                "nom",
+                "conditions",
+                "profil",
+                "temperature",
+                "minimum",
+                "activation",
+                "deactivation",
+            }
             and _name(rule.get("nom")),
             "Règle ou nom invalide",
         )
@@ -163,6 +172,12 @@ def _validate_room(room):
             isinstance(rule.get("minimum", False), bool) and rule.get("conditions"),
             "Minimum invalide ou conditions manquantes",
         )
+        for key in ("activation", "deactivation"):
+            minutes = rule.get(key, 0)
+            require(
+                type(minutes) is int and 0 <= minutes <= 1440,
+                "Délai de règle invalide (0 à 1440 minutes entières)",
+            )
         profile = rule.get("profil")
         if profile in ("", None):
             require(
