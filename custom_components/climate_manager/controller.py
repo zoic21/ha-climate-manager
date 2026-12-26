@@ -309,13 +309,20 @@ class Controller:
                     origin = pending[0] if pending and since < pending[1] else before
                     if after != origin:
                         self._mode_holds[key] = origin, since + 60
+            # Restore comfort on the next ambient reading during an early drop.
+            probe = planner.room.get("temperature_sensor")
+            coasting = self.status.get(key, {}).get("source") == "prestop"
+            watch_air = e in planner.conditions.entities or (
+                coasting and e == (probe or planner.room["climate"])
+            )
+            if e == probe and not watch_air:
+                continue
             if e == planner.room["climate"]:
-                # Ignore ambient readings unless a condition explicitly watches the device.
                 if (
                     before == after
                     and old
                     and new
-                    and e not in planner.conditions.entities
+                    and not watch_air
                     and all(
                         old.attributes.get(a) == new.attributes.get(a)
                         for a in DEVICE_FIELDS

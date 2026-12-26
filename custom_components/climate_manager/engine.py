@@ -135,6 +135,8 @@ class Planner:
             self.mode,
             self.return_entity,
         } - {""}
+        if room.get("prestop") and room.get("temperature_sensor"):
+            self.entities.add(room["temperature_sensor"])
 
     def scheduled(self, slot):
         """Keep gaps empty for conditions, but give them a configurable setpoint."""

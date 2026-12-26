@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.2.0-dev.12
+
+- **Analyse** indique l’heure prévue d’arrivée à la consigne, le niveau de confiance et le refroidissement estimé selon la température extérieure. Les prévisions donnent plus de poids aux cycles récents.
+- Les paliers de **0,5 °C** suivent les relevés d’ambiance. Un contrôle tardif à 4 h conserve les paliers déjà validés. Une baisse de consigne à la fin des 5 minutes de confirmation conserve la montée complète.
+- Après 15 minutes, la prévision tient compte du gain réel. Si le thermostat indique son activité, il faut au moins 10 minutes de chauffe confirmées pour réviser la durée.
+- Le nouveau capteur binaire **Chauffe insuffisante** signale une montée anormalement lente par rapport aux chauffes comparables. L’alerte ne modifie aucune consigne.
+- **Pièces → Pilotage → Baisse anticipée** peut avancer la prochaine baisse du planning de 30 minutes maximum si l’inertie le permet. L’option est désactivée par défaut. Si la pièce passe à plus de 0,2 °C sous la consigne initiale, celle-ci est rétablie dès la mesure.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. **Conservez votre historique.** La révision à 15 minutes nécessite cinq nouvelles montées comparables avec un gain mesuré à ce stade.
+
 ## 1.2.0-dev.11
 
 - Climate Manager apprend le temps nécessaire pour atteindre chaque palier de **0,5 °C**. Une chauffe qui visait 22 °C et s’est arrêtée à 20,5 °C peut aider à prévoir une prochaine montée à 20 °C. Chaque palier doit tenir 5 minutes.

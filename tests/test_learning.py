@@ -1201,3 +1201,49 @@ def test_slow_heat_needs_independent_cycles_and_uninterrupted_activity():
     assert model.slow_heating is None
     model.interrupt("opening")
     assert model.check is None
+
+
+def test_idle_time_is_not_evidence_for_a_heating_revision():
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day, heating=True, water=None)
+    for t in (-1, 0, 12, 15):
+        model.observe(Reading(6 * DAY + t * MINUTE, 18, 18 if t < 0 else 20, t >= 12))
+    assert model.summary()["current"]["minutes"] == 40
+    assert model.summary()["revised"] is None
+    assert not model.rise.early
+
+
+@pytest.mark.parametrize("tick", [True, False])
+def test_level_held_by_four_hours_survives_late_tick(tick):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    for t in range(0, 231, 30):
+        model.observe(Reading(t * MINUTE, 18, 22, True))
+    model.observe(Reading(235 * MINUTE, 19, 22, True))
+    if tick:
+        model.observe(Reading(240 * MINUTE, 19, 22, True, air_time=235 * MINUTE))
+    model.observe(Reading(245 * MINUTE, 20, 22, True))
+    row = model.history["cycles"][0]
+    assert row["levels"] == {"18.5": 222.5, "19.0": 235}
+    assert row["final_air"] == 19 and row["minutes"] is None
+
+
+@pytest.mark.parametrize("tick", [True, False])
+@pytest.mark.parametrize("pending", [True, False])
+def test_drop_at_confirmation_keeps_the_same_complete_cycle(tick, pending):
+    model = RoomModel()
+    model.observe(Reading(-MINUTE, 18, 18, False))
+    model.observe(Reading(0, 18, 20, True))
+    model.observe(Reading(30 * MINUTE, 20, 20, False))
+    if tick:
+        model.observe(Reading(35 * MINUTE, 20, 20, False))
+    drop = Reading(35 * MINUTE, 20, 18, False)
+    if pending:
+        model.pending_drop(drop)
+        drop = Reading(36 * MINUTE, 20.1, 18, False)
+    model.observe(drop)
+    stats = model.summary()
+    assert stats["reached"] == stats["count"] == 1 and not stats["partials"]
+    assert stats["minutes"] == 30 and stats["speed"] == 4
+    assert stats["recent"][0]["heating_minutes"] == 30

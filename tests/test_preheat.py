@@ -545,12 +545,15 @@ async def test_only_advance_a_scheduled_drop_in_auto(conditions_hass):
 
 
 @pytest.mark.asyncio
-async def test_live_prestop_holds_after_echo_and_restores_comfort(climate_server):
+@pytest.mark.parametrize("probe", ["sensor.wall", ""])
+async def test_live_prestop_holds_after_echo_and_restores_comfort(
+    climate_server, probe
+):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     r = setup_rooms(hass)[0]
     key, climate = r["id"], r["climate"]
-    r.update(prestop=True, rules=[], temperature_sensor="sensor.wall")
+    r.update(prestop=True, rules=[], temperature_sensor=probe)
     now = dt_util.now()
     due = now + timedelta(minutes=15)
     end = due.hour * 60 + due.minute
@@ -565,8 +568,20 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(climate_server
         "temperature": 21,
         "hvac_action": "heating",
     }
+
+    def ambient(value):
+        if probe:
+            hass.states.async_set(probe, str(value))
+        else:
+            hass.states.async_set(
+                climate,
+                "heat",
+                dict(hass.states.get(climate).attributes, current_temperature=value),
+            )
+
+    attrs["current_temperature"] = 20.9
     hass.states.async_set(climate, "heat", attrs)
-    hass.states.async_set("sensor.wall", "20.9")
+    ambient(20.9)
     hass.states.async_set("sensor.garden", "1")
     await manager.replace(
         0,
@@ -593,18 +608,21 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(climate_server
     )
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["source"] == "prestop" and orders == [18]
-    hass.states.async_set("sensor.wall", "20.7")
-    await manager.ctrl.async_recalculate()
+    # A new reading must restore comfort even between two scheduled checks.
+    ambient(20.8)
+    await hass.async_block_till_done()
+    assert orders == [18]
+    ambient(20.7)
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["source"] == "schedule" and orders == [18, 21]
     hass.states.async_set(climate, "heat", attrs)
     await hass.async_block_till_done()
-    hass.states.async_set("sensor.wall", "20.9")
+    ambient(20.9)
     await manager.ctrl.async_recalculate()
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["source"] == "schedule" and orders == [18, 21]
     await manager.ctrl.async_mode(key, True)
-    hass.states.async_set("sensor.wall", "21")
+    ambient(21)
     await manager.ctrl.async_recalculate()
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["manual"] and orders == [18, 21]

@@ -292,14 +292,17 @@ class Rise:
     levels: dict[str, float] = field(default_factory=dict)
     early: dict = field(default_factory=dict)
     revised: dict | None = None
-
     last_air_time: float = field(init=False)
 
     def __post_init__(self):
         self.last_air_time = self.start.time
 
     def _track_levels(self, previous, point, observed):
-        """Time each half degree once. Confirm on real samples, not interpolation."""
+        """Only observations up to the cutoff can train a timed-out rise."""
+        cutoff = self.start.time + HORIZON
+        # Close late timers with the last known air, exactly as at four hours.
+        if point.time > cutoff and self.reached is None:
+            point = replace(previous, time=cutoff)
         for level, (seen, minutes) in list(self.pending.items()):
             if point.air < level:
                 del self.pending[level]
@@ -341,7 +344,11 @@ class Rise:
         self.heat.add(previous, end - start)
 
     def _checkpoint(self):
-        if 0 < self.heat.water_seconds < MIN_COVERAGE:
+        # No water sensor is fine. A mostly idle window cannot train heating.
+        if (
+            self.heat.seconds < MIN_COVERAGE
+            or 0 < self.heat.water_seconds < MIN_COVERAGE
+        ):
             return
         stats = self.heat.summary()
         self.early = {
@@ -405,10 +412,16 @@ class Rise:
             self._integrate(previous, point)
             observed = max(self.last_air_time, point.observed)
             self._review(previous, point, observed, history)
-            if elapsed <= HORIZON or self.reached is not None:
-                self._track_levels(previous, point, observed)
+            self._track_levels(previous, point, observed)
             self.last_air_time = observed
-        dropped = point.target < self.start.target
+        # A scheduled drop can itself be the first event confirming five
+        # minutes at the old target. Its order relative to a timer must not matter.
+        held = (
+            self.reached is not None
+            and elapsed - self.reached >= CONFIRMATION
+            and point.air >= self.start.target
+        )
+        dropped = point.target < self.start.target and not held
         # Confirmation can run past four hours. Keep the last temperature
         # known at the cutoff, even if confirmation subsequently fails.
         if elapsed >= HORIZON and self.cutoff_air is None:
@@ -444,10 +457,7 @@ class Rise:
             self.reached = elapsed
             # Keep the five-minute confirmation period out of the measurements.
             self.at_target = self.heat.summary()
-        if self.reached is not None:
-            if elapsed - self.reached < CONFIRMATION:
-                return None
-        elif elapsed < HORIZON:
+        if not held and (self.reached is not None or elapsed < HORIZON):
             return None
         minutes = self.reached / MINUTE if self.reached is not None else None
         row = {
