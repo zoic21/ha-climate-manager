@@ -11,6 +11,8 @@ from test_integration import request
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.const import OUTDOOR, WATER
+from custom_components.climate_manager.controller import MODE_WAIT
+from custom_components.climate_manager.engine import CONTACT_WAIT
 from custom_components.climate_manager.learning import (
     _degrees,
     _observe,
@@ -264,6 +266,44 @@ def test_lower_target_at_stop_does_not_create_overshoot():
     stats = model.summary()
     assert stats["overshoot"] is None
     assert stats["peaks"] == 1 and stats["gain"] == 0.2 and stats["lag"] == 10
+
+
+@pytest.mark.parametrize(
+    ("hold", "learn"),
+    [
+        ({"error": MODE_WAIT, "fault": False}, True),
+        ({"error": MODE_WAIT, "fault": False, "manual": True}, False),
+        ({"error": CONTACT_WAIT, "fault": False, "contact": "A"}, False),
+        ({"error": "Échec de transmission", "fault": True}, False),
+    ],
+)
+def test_night_to_present_waits_for_confirmed_rise(hold, learn):
+    model = RoomModel()
+    room = {"id": "bed", "climate": "climate.bed", "contacts": []}
+    start = dt_util.utcnow()
+
+    def sample(seconds, air, target, actual, **status):
+        stamp = start + timedelta(seconds=seconds)
+        state = State(
+            room["climate"],
+            "heat",
+            {"current_temperature": air, "temperature": actual},
+            last_updated=stamp,
+        )
+        decision = {"manual": False, "target": target, "actual": actual, **status}
+        _observe(
+            model, room, {"rooms": [room]}, lambda _: state, stamp.timestamp(), decision
+        )
+
+    sample(-1, 19.5, 19.5, 19.5)
+    sample(0, 19.5, 20.5, 19.5, **hold)
+    sample(60, 19.5, 20.5, 19.5, pending=True)
+    assert model.rise is None
+    sample(70, 19.5, 20.5, 20.5)
+    assert (model.rise is not None) == learn
+    sample(70 + 30 * MINUTE, 20.5, 20.5, 20.5)
+    sample(70 + 35 * MINUTE, 20.5, 20.5, 20.5)
+    assert model.summary()["speed"] == (2 if learn else None)
 
 
 @pytest.mark.parametrize("valve_first", [False, True])

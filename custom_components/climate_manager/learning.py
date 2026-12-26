@@ -112,7 +112,8 @@ def _interruption(room, get, climate, decision):
         return "manual" if decision and decision.get("manual") else "unavailable"
     if decision.get("enabled") is False:
         return "disabled"
-    if decision.get("fault") or decision.get("error"):
+    # Older Recorder entries may only have the error message.
+    if decision.get("fault", decision.get("error")):
         return "fault"
     if decision.get("contact"):
         return "opening"
@@ -128,6 +129,10 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     climate = get(room["climate"])
     if reason := _interruption(room, get, climate, decision):
         model.interrupt(reason)
+        return False
+    if decision.get("error"):
+        # Stabilization hold. Keep the last confirmed setpoint and ignore
+        # provisional readings until the controller releases the hold.
         return False
     target = _degrees(decision.get("target"))
     actual = _degrees(climate.attributes.get("temperature"))
