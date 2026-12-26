@@ -1,10 +1,12 @@
 """Start a private HA instance with the Climate Manager panel on loopback."""
 
+import base64
 import json
 from pathlib import Path
 
 import aiohttp
 import ifaddr
+import pytest
 import pytest_asyncio
 from homeassistant import bootstrap, config_entries, loader
 from homeassistant.components.http.config import async_get_and_load_store
@@ -12,6 +14,27 @@ from homeassistant.components.onboarding import STEPS, STORAGE_VERSION
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import aiohttp_client
+
+
+@pytest.fixture
+def capture(request):
+    """Temporary visual review of the synthetic panel before the prerelease."""
+
+    async def take(locator, key):
+        image = await locator.screenshot(type="jpeg", quality=78, scale="css")
+        request.node.user_properties.append((key, base64.b64encode(image).decode()))
+
+    return take
+
+
+def pytest_terminal_summary(terminalreporter):
+    for outcome in ("passed", "failed"):
+        for report in terminalreporter.stats.get(outcome, []):
+            for key, image in report.user_properties:
+                if key.startswith("analysis-"):
+                    for start in range(0, len(image), 3000):
+                        chunk = image[start : start + 3000]
+                        terminalreporter.write_line(f"{key} {chunk}")
 
 
 class LocalResolver(aiohttp.ThreadedResolver):

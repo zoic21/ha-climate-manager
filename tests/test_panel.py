@@ -1651,7 +1651,7 @@ async def test_create_edit_and_compare(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_learning_panel(climate_server, monkeypatch, engine, width):
+async def test_learning_panel(climate_server, monkeypatch, engine, width, capture):
     from test_learning import rise
 
     from custom_components.climate_manager.thermal import Reading
@@ -1739,27 +1739,42 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         second.history["cooling"] = [{"time": time.time(), "rate": 0.16}]
         nav = panel.locator("hass-tabs-subpage nav")
         await nav.locator('a[href="/climate-manager/analysis"]').click()
+        comparison = panel.locator(".heat-view")
+        rooms_list = comparison.locator(".comparison-row")
+        states = comparison.locator(".learning-status")
+        total = comparison.locator(".learning-total strong")
+        back = panel.get_by_role("button", name="Toutes les pièces", exact=True)
         card = panel.locator(".thermal")
-        rows = card.locator(".thermal-room")
-        row = rows.first
-        overview = row.locator(":scope > summary")
-        await expect(overview.locator(".thermal-stat")).to_have_count(5)
-        await expect(overview).to_contain_text("0 °C")
-        await expect(overview).to_contain_text("0,32 °C/h")
-        await expect(overview).to_contain_text("3 min d’écart médian")
-        await expect(row.locator(".thermal-recent")).not_to_be_visible()
-        await expect(row.locator(".thermal-body ha-button")).not_to_be_visible()
-        partial = rows.nth(1)
+        await expect(states).to_have_count(3)
+        await capture(comparison, f"analysis-list-{width}")
+        await expect(total).to_have_text("1/3 pièces opérationnelles")
+        await expect(states).to_have_text(["Opérationnel", "En attente", "En pause"])
+        await expect(card).to_have_count(0)
+        await expect(
+            comparison.get_by_role("button", name=re.compile("Séjour · Opérationnel"))
+        ).to_be_visible()
+        await fits(panel, editing=False)
+        # The status belongs under the room name. Only the mobile timeline
+        # should wrap onto its own row, below both the status and the totals.
+        assert await rooms_list.last.evaluate(
+            """(row, mobile) => {
+                const box = s => row.querySelector(s).getBoundingClientRect();
+                const status = box('.learning-status'), track = box('.heat-track');
+                const name = box('.room-label'), totals = box('.totals');
+                return status.top > name.top && status.right <= totals.left &&
+                    track.width > 100 && (mobile ? track.top >= status.bottom :
+                        track.left >= status.right && track.right <= totals.left);
+            }""",
+            width < 600,
+        )
+        await rooms_list.nth(1).click()
+        partial = card.locator(".thermal-room")
         summary = partial.locator(":scope > summary")
-        await expect(summary).to_contain_text("Apprentissage en cours")
+        await expect(summary).to_contain_text("En attente")
         values = summary.locator(".thermal-stat strong")
         await expect(values).to_have_text(["—", "0,16 °C/h", "—", "—", "—"])
         await expect(summary.locator(".thermal-missing").first).to_have_accessible_name(
             "Donnée non disponible"
-        )
-        await expect(rows.last).to_contain_text("Observation en pause")
-        await expect(rows.last.locator(".thermal-overview strong")).to_have_text(
-            ["—"] * 5
         )
         await fits(panel, editing=False)
         await summary.get_by_text("Détails de l’apprentissage").click()
@@ -1795,7 +1810,18 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await partial.get_by_text("Partielle", exact=True).click()
         await expect(partial.locator(".thermal-meta")).to_contain_text("18 °C → 19 °C")
         await fits(panel, editing=False)
-        await summary.click()
+        await back.click()
+        await expect(states.nth(1)).to_have_text("En cours · 0/5")
+        await rooms_list.first.click()
+        row = card.locator(".thermal-room")
+        overview = row.locator(":scope > summary")
+        await expect(overview.locator(".thermal-stat")).to_have_count(5)
+        await expect(overview).to_contain_text("0 °C")
+        await expect(overview).to_contain_text("0,32 °C/h")
+        await expect(overview).to_contain_text("3 min d’écart médian")
+        await capture(panel.locator(".room-analysis"), f"analysis-room-{width}")
+        await expect(row.locator(".thermal-recent")).not_to_be_visible()
+        await expect(row.locator(".thermal-body ha-button")).not_to_be_visible()
         await overview.click()
         groups = row.locator(".thermal-groups")
         await expect(groups).to_contain_text("7 / 7")
@@ -1809,9 +1835,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(recent.locator(".thermal-flow")).not_to_be_visible()
         await recent.locator("summary").click()
         await expect(recent.locator(".thermal-flow")).to_be_visible()
-        second.history["cooling"].append({"time": time.time(), "rate": 0.16})
+        model.history["cooling"].append({"time": time.time(), "rate": 0.32})
         manager.learning.changed()
-        await expect(counts).to_have_text(["1", "3", "2"])
+        await expect(counts).to_have_text(["7", "1", "2"])
         await expect(recent.locator(".thermal-flow")).to_be_visible()
         await expect(row.locator(".thermal-cycle[open]")).to_have_count(1)
         await expect(recent).to_contain_text("À 15 min → 39 min")
@@ -1830,12 +1856,26 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             .get_by_role("button", name="Réinitialiser")
             .click()
         )
-        await expect(row).to_contain_text("Apprentissage en cours")
+        await expect(row).to_contain_text("En attente")
         await expect(overview.locator(".thermal-stat strong")).to_have_text(["—"] * 5)
         await expect(row.locator(".thermal-counts strong")).to_have_text(["0"] * 3)
         await expect(row.locator(".thermal-body ha-button")).to_have_count(0)
-        await expect(counts).to_have_text(["1", "3", "2"])
+        assert second.summary()["partials"] == 1
         await expect(row.locator(".thermal-cycle")).to_have_count(0)
+        await back.click()
+        await expect(total).to_have_text("0/3 pièces opérationnelles")
+        second.interrupt()
+        day = int(time.time() // 86400) - 6
+        for i in range(6):
+            rise(second, day + i)
+            manager.learning.changed()
+            if i == 2:
+                await expect(states.nth(1)).to_have_text("En cours · 3/5")
+            if i == 4:
+                await expect(states.nth(1)).to_have_text("En cours")
+                await expect(total).to_have_text("0/3 pièces opérationnelles")
+        await expect(states.nth(1)).to_have_text("Opérationnel")
+        await expect(total).to_have_text("1/3 pièces opérationnelles")
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()
         await fields.last.get_by_role("button", name="Effacer").click()
@@ -1903,6 +1943,7 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
             Attempt(now - 600, 21, 45, False, now - 3300, "reached", now - 360)
         )
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".heat-view .comparison-row").click()
         await panel.locator(".thermal-room > summary").click()
         section = panel.locator(".thermal-comfort")
         await expect(section).to_contain_text("4 min de retard")

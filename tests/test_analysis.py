@@ -19,7 +19,7 @@ from test_panel import fits, open_panel
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_history(climate_server, monkeypatch, engine, width):
+async def test_history(climate_server, monkeypatch, engine, width, capture):
     hass, entry, url = climate_server
     monkeypatch.setattr(
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
@@ -189,6 +189,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(rows.first.locator(".heating")).to_have_count(2)
         await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
+        await capture(panel.locator(".heat-view"), f"analysis-week-{width}")
         await rows.first.click()
         await panel.locator("ha-chart-base").wait_for()
         begin = perf_counter()
@@ -374,7 +375,7 @@ async def test_resume_analysis(climate_server, monkeypatch):
         )
         panel = await open_panel(page, hass, url, path="/analysis")
         await panel.get_by_role("button", name="6 h", exact=True).click()
-        learning = panel.locator(".thermal-room")
+        learning = panel.locator(".heat-view .learning-status")
         history = panel.locator(".heat-track span").first
         await expect(learning).to_be_visible()
         await expect(history).to_be_attached()
@@ -395,7 +396,7 @@ async def test_resume_analysis(climate_server, monkeypatch):
                 }""",
                 remount,
             )
-            # A cached card is not proof of a new learning event.
+            # The status is populated only after receiving the learning event.
             await previous.wait_for_element_state("hidden", timeout=10000)
             await expect(learning).to_be_visible(timeout=10000)
             await expect(history).to_be_attached()

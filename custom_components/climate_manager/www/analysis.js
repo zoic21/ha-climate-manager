@@ -82,9 +82,21 @@ function sharpenChart(element) {
 
 const css = `
 .inspection .explanation>.muted{margin:0 15px 13px}
-.heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,minmax(68px,1fr))}
-.heat-view .weekdays ha-button::part(base){flex-direction:row;gap:6px;padding-inline:8px}
-.heat-view .compare-grid{grid-template-columns:24% minmax(0,1fr) 120px 18px}
+.heat-view .tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px;padding:0 4px 6px}
+.heat-view .tools ha-dropdown{justify-self:start;max-width:100%}
+.heat-view .tools ha-dropdown ha-button::part(base){font-size:19px;padding-inline:0}
+.heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,60px);grid-column:2;grid-row:1/3;background:var(--secondary-background-color);border-radius:11px;padding:2px}
+.heat-view .weekdays ha-button::part(base){font-size:14px}
+.heat-view .tools .weekdays ha-icon,.heat-view .tools ha-button::part(start){display:none}
+.heat-view .compare-grid{grid-template-columns:max(200px,24%) minmax(0,1fr) 120px 18px;padding:10px 4px}
+.heat-view .room-symbol{border-radius:50%;background:color-mix(in srgb,var(--primary-color) 12%,transparent);color:var(--primary-color)}
+.heat-view .legend{justify-content:center;padding-inline:0}
+.learning-total{font-size:14px;color:var(--secondary-text-color);display:flex;flex-wrap:wrap;gap:2px 6px}
+.learning-total strong{font-weight:500}
+.inspection .learning-status{display:flex;gap:5px;align-items:center;font-weight:400;line-height:1.4;margin-top:2px;--mdc-icon-size:15px}
+.learning-status ha-icon{flex:none}
+.learning-status.ready,.learning-total .ready{color:color-mix(in srgb,var(--success-color) 65%,var(--primary-text-color))}
+.learning-status.collecting{color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
 .heat-view .totals{display:flex;justify-content:end;align-items:center;gap:8px;white-space:nowrap}
 .heat-view .totals strong{font-weight:500}
 .heat-view .totals small{text-align:right;min-width:42px}
@@ -95,16 +107,30 @@ const css = `
 .heat-view .unknown{background:repeating-linear-gradient(120deg,transparent 0 4px,var(--secondary-text-color) 4px 5px)}
 .heat-view>.muted{text-align:right;padding:4px 6px}
 @container(max-width:665px){
- .heat-view .compare-grid{grid-template-columns:minmax(0,1fr) auto 16px}
+ .heat-view .compare-grid{grid-template-columns:minmax(0,1fr) auto 16px;padding:9px 0;row-gap:7px}
+ .heat-view .room-symbol{width:32px;height:32px;--mdc-icon-size:19px}
+ .heat-view .room-label{font-size:14px}
  .heat-view .heat-track{grid-column:1/-1;grid-row:2;height:15px}
  .heat-view .totals{font-size:14px;gap:4px}
  .heat-view .compare-grid.axis .totals{display:none}
  .heat-view>.muted{text-align:start;padding-inline:0}
  .heat-view .scale{font-size:12px}
- .heat-view .tools{gap:4px}
+ .heat-view .tools{padding-inline:0}
+ .heat-view .tools .weekdays{grid-row:1;grid-template-columns:repeat(3,44px);gap:0}
+ .heat-view .tools ha-dropdown ha-button::part(base){font-size:16px;gap:2px}
+ .learning-total{grid-column:1/-1;font-size:13px;gap:2px 4px;margin-top:4px}
+}
+@container(max-width:325px){
+ .heat-view .room-symbol,.learning-total .long-label{display:none}
+ .heat-view .tools ha-dropdown ha-button::part(base){font-size:15px}
 }
 
-.inspection .thermal{margin-top:16px;gap:8px;font-variant-numeric:tabular-nums}
+.room-analysis{display:grid;align-items:start;gap:12px}
+.room-analysis .thermal{container-type:inline-size;gap:8px;font-variant-numeric:tabular-nums}
+@container(min-width:1000px){
+ .room-analysis{grid-template-columns:minmax(0,1fr) 336px}
+ .room-analysis .thermal{grid-column:2;grid-row:1/3;padding:16px}
+}
 .thermal details{border-top:1px solid var(--divider-color)}
 .thermal summary,.thermal-name,.thermal-overview,.thermal-metrics,.thermal-body,.thermal-recent{display:grid;align-items:center;gap:12px}
 .thermal summary{cursor:pointer;list-style:none}
@@ -114,11 +140,8 @@ const css = `
 .thermal-toggle{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;--mdc-icon-size:20px}
 .thermal-room[open] .thermal-toggle ha-icon,.thermal-cycle[open] ha-icon{transform:rotate(180deg)}
 .thermal-name{grid-template-columns:24px 1fr}
-.thermal small,.thermal strong{display:block}
+.thermal small:not(.learning-status),.thermal strong{display:block}
 .thermal strong{font-weight:500;line-height:1.5}
-.thermal-name small::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px;background:var(--status-color,var(--secondary-text-color))}
-.thermal-name .collecting{--status-color:var(--orange-color,#ff9800)}
-.thermal-name .active{--status-color:var(--primary-color)}
 .thermal-overview{grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start}
 .thermal-overview .thermal-stat{display:flex;flex-direction:column;gap:2px}
 .thermal-missing{color:var(--secondary-text-color)}
@@ -171,7 +194,7 @@ const css = `
 .inspection .key.target{border-bottom:2px dashed currentColor}
 .inspection .history ha-chart-base{display:block;width:100%}
 .inspection .history .muted{margin:8px 0}
-.inspection .analysis-body{display:grid;grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:12px;margin-top:12px}
+.inspection .analysis-body{display:grid;grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:12px}
 .inspection .analysis-body ha-card{gap:0;padding:0;overflow:hidden}
 .inspection .journal{--ha-row-item-padding-inline:12px;--ha-row-item-padding-block:8px;--ha-row-item-gap:9px}
 .inspection .journal .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
@@ -205,7 +228,7 @@ const css = `
 .inspection .proof .amount{font-size:15px}
 .inspection .issue{color:var(--warning-color)}
 @container(max-width:690px){
- .inspection .analysis-body{grid-template-columns:1fr;margin-top:10px}
+ .inspection .analysis-body{grid-template-columns:1fr}
  .inspection .journal,.inspection .detail-at{display:none}
  .inspection .event-selector{display:flex}
  .inspection .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5px}
@@ -292,8 +315,20 @@ function heatingAreas(spans, targets, color) {
   return { target, heat };
 }
 
-function showLearning(panel, host, signal, ui, rooms) {
-  if (!rooms.length) return;
+// Reaching the minimum alone doesn't guarantee comparable cycles.
+function learningStatus({ el, icon }, data) {
+  const status = (text, glyph, state = "") =>
+    el("small", "learning-status " + state, icon("mdi:" + glyph), text);
+  if (!data) return status("Indisponible", "alert-circle-outline");
+  if (data.loading) return status("Chargement…", "history");
+  if (data.tested) return status("Opérationnel", "check-circle-outline", "ready");
+  if (!data.observing) return status("En pause", "pause-circle-outline");
+  if (!data.count && !data.partials && data.started == null) return status("En attente", "clock-outline");
+  const progress = data.needed ? " · " + data.reached + "/" + (data.reached + data.needed) : "";
+  return status("En cours" + progress, "progress-clock", "collecting");
+}
+
+function showLearning(panel, host, signal, ui, room) {
   const { el, note, icon, button, temp, roomIcon } = ui;
   const table = el("div", "thermal-table");
   const title = el("h2", "", "Apprentissage thermique");
@@ -448,21 +483,17 @@ function showLearning(panel, host, signal, ui, rooms) {
       return note("L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.");
     if (!data.count && !data.partials && data.started == null)
       return note("En attente d’une hausse de consigne confirmée en Auto.");
+    if (data.needed) return note("Encore au moins " + data.needed +
+      (data.needed === 1 ? " montée réussie" : " montées réussies") + " dans des conditions proches avant une première estimation.");
     if (!data.current && !data.revised && !data.tested)
-      return note("La première estimation nécessite cinq montées réussies dans des conditions similaires.");
+      return note("La première prévision nécessite davantage de montées dans des conditions comparables.");
     return null;
   }
   function forecast(label, prediction) {
     return stat(label, prediction, (p) => minutes(p.minutes) + " · " + p.matches + " cycles");
   }
-  function line(room, data, expanded) {
+  function line(data, expanded) {
     const rises = data.count + (data.partials || 0);
-    const status = data.loading ? "Lecture de l’historique…"
-      : !data.observing ? "Observation en pause"
-      : data.started != null ? "Montée en cours"
-      : data.tested ? (data.count === 1 ? "1 cycle observé" : data.count + " cycles observés")
-      : "Apprentissage en cours";
-    const state = !data.observing || data.loading ? "" : data.tested || data.started != null ? "active" : "collecting";
     const overview = el("span", "thermal-overview",
       stat("Montée en température", data.speed, rate),
       stat("Refroidissement", data.cooling, rate),
@@ -472,7 +503,7 @@ function showLearning(panel, host, signal, ui, rooms) {
     );
     const summary = el("summary", "",
       el("span", "thermal-name", icon(roomIcon(panel.ha, room)),
-        el("span", "", el("strong", "", room.name), el("small", state, status))),
+        el("span", "", el("strong", "", room.name), learningStatus(ui, data))),
       el("span", "thermal-toggle", "Détails de l’apprentissage", icon("mdi:chevron-down")),
       overview,
     );
@@ -520,11 +551,10 @@ function showLearning(panel, host, signal, ui, rooms) {
   const receive = (results) => {
     if (signal.aborted) return;
     const expanded = new Set([...table.querySelectorAll("details[open]")].map((d) => d.dataset.key));
-    table.replaceChildren(...rooms.map((room) => results[room.id]
-      ? line(room, results[room.id], expanded)
-      : note(room.name + " · En attente de données")));
+    const data = results[room.id];
+    table.replaceChildren(data ? line(data, expanded) : note("En attente de données"));
   };
-  panel.watchLearning(signal, rooms.length === 1 ? rooms[0].id : null, receive,
+  panel.watchLearning(signal, room.id, receive,
     () => table.replaceChildren(note("Apprentissage indisponible.")));
 }
 
@@ -557,31 +587,56 @@ function showHeating(panel, host, signal, ui) {
   const legend = ["En chauffe", "Au repos", "Sans données"];
   const classes = ["heating", "resting", "unknown"];
   const buffers = new Map();
+  const total = el("strong", "", "Chargement…");
+  const summary = el("div", "learning-total",
+    el("span", "", "Apprentissage", el("span", "long-label", " thermique"), " ·"), total);
   const saved = new Map(panel.saved.rooms.map((r) => [r.id, r]));
   const rows = panel.config.rooms.map((r, i) => {
     const room = saved.get(r.id);
     const track = el("span", "heat-track");
     const duration = el("strong", "", "—"), percent = el("small", "", "—");
     const line = comparisonRow(room || r, track, () => open(i), el("span", "totals", duration, percent));
-    if (room) buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, room });
-    else track.textContent = "À enregistrer";
+    if (room) {
+      const status = el("small", "", "Chargement…");
+      line.querySelector(".room-label").append(status);
+      buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, room, status });
+    } else track.textContent = "À enregistrer";
     return line;
   });
   const card = el(
     "ha-card", "comparison heat-view",
-    el("div", "tools", panel.allRooms(open), el("div", "weekdays", ...periods)),
+    el("div", "tools", panel.allRooms(open), el("div", "weekdays", ...periods), buffers.size ? summary : null),
     el("div", "compare-grid axis", el("span", "", "Pièce"), el("div", "scale", ...ticks), el("span", "totals", "Chauffe")),
     ...rows,
     el("div", "legend", ...legend.map((name, i) => el("small", "", el("span", classes[i]), name))),
-    note("Pourcentages calculés sur les périodes renseignées."),
     notice,
   );
   host.replaceChildren(el("style", "", css), card);
-  showLearning(panel, host, signal, ui, panel.saved.rooms);
   if (!buffers.size) {
     notice.textContent = "Enregistrez les pièces pour commencer leur historique.";
     return;
   }
+  function updateLabel({ line, room, status, duration, percent }) {
+    line.accessibleLabel = room.name + " · " + status.textContent + " · " +
+      (duration.textContent === "—" ? "Sans données" : "Chauffe " + duration.textContent + " · " + percent.textContent);
+  }
+  function updateLearning(results) {
+    let ready = 0, loading = false, missing = false;
+    for (const item of buffers.values()) {
+      const data = results?.[item.room.id];
+      if (!data) missing = true;
+      else if (data.loading) loading = true;
+      else if (data.tested) ready++;
+      const status = learningStatus(ui, data);
+      item.status.replaceWith(status);
+      item.status = status;
+      updateLabel(item);
+    }
+    total.classList.toggle("ready", !missing && !loading && ready > 0);
+    total.textContent = missing ? "Indisponible" : loading ? "Chargement…"
+      : ready + "/" + buffers.size + (buffers.size === 1 ? " pièce opérationnelle" : " pièces opérationnelles");
+  }
+  panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
   let frame, timer;
   function paint() {
     frame = null;
@@ -589,7 +644,7 @@ function showHeating(panel, host, signal, ui) {
     const end = Date.now(), start = end - period;
     ticks.forEach((tick, i) => { tick.textContent = format.format(start + i * period / 4); });
     for (const data of buffers.values()) {
-      const { samples, track, duration, percent, line, room } = data;
+      const { samples, track, duration, percent } = data;
       if (!data.points) data.points = [...samples].sort(([a], [b]) => a - b);
       // A rolling window needs only one state from before its left edge.
       const first = indexAt(data.points, start);
@@ -599,8 +654,7 @@ function showHeating(panel, host, signal, ui) {
       const { spans, knownMs, heatedMs } = heatWindow(data.points, start, end);
       duration.textContent = knownMs ? durationLabel(heatedMs) : "—";
       percent.textContent = knownMs ? Math.round(100 * heatedMs / knownMs) + " %" : "—";
-      line.accessibleLabel = room.name + " · " + (knownMs
-        ? "Chauffe " + duration.textContent + " · " + percent.textContent : "Sans données");
+      updateLabel(data);
       track.replaceChildren(...spans.map(({ from, until, value }) => {
         const index = value === null ? 2 : 1 - value;
         const segment = el("span", classes[index]);
@@ -701,8 +755,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
     details = el("ha-card", "explanation");
   const body = el("div", "analysis-body", journal, details);
   const notice = el("div");
-  host.replaceChildren(el("style", "", css), el("ha-card", "history", top, notice, graph), body);
-  showLearning(panel, host, signal, ui, [room]);
+  const layout = el("div", "room-analysis", el("ha-card", "history", top, notice, graph), body);
+  host.replaceChildren(el("style", "", css), layout);
+  showLearning(panel, layout, signal, ui, room);
   const info = panel.analysisInfo[room.id];
   const decision =
     info.sensor ||
