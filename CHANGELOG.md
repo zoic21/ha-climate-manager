@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.6
+
+- Dans **Analyse**, le compteur devient plus compact. Survolez ou touchez l’icône à côté de chaque pièce pour voir son état d’apprentissage. Le reste de la ligne ouvre la fiche.
+- L’état **En cours** tient désormais compte des mesures de refroidissement et d’inertie. Un message court indique ce qu’il reste à apprendre.
+- **Détails de l’apprentissage** affiche la date, l’heure et le motif de la dernière montée écartée, si ces informations sont disponibles.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Aucune réinitialisation de l’apprentissage n’est nécessaire.
+
 ## 1.2.0-dev.5
 
 - Dans **Analyse**, le nombre de pièces opérationnelles apparaît en haut de la liste. Chaque pièce affiche son état d’apprentissage sous son nom, à côté de la frise de chauffe sur ordinateur et au-dessus sur mobile.
