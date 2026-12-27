@@ -190,7 +190,7 @@ const css = `
 .thermal-comfort{display:grid;gap:8px;padding-block:10px}
 .thermal-pause{padding:6px 0 12px}
 .thermal-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
-.thermal-room:not(:has(>.thermal-section[open]))>:is(.thermal-pause,footer){display:none}
+.thermal-room:not(:has(>.thermal-section[open]))>.thermal-pause{display:none}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
@@ -502,12 +502,10 @@ function showLearning(panel, host, signal, ui, room) {
       data.gain == null ? null : increase(data.gain),
       el("div", "thermal-detail thermal-metrics", data.peaks ? stat("Délai du pic", data.lag, minutes)
         : note("En attente d’un premier arrêt."), stat("Dépassement", data.overshoot, increase)));
-    let clear = null;
+    const clear = button("Réinitialiser", reset, "mdi:restore");
+    const hasData = data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length;
     recalculate.disabled = panel.dirty || panel.conflict || data.loading || data.recalculating;
-    if (data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length) {
-      clear = button("Réinitialiser", reset, "mdi:restore");
-      clear.disabled = recalculate.disabled;
-    }
+    clear.disabled = recalculate.disabled || !hasData;
     card.replaceChildren(header, el("div", "thermal-room", message,
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,

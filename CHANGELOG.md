@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.2.0
+
+- Dans **Analyse**, les boutons **Recalculer** et **Réinitialiser** restent visibles en bas de la carte **Apprentissage thermique**, même lorsque les trois sections sont repliées. Une confirmation reste nécessaire pour effacer les données d’une pièce.
+- L’apprentissage distingue les montées en température du maintien près de la consigne. Il mesure la vitesse par tranche de 0,5 °C et affiche séparément la progression de l’apprentissage et la confiance dans la prévision.
+- Dans **Pièces → Pilotage**, vous pouvez anticiper la chauffe pour atteindre la température souhaitée à l’heure prévue et avancer une baisse si l’inertie le permet. Les deux options sont désactivées par défaut. Sans estimation fiable, le planning conserve ses horaires.
+- Le capteur **Chauffe insuffisante** signale les montées anormalement lentes. Les règles disposent de délais d’activation et de désactivation indépendants.
+- Les volets latéraux reprennent la poignée et le redimensionnement d’Alert Manager.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. **Aucune réinitialisation n’est nécessaire.** Climate Manager utilise jusqu’à sept jours d’historique de Recorder pour recalculer la chauffe si nécessaire. Si vous venez de la version 1.1, le réglage de la température d’eau est supprimé. La sonde extérieure reste facultative.
+
 ## 1.2.0-dev.20
 
 - Au premier démarrage après la mise à jour, Climate Manager relit en arrière-plan les sept derniers jours de Recorder pour distinguer les montées en température du maintien dans les anciennes chauffes.
