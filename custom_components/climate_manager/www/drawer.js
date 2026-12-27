@@ -19,22 +19,75 @@ export async function loadSheet(hass) {
 }
 
 export const drawerStyle = `
-:host{position:relative;--drawer-width:clamp(360px,100% - 380px,var(--editor-width,560px))}
-.drawer{position:absolute;inset:calc(var(--header-height,56px) + 16px + var(--safe-area-inset-top,0px)) 18px 16px auto;width:var(--drawer-width);max-width:calc(100% - 32px);transition:none;z-index:6;border:2px solid var(--primary-color);gap:0;padding:0;overflow:visible}
+:host{position:relative}
+.drawer{position:absolute;inset:calc(var(--header-height,56px) + 16px + var(--safe-area-inset-top,0px)) 24px 16px auto;
+  width:var(--drawer-width,560px);max-width:calc(100vw - 64px);z-index:6;gap:0;padding:0;overflow:visible;
+  --ha-card-border-radius:var(--ha-dialog-border-radius,var(--ha-border-radius-2xl,14px));
+  border:2px solid var(--primary-color,#03a9f4);border-radius:var(--ha-card-border-radius);transition:none;overscroll-behavior:contain}
 .drawer ha-dialog-header{flex:none;--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto}
 .drawer .detail{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;gap:16px;padding:18px;margin:0;max-width:none}
 .drawer .detail>*{flex-shrink:0}
 .drawer-actions{display:flex;align-items:center;flex:none;flex-wrap:wrap;gap:8px;margin:8px 16px 12px}
 .drawer-actions>ha-button:last-child{margin-inline-start:auto}
-.resize{position:absolute;inset:0 auto 0 -12px;width:24px;cursor:ew-resize;touch-action:none;display:grid;place-items:center;user-select:none;z-index:1}
-.resize::after{content:"";width:6px;height:56px;background:var(--primary-color);border-radius:8px;box-shadow:0 0 0 2px var(--card-background-color)}
-.resize:focus-visible::after{outline:2px solid var(--primary-text-color);outline-offset:3px}
+.resize{position:absolute;inset-block:var(--ha-card-border-radius);inset-inline-start:-12px;width:24px;
+  cursor:ew-resize;touch-action:none;display:flex;align-items:center;justify-content:center;user-select:none;z-index:7}
+.resize::after{content:"";width:4px;height:100%;border-radius:var(--ha-border-radius-pill,999px);
+  background:var(--primary-color,#03a9f4);opacity:0;transform:scaleX(0);
+  transition:opacity 180ms ease-in-out,transform 180ms ease-in-out}
+.resize:is(:hover,:focus-visible,.is-resizing)::after{opacity:1;transform:scaleX(1)}
+.resize:focus-visible{outline:none}
 .mobile-sheet{position:fixed;inset:auto 0 0;z-index:6;--ha-bottom-sheet-handle-padding:0px;--ha-bottom-sheet-surface-background:var(--card-background-color)}
 :host([narrow]) .resize{display:none}
 :host([narrow]) .drawer{inset:auto 0 0;width:100%;max-width:none;height:70dvh;border:0;border-radius:var(--ha-dialog-border-radius,16px) var(--ha-dialog-border-radius,16px) 0 0;overflow:hidden;padding-bottom:var(--safe-area-inset-bottom,0px)}
 :host([narrow]) .mobile-sheet .drawer{position:static;flex:1;height:100%;min-height:0;padding-top:20px}
 :host([narrow]) .drawer .detail{padding:12px}
 `;
+
+function setupResize(panel, drawer, handle) {
+  let max;
+  const resize = (width) => {
+    const value = Math.max(360, Math.min(Math.round(width), max));
+    // Keep layout work inside the drawer while the pointer moves.
+    drawer.style.setProperty("--drawer-width", value + "px");
+    handle.ariaValueNow = String(value);
+    return value;
+  };
+  const fit = () => {
+    // Alert Manager leaves room for the page on wide screens.
+    const available = window.innerWidth > 1000 ? panel.clientWidth - 384 : window.innerWidth - 64;
+    max = Math.max(360, Math.min(800, available));
+    handle.ariaValueMax = String(max);
+    resize(panel.drawerWidth ?? 560);
+  };
+  handle.ariaValueMin = "360";
+  handle.onpointerdown = (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add("is-resizing");
+    const start = drawer.getBoundingClientRect().width + event.clientX;
+    handle.onpointermove = (move) => {
+      if (move.pointerId === event.pointerId) panel.drawerWidth = resize(start - move.clientX);
+    };
+  };
+  handle.onlostpointercapture = () => {
+    handle.classList.remove("is-resizing");
+    handle.onpointermove = null;
+  };
+  handle.onkeydown = (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    panel.drawerWidth = resize(drawer.offsetWidth + (event.key === "ArrowLeft" ? 16 : -16));
+  };
+  handle.ondblclick = () => {
+    panel.drawerWidth = 560;
+    fit();
+  };
+  fit();
+  const observer = new ResizeObserver(fit);
+  observer.observe(panel);
+  return observer;
+}
 
 export function mountDrawer(panel, { el, iconButton }) {
   const close = iconButton("Fermer", "close", () => panel.closeDetail());
@@ -57,28 +110,7 @@ export function mountDrawer(panel, { el, iconButton }) {
   card.ariaModal = "false";
   card.ariaLabel = panel.detail.title;
   card.setAttribute("outlined", "");
-  const width = () => card.getBoundingClientRect().width;
-  const resize = (size) => {
-    const max = Math.max(360, panel.clientWidth - 380);
-    const value = Math.max(360, Math.min(Math.round(size), max));
-    panel.style.setProperty("--editor-width", value + "px");
-    handle.ariaValueNow = String(value);
-    handle.ariaValueMin = "360";
-    handle.ariaValueMax = String(max);
-  };
-  handle.onpointerdown = (event) => {
-    if (event.button !== 0) return;
-    handle.setPointerCapture(event.pointerId);
-    const start = width() + event.clientX;
-    handle.onpointermove = (e) => resize(start - e.clientX);
-  };
-  handle.onlostpointercapture = () => (handle.onpointermove = null);
-  handle.onkeydown = (event) => {
-    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-    event.preventDefault();
-    resize(width() + (event.key === "ArrowLeft" ? 24 : -24));
-  };
-  handle.ondblclick = () => resize(560);
+  let resize;
   card.onkeydown = (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || panel.detail.modified) return;
     if (event.composedPath().some((n) => n.matches?.('ha-dropdown[open],ha-select[open],[aria-expanded="true"][role="combobox"]'))) return;
@@ -87,6 +119,7 @@ export function mountDrawer(panel, { el, iconButton }) {
   };
   let sheet;
   function place() {
+    resize?.disconnect();
     const tag = panel.narrow && sheetTag();
     if (tag && !sheet) {
       sheet = el(tag, "mobile-sheet", card);
@@ -101,11 +134,7 @@ export function mountDrawer(panel, { el, iconButton }) {
       sheet?.remove();
       sheet = null;
       panel.shadowRoot.append(card);
-      if (!panel.narrow) {
-        handle.ariaValueMin = "360";
-        handle.ariaValueMax = String(Math.max(360, panel.clientWidth - 380));
-        handle.ariaValueNow = String(Math.round(width()));
-      }
+      if (!panel.narrow) resize = setupResize(panel, card, handle);
     }
     requestAnimationFrame(() => { if (close.isConnected) close.focus({ preventScroll: true }); });
   }
@@ -118,6 +147,7 @@ export function mountDrawer(panel, { el, iconButton }) {
     },
     protect() { if (sheet) sheet.dismissable = false; },
     remove() {
+      resize?.disconnect();
       (sheet || card).remove();
     },
   };

@@ -38,6 +38,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - Exporter les réglages communs et toutes les pièces dans un seul fichier YAML. Vérifier le document entier à l’import et signaler les pièces retirées. Charger un brouillon avant le remplacement explicite de la configuration.
 - Panneau autonome avec vue d’ensemble, pièces, plannings, analyse des décisions et configuration. Colorer les consignes selon une échelle commune par stratégie. Renforcer le rouge quand la consigne de chauffage monte et le bleu quand la consigne de climatisation baisse en 1.4. Par pièce, exposer au minimum l’état, le profil ou la cible fixe, l’origine, la cible calculée, le mode et la confirmation. Exposer un appareil global et un appareil par pièce. Permettre Auto, Manuel, le forçage de profil, le réglage de chaque température et le recalcul.
+- Comme dans Alert Manager, afficher un trait le long du bord gauche des volets latéraux au survol, au focus clavier et pendant le glissement. Suivre le pointeur sans délai. Ajuster la largeur par pas de 16 px avec les flèches et rétablir les 560 px par double-clic, dans la limite de la place disponible. Conserver le volet inférieur de Home Assistant sur mobile.
 - Publier un contrat d’API versionné pour la lecture et l’édition. L’adaptation du dépôt Signature Cards est une livraison distincte.
 
 ### J6 · Validation de la V1

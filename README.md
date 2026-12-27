@@ -56,7 +56,7 @@ La fiche indique combien de cycles ont déjà été mesurés. Une prévision dé
 
 **Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
 
-Faire glisser le bord gauche du volet pour ajuster sa largeur ou utiliser les touches ← et → sur la poignée. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
+Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire glisser pour ajuster la largeur ou le sélectionner avec **Tab** et utiliser les flèches **←** et **→**. Un double-clic rétablit la largeur initiale. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
 Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions et la priorité. Déplier **Consigne** pour choisir un profil ou une température fixe et **Délais** pour régler les durées d’activation et de désactivation. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 

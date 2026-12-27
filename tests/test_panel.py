@@ -1256,18 +1256,43 @@ async def test_create_edit_and_compare(
         assert await sheet_position() == original
         if mobile:
             await expect(panel.locator("ha-snap-bottom-sheet .drawer")).to_be_visible()
+            await expect(drawer.locator(".resize")).to_be_hidden()
         else:
             handle = drawer.get_by_role("separator", name="Largeur du volet")
-            before_width = await drawer.evaluate("el => el.clientWidth")
-            await handle.press("ArrowRight")
-            assert await drawer.evaluate("el => el.clientWidth") == before_width - 24
-            assert await sheet_position() == original
+            before_width = (await drawer.bounding_box())["width"]
+            assert before_width == 560
+            await expect(drawer).to_have_css("transition-duration", "0s")
+            await expect(handle).to_have_css("width", "24px")
+            assert await handle.evaluate("""el => {
+                const bar = getComputedStyle(el, '::after');
+                return bar.opacity === '0' && bar.width === '4px'
+                    && parseFloat(bar.height) === el.clientHeight;
+            }""")
             box = await handle.bounding_box()
             await page.mouse.move(box["x"] + 10, box["y"] + 100)
+            await page.wait_for_function(
+                "el => getComputedStyle(el, '::after').opacity === '1'",
+                arg=await handle.element_handle(),
+            )
             await page.mouse.down()
             await page.mouse.move(box["x"] - 14, box["y"] + 100)
+            assert (await drawer.bounding_box())["width"] == before_width + 24
+            await page.mouse.move(width - 10, 200)
+            await expect(handle).to_have_attribute("aria-valuenow", "360")
+            await expect(handle).to_have_class("resize is-resizing")
             await page.mouse.up()
-            assert await drawer.evaluate("el => el.clientWidth") == before_width
+            await expect(handle).to_have_class("resize")
+            await page.wait_for_function(
+                "el => getComputedStyle(el, '::after').opacity === '0'",
+                arg=await handle.element_handle(),
+            )
+            await handle.dblclick()
+            assert (await drawer.bounding_box())["width"] == before_width
+            await handle.press("ArrowRight")
+            assert (await drawer.bounding_box())["width"] == before_width - 16
+            assert await sheet_position() == original
+            await handle.press("ArrowLeft")
+            assert (await drawer.bounding_box())["width"] == before_width
             assert await sheet_position() == original
         contacts = drawer.locator("ha-entities-picker")
         await entity(contacts, "Fenêtre")
