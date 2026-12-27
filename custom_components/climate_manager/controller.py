@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .conditions import number
-from .const import DOMAIN, OUTDOOR
+from .const import DOMAIN
 from .engine import CHECKS, MISSING, Planner, control
 from .strategy import Command, Decision, setpoint
 
@@ -30,7 +30,7 @@ STARTUP_DELAY = timedelta(seconds=60)
 # Publish partial results if another room's journal write is slow.
 MAX_BATCH_WAIT = 0.05
 DEVICE_WAIT = "En attente de stabilisation"
-MODE_WAIT = "Stabilisation du mode maison"
+MODE_WAIT = "Stabilisation de la règle commune"
 DEVICE_FIELDS = (
     "hvac_modes",
     "supported_features",
@@ -107,6 +107,7 @@ class Controller:
         self._batch_timer = None
         self._last_inputs = {}
         self._mode_holds = {}
+        self._resume_inputs = {}
         self._ready_at = {}
         self._override = {}
         self._blocked = set()
@@ -114,17 +115,14 @@ class Controller:
 
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
-        same_context = all(
-            self.config.get(k) == previous.config.get(k)
-            for k in ("mode_entity", "return_entity", OUTDOOR)
-        )
         for key in kept:
             planner, old = self.planners[key], previous.planners[key]
-            if same_context and planner.room == {
+            if planner.shared == old.shared and planner.room == {
                 **old.room,
                 "name": planner.room["name"],
             }:
-                planner.rule_delays = old.rule_delays.copy()
+                planner.local.delays = old.local.delays.copy()
+                planner.common.delays = old.common.delays.copy()
                 planner.last_stop = old.last_stop
                 if key in previous.status:
                     self.status[key] = previous.status[key]
@@ -132,11 +130,10 @@ class Controller:
                     self._last_inputs[key] = previous._last_inputs[key]
             if key in previous._ready_at:
                 self._ready_at[key] = previous._ready_at[key]
-            if (
-                self.config["mode_entity"] == previous.config["mode_entity"]
-                and key in previous._mode_holds
-            ):
-                self._mode_holds[key] = previous._mode_holds[key]
+            if planner.shared == old.shared and key in previous._resume_inputs:
+                self._resume_inputs[key] = previous._resume_inputs[key]
+                if key in previous._mode_holds:
+                    self._mode_holds[key] = previous._mode_holds[key]
             if key in previous._override:
                 self._override[key] = previous._override[key]
 
@@ -316,15 +313,6 @@ class Controller:
             if before != after and e in planner.room["contacts"]:
                 # Coalescing refreshes must not lose an intervening outage.
                 planner.observe_contact(e, new, event.time_fired_timestamp)
-            if e == planner.mode and before != after:
-                # Returning to the original mode before a minute elapses
-                # cancels the transition, including its automatic resume.
-                pending = self._mode_holds.pop(key, None)
-                if before not in MISSING and after not in MISSING:
-                    since = new.last_changed.timestamp()
-                    origin = pending[0] if pending and since < pending[1] else before
-                    if after != origin:
-                        self._mode_holds[key] = origin, since + 60
             # Restore comfort on the next ambient reading during an early drop.
             probe = planner.room.get("temperature_sensor")
             coasting = self.status.get(key, {}).get("source") == "prestop"
@@ -397,6 +385,21 @@ class Controller:
 
     def _stabilize(self, key, stamp, status, deadline):
         """Keep both wake-ups, displaying only the hold that ends last."""
+        # Only a change of an opted-in rule can resume Auto, never a noisy
+        # input that leaves the active rule unchanged or an unavailable sensor.
+        after = self.planners[key].common.resume
+        before = self._resume_inputs.get(key, after)
+        self._resume_inputs[key] = after
+        if before is None or after is None:
+            self._mode_holds.pop(key, None)
+        elif before[1] != after[1]:
+            pending = self._mode_holds.pop(key, None)
+            origin = pending[0] if pending and stamp < pending[1] else before
+            # A higher-priority rule without Auto can mask and unmask a
+            # presence rule (e.g. humidity). Neither change should release Manual.
+            winner = min(origin, after, key=lambda item: item[0])
+            if winner[1] and after[1] != origin[1]:
+                self._mode_holds[key] = origin, stamp + 60
         mode = self._mode_holds.get(key)
         ready = self._ready_at.get(key)
         changed = mode is not None and stamp >= mode[1]
@@ -434,7 +437,7 @@ class Controller:
             state = self.hass.states.get
             strategy = planner.strategy
             learning = self.learning if self.enabled else None
-            previous_rules = planner.rule_codes
+            previous_rules = planner.common.codes, planner.local.codes
             status, slot, deadline = planner.evaluate(
                 now,
                 state,
@@ -558,7 +561,10 @@ class Controller:
                 profile = planner.room["profiles"].get(status[field])
                 status[field + "_name"] = profile["name"] if profile else None
             # Starting or cancelling a delay can leave the setpoint unchanged.
-            if self.status.get(key) != status or previous_rules != planner.rule_codes:
+            if self.status.get(key) != status or previous_rules != (
+                planner.common.codes,
+                planner.local.codes,
+            ):
                 self.status[key] = status
                 self._changed = True
             if self._changed and not self._queued:

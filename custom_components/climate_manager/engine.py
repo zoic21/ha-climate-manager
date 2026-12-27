@@ -16,9 +16,11 @@ from .conditions import (
     HELD_UNAVAILABLE,
     MATCH,
     MISSING,
+    NO_RETURN,
     NO_SLOT,
     UNAVAILABLE,
     Conditions,
+    common_rules,
     number,
 )
 from .const import DOMAIN
@@ -111,17 +113,87 @@ def _outcomes(items):
     return codes
 
 
+class Rules:
+    """One priority list. Live delays and previews are independent per room and scope."""
+
+    def __init__(self, items):
+        self.items = items
+        self.delays = {}
+        self.codes = []
+
+    def select(self, get_state, slot, stamp, deadlines=None):
+        """Preview the next slot with the same delays, without changing live state."""
+        preview = deadlines is None
+        codes, delays = [], {}
+        selected = None
+        missing = False
+        unavailable = False
+        back = None
+        for index, (rule, test) in enumerate(self.items):
+            date = rule.get("return_entity")
+            if date and (due_back := _return(get_state(date))) <= stamp:
+                codes.append(NO_RETURN)
+                continue
+            check = copy(test) if preview else test
+            matched = check.matches(get_state, slot)
+            code = check.outcome
+            if code == NO_SLOT:
+                # The required schedule slot has ended.
+                codes.append(code)
+                continue
+            if rule.get("activation") or rule.get("deactivation"):
+                active, due = self.delays.get(index, (False, None))
+                if matched == active:
+                    due = None
+                else:
+                    key = "activation" if matched else "deactivation"
+                    if due is None:
+                        due = stamp + rule.get(key, 0) * 60
+                    if stamp >= due:
+                        active, due = matched, None
+                    elif not preview:
+                        deadlines.append(due)
+                        if matched:
+                            code = ACTIVATING
+                        elif code == UNAVAILABLE:
+                            code = HELD_UNAVAILABLE
+                        else:
+                            code = DEACTIVATING
+                delays[index] = active, due
+                matched = active
+            if code == UNAVAILABLE:
+                missing |= rule.get("required", False)
+                unavailable |= rule.get("resume", False)
+            codes.append(code)
+            if matched:
+                if date:
+                    back = due_back
+                selected = rule
+                break
+        if not preview:
+            # Drop timers for rules hidden by a higher priority match.
+            self.codes, self.delays = codes, delays
+            self.missing, self.back = missing, back
+            # A return date alone must not end a manual override. Rules sharing
+            # the same presence conditions share a transition in that case.
+            priority = len(codes) - 1 if selected else len(self.items)
+            trigger = (
+                selected["conditions"] if selected and selected.get("resume") else None
+            )
+            self.resume = None if unavailable else (priority, trigger)
+        return selected
+
+
 class Planner:
     """Compiled dependencies and schedule for a single room."""
 
     def __init__(self, config, room):
         self.room = room
         self.strategy = STRATEGIES[room["strategy"]]
-        self.mode = config["mode_entity"]
-        self.return_entity = config["return_entity"]
+        self.shared = common_rules(config, room)
         self.conditions = Conditions()
-        self.rule_codes = []
-        self.rule_delays = {}
+        self.common = Rules(self.conditions.common)
+        self.local = Rules(self.conditions.rules)
         self.last_stop = None
 
     async def prepare(self, hass):
@@ -129,7 +201,7 @@ class Planner:
         # Share observations across entry reloads, not across rooms with
         # different delays for the same sensor.
         self.contacts = hass.data.setdefault(_CONTACTS, defaultdict(Contact))
-        await self.conditions.prepare(hass, room)
+        await self.conditions.prepare(hass, room, self.shared)
         self.uses_standard = any(test.slot for _, test in self.conditions.variants)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
         # A trace references positions in this exact set of rules, even across
@@ -140,13 +212,16 @@ class Planner:
             room["rules"],
             [(p["name"], p["conditions"]) for p in room["plans"]],
         ]
-        self.definition = sha256(json_bytes(definitions)).hexdigest()[:20]
+        self.local_definition = sha256(json_bytes(definitions)).hexdigest()[:20]
+        self.definition = self.local_definition
+        if self.shared:
+            self.definition = sha256(
+                json_bytes([self.local_definition, self.shared])
+            ).hexdigest()[:20]
         self.entities = self.conditions.entities | {
             room["climate"],
             *room["contacts"],
-            self.mode,
-            self.return_entity,
-        } - {""}
+        }
         if room.get("prestop") and room.get("temperature_sensor"):
             self.entities.add(room["temperature_sensor"])
 
@@ -165,11 +240,12 @@ class Planner:
             "slot": self.selected,
             "planned": target,
             "planned_name": self.room["profiles"].get(key, {}).get("name"),
-            "present": self.present,
+            "common": self.common.codes if self.base else [],
+            "common_name": self.common_name if self.base else None,
             "closed": self.closed,
             "base": self.base,
             "variants": _outcomes(self.conditions.variants),
-            "rules": self.rule_codes if self.base else [],
+            "rules": self.local.codes if self.base else [],
         }
 
     def observe_contact(self, entity, sensor, stamp):
@@ -223,48 +299,6 @@ class Planner:
                 return Decision("pending", command=Command(hvac_mode="off"))
         return None
 
-    def _rule(self, get_state, slot, stamp, deadlines=None):
-        """Preview the next slot with the same delays, without changing live state."""
-        preview = deadlines is None
-        codes, delays = [], {}
-        selected = None
-        for index, (rule, test) in enumerate(self.conditions.rules):
-            check = copy(test) if preview else test
-            matched = check.matches(get_state, slot)
-            code = check.outcome
-            if code == NO_SLOT:
-                # The required schedule slot has ended.
-                codes.append(code)
-                continue
-            if rule.get("activation") or rule.get("deactivation"):
-                active, due = self.rule_delays.get(index, (False, None))
-                if matched == active:
-                    due = None
-                else:
-                    key = "activation" if matched else "deactivation"
-                    if due is None:
-                        due = stamp + rule.get(key, 0) * 60
-                    if stamp >= due:
-                        active, due = matched, None
-                    elif not preview:
-                        deadlines.append(due)
-                        if matched:
-                            code = ACTIVATING
-                        elif code == UNAVAILABLE:
-                            code = HELD_UNAVAILABLE
-                        else:
-                            code = DEACTIVATING
-                delays[index] = active, due
-                matched = active
-            codes.append(code)
-            if matched:
-                selected = rule
-                break
-        if not preview:
-            # Drop timers for rules hidden by a higher priority match.
-            self.rule_codes, self.rule_delays = codes, delays
-        return selected
-
     def _plan(self, at, get_state, *, preview=False):
         """Resolve a variant without changing the live trace when previewing."""
         plan = self.room["plans"][0]["name"]
@@ -302,17 +336,18 @@ class Planner:
         deadlines,
         match,
         upcoming,
-        back,
+        common,
     ):
         """Apply an early setpoint without advancing the live slot or its rules."""
         room = self.room
         stamp = now.timestamp()
         change, following = upcoming
+        back = self.common.back
         vacation = back is not None
         if vacation:
             due = back
         else:
-            if not change or (self.mode and not self.present):
+            if not change or common or self.common.select(get_state, following, stamp):
                 return decision
             due = change.timestamp()
             # A slot inside the spring clock jump may never run at all.
@@ -331,15 +366,20 @@ class Planner:
                 datetime.fromtimestamp(due, now.tzinfo), get_state, preview=True
             )
             following = arrival[0]
-            base = self.scheduled(room["assignments"]["vacation"])
+            base = self.scheduled(common["target"])
             current = self.strategy.decide(
-                room["profiles"], "vacation", *base, match, None
+                room["profiles"],
+                common.get("origin", "common"),
+                *base,
+                match,
+                None,
+                common["nom"],
             )
 
         profile, target = self.scheduled(following)
         if target <= current.base_target:
             return current
-        rule = self._rule(get_state, following, stamp)
+        rule = self.local.select(get_state, following, stamp)
         if rule:
             future = self.strategy.decide(
                 room["profiles"], "schedule", profile, target, rule, None
@@ -352,7 +392,7 @@ class Planner:
         if info["state"] == "unavailable":
             return decision
         if vacation:
-            self.base = ("vacation", base[1])
+            self.base = (common.get("origin", "common"), base[1])
         if info["state"] == "planned":
             deadlines.append(info["start"])
         if info["state"] in ("ready", "active"):
@@ -363,7 +403,6 @@ class Planner:
     def evaluate(self, now, get_state, forced=None, predict=None, stop=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
         room, profiles = self.room, self.room["profiles"]
-        assignments = room["assignments"]
         stamp = now.timestamp()
         # The half-hour fallback also re-anchors the clock after a DST transition.
         deadlines = [(int(stamp) // 1800 + 1) * 1800]
@@ -390,7 +429,6 @@ class Planner:
             self.scheduled(following) if change else (None, None)
         )
         self.selected = slot
-        self.present = False
         self.base = None
         self.closed = False
         status = {
@@ -404,39 +442,37 @@ class Planner:
             "contact": None,
             "window": None,
         }
-        mode = get_state(self.mode) if self.mode else None
-        if self.mode and (not mode or mode.state in MISSING):
-            status["error"] = "Mode maison indisponible"
+        common = self.common.select(get_state, slot, stamp, deadlines)
+        self.common_name = common["nom"] if common else None
+        if self.common.missing:
+            status["error"] = "Donnée de règle commune indisponible"
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
-            self.rule_delays.clear()
+            self.local.delays.clear()
+            self.common.delays.clear()
             override.publish(status)
             return status, slot, min(deadlines)
 
         self.closed = bool(room["contacts"] and not status["error"])
-        self.present = bool(mode and mode.state == "Présent")
-        end = None
-        key, source = slot, "schedule"
-        if mode and mode.state == "Nuit":
-            key, source = assignments["night"], "night"
-        elif mode and mode.state == "Absent":
-            key, source = assignments["away"], "away"
-            back = _return(get_state(self.return_entity)) if self.return_entity else 0
-            if assignments["vacation"] is not None and back > stamp:
-                end = back
-                start = end - room["advance"] * 3600
-                if stamp < start:
-                    deadlines.append(start)
-                    key, source = assignments["vacation"], "vacation"
-                else:
-                    deadlines.append(end)
-                    key, source = slot, "anticipation"
-
-        profile, target = self.scheduled(key)
+        profile, target = self.scheduled(slot)
+        source, name = "schedule", None
+        if common:
+            key = common["target"]
+            back = self.common.back
+            if back:
+                start = back - room["advance"] * 3600
+                deadlines.append(start if stamp < start else back)
+                if stamp >= start:
+                    key, source = None, "anticipation"
+            if key is not None:
+                candidate, value = self.scheduled(key)
+                if not common.get("minimum") or value > target:
+                    profile, target = candidate, value
+                    source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
-        match = self._rule(get_state, slot, stamp, deadlines)
+        match = self.local.select(get_state, slot, stamp, deadlines)
         decision = self.strategy.decide(
-            profiles, source, profile, target, match, forced
+            profiles, source, profile, target, match, forced, name
         )
         if (
             room.get("preheat")
@@ -454,7 +490,7 @@ class Planner:
                 deadlines,
                 match,
                 (change, following),
-                end,
+                common,
             )
         if (
             room.get("prestop")
@@ -463,7 +499,7 @@ class Planner:
             and decision.source == "schedule"
             and not match
             and not status["error"]
-            and (not self.mode or self.present)
+            and not common
             and next_target < target
             and change.timestamp() > stamp
             and datetime.fromtimestamp(change.timestamp(), now.tzinfo) == change
@@ -473,8 +509,10 @@ class Planner:
                 deadlines.append(window)
             else:
                 deadlines.append((int(stamp) // 300 + 1) * 300)
-                if not self._rule(get_state, following, stamp) and stop(
-                    room, stamp, change, target, next_target
+                if (
+                    not self.common.select(get_state, following, stamp)
+                    and not self.local.select(get_state, following, stamp)
+                    and stop(room, stamp, change, target, next_target)
                 ):
                     decision = Decision(
                         "prestop",

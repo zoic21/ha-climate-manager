@@ -78,10 +78,9 @@ class Heating:
             and profile["tolerance"] == 0
         )
 
-    def decide(self, profiles, source, profile, target, rule, forced):
-        name = None
+    def decide(self, profiles, source, profile, target, rule, forced, name=None):
         if forced is not None:
-            source = "forced"
+            source, name = "forced", None
             profile, target = resolve(profiles, forced)
         elif rule is not None:
             override, value = resolve(

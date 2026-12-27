@@ -19,13 +19,34 @@ Les plages hachurées sont libres. Elles suivent le profil associé à **Hors cr
 
 Les copies sont indépendantes. **Valider** met à jour le brouillon. **Enregistrer** applique les modifications. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
 
+## Règles communes à plusieurs pièces
+
+Dans **Configuration → Règles communes**, ajoutez une règle pour chaque situation utile. Le moteur ne réserve aucun état à la présence ou à l’absence. Voici un exemple avec un assistant de présence et un calendrier.
+
+| Priorité | Conditions Home Assistant | Pièces et consignes |
+|---|---|---|
+| 1 · Séjour prolongé | Présence désactivée et retour programmé à une date future | Profil Vacances pour le séjour et les chambres |
+| 2 · Maison vide | Présence désactivée | Éco dans toutes les pièces |
+| 3 · Travail | Calendrier de télétravail actif | Confort dans le bureau |
+
+Sans correspondance, le planning s’applique. Le bureau reprend ses horaires habituels dès la fin du télétravail. Une règle de séchage dans la salle d’eau peut relever la température même quand la maison est vide. Pour l’éviter, ajoutez une condition de présence à cette règle locale.
+
+**Pièces et consignes** permet de choisir un profil par son nom dans toutes les pièces existantes qui le possèdent en commun. Vous pouvez ensuite exclure des pièces ou remplacer leur consigne. Les références restent liées aux identifiants locaux après un renommage. Une pièce ajoutée plus tard reste à inclure explicitement.
+
+**Délais** fonctionne comme pour une règle de pièce. **Options** regroupe les autres réglages.
+
+- **Règle activée** permet de suspendre la règle sans la supprimer.
+- **Reprendre en Auto après 1 min** attend une minute de stabilité à l’entrée ou à la sortie de la règle. Une modification momentanée ou une indisponibilité ne lève pas le Manuel. Réservez ce choix aux changements qui justifient d’interrompre une dérogation.
+- **Suspendre si une donnée manque** bloque les nouvelles commandes si une condition évaluée est indisponible après le délai éventuel. Une ouverture confirmée reste prioritaire en Auto.
+- **Retour programmé** utilise un `input_datetime` avec date et heure. La règle est ignorée sans date future valide. Placez-la avant la règle d’absence habituelle. L’avance se règle par pièce dans **Pilotage**. Un retour nécessite une consigne, sans minimum.
+
 ## Saisir une condition
 
 Les règles et les variantes utilisent directement l’éditeur de conditions des automatisations Home Assistant. Sélectionner **Ajouter une condition**, choisir le type puis renseigner les champs. Pour combiner plusieurs tests, utiliser les groupes ET, OU et NON. Sans groupe, tous les tests de la liste doivent réussir.
 
-Dans une règle, le menu **⋮** à droite du titre **Conditions** regroupe **Ajouter le planning de la pièce** et **Éditeur JSON**. Dans une variante, ces actions restent sous les conditions.
+Dans une règle de pièce, le menu **⋮** à droite du titre **Conditions** regroupe **Ajouter le planning de la pièce** et **Éditeur JSON**. Dans une variante, ces actions restent sous les conditions.
 
-Pour tester le planning interne, sélectionner **Ajouter le planning de la pièce** puis choisir un profil, **Créneau actif** ou **Hors créneau**. Cette commande ajoute une condition d’état Home Assistant sur `schedule.internal`. Une variante teste la semaine standard. Une règle teste la semaine retenue après sélection de la variante. Le profil correspond au créneau avant les éventuels changements liés au mode maison ou aux règles.
+Pour tester le planning interne, sélectionner **Ajouter le planning de la pièce** puis choisir un profil, **Créneau actif** ou **Hors créneau**. Cette commande ajoute une condition d’état Home Assistant sur `schedule.internal`. Une variante teste la semaine standard. Une règle teste la semaine retenue après sélection de la variante. Le profil correspond au créneau avant l’application des règles communes et locales.
 
 **Éditeur JSON** permet de coller les listes d’exemples ci-dessous. **Éditeur Home Assistant** revient à l’édition visuelle. Si une condition est refusée à l’enregistrement, la configuration en service reste active et le brouillon reste modifiable.
 
@@ -63,7 +84,7 @@ Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Act
 
 Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Renommer la pièce ou modifier une autre pièce conserve l’échéance si les paramètres communs restent identiques. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
 
-S’il existe plusieurs règles, régler **Priorité** dans la fiche de la règle, puis valider. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en Nuit, Absent ou Vacances.
+S’il existe plusieurs règles, régler **Priorité** dans la fiche de la règle, puis valider. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en cas d’absence.
 
 ## Dépendre du créneau courant
 

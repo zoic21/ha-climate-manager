@@ -31,12 +31,7 @@ def config():
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
-        "assignments": {
-            "idle": "idle",
-            "night": "night",
-            "away": "away",
-            "vacation": None,
-        },
+        "assignments": {"idle": "idle"},
         "profiles": {
             "home": {"name": "Confort", "temperature": 20.5, "tolerance": 0},
             "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
@@ -55,7 +50,7 @@ def config():
         ],
         "rules": [],
     }
-    return {"mode_entity": "", "return_entity": "", "rooms": [room]}
+    return {"common_rules": [], "rooms": [room]}
 
 
 def test_reject_duplicate_heater(config):
@@ -464,7 +459,20 @@ async def test_renaming_room_preserves_house_mode_stabilization(rig, config, tmp
     hass, journal, *_ = rig
     (tmp_path / ".storage").mkdir(exist_ok=True)
     valve(hass, temperature=20.5)
-    config["mode_entity"] = "input_select.house"
+    config["common_rules"] = [
+        {
+            "nom": "Absence",
+            "resume": True,
+            "targets": {"office": "away"},
+            "conditions": [
+                {
+                    "condition": "state",
+                    "entity_id": "input_select.house",
+                    "state": "Absent",
+                }
+            ],
+        }
+    ]
     hass.states.async_set("input_select.house", "Présent")
     manager = Manager(hass, "review")
     await manager.load()

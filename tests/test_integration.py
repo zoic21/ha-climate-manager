@@ -197,10 +197,16 @@ async def test_entry_and_yaml(climate_server):
         },
     )
     hass.states.async_set("input_select.mode_maison", "Présent")
-    source = """version: 3
+    source = """version: 4
 config:
-  mode_entity: input_select.mode_maison
-  return_entity: input_datetime.retour
+  common_rules:
+    - nom: Congés
+      conditions: [{condition: state, entity_id: input_select.mode_maison, state: Absent}]
+      targets: {test: vacances}
+      return_entity: input_datetime.retour
+    - nom: Absence
+      conditions: [{condition: state, entity_id: input_select.mode_maison, state: Absent}]
+      targets: {test: away, salon: 16.5}
   rooms:
     - id: test
       name: Test
@@ -208,7 +214,7 @@ config:
       temperature_sensor: sensor.test_temperature
       humidity_sensor: sensor.test_humidity
       strategy: heating
-      assignments: {idle: idle, night: night, away: away, vacation: vacances}
+      assignments: {idle: idle}
       profiles:
         home: {name: Confort, temperature: 21, tolerance: 0}
         idle: {name: Éco, temperature: 18, tolerance: 0}
@@ -238,7 +244,7 @@ config:
       name: Séjour
       climate: climate.salon
       strategy: heating
-      assignments: {idle: idle, night: night, away: away, vacation: null}
+      assignments: {idle: idle}
       profiles:
         home: {name: Confort, temperature: 20.5, tolerance: 0}
         idle: {name: Éco, temperature: 19, tolerance: 0}
@@ -255,9 +261,9 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
-    assert (await request(hass, "get"))["version"] == 5
+    assert (await request(hass, "get"))["version"] == 6
     with pytest.raises(ValueError, match="Version"):
-        await request(hass, "import", yaml=source.replace("version: 3", "version: 2"))
+        await request(hass, "import", yaml=source.replace("version: 4", "version: 3"))
     with pytest.raises(ValueError, match="Stratégie"):
         await request(
             hass,
@@ -279,7 +285,7 @@ config:
     await request(hass, "mode", room_id="test", manual=True)
     backup = (await request(hass, "export"))["yaml"]
     assert "Séjour" in backup
-    assert yaml.safe_load(backup) == expected
+    assert yaml.safe_load(backup) == {"version": 4, "config": draft}
     restored = await request(hass, "import", yaml=backup)
     assert restored == {"revision": 1, "config": draft}
     with pytest.raises(ValueError, match="condition invalide"):
@@ -298,7 +304,7 @@ config:
     await hass.async_block_till_done()
     assert (await request(hass, "get"))["status"]["test"]["manual"]
     assert hass.states.get(sensor).state == "manual"
-    await request(hass, "save", revision=1, config={**draft, "rooms": []})
+    await request(hass, "save", revision=1, config={"common_rules": [], "rooms": []})
     await hass.async_block_till_done()
     assert not hass.states.get(sensor)
     with pytest.raises(ValueError, match="modifiée ailleurs"):
@@ -317,12 +323,11 @@ config:
         "rooms: []",
         "version: 4\nconfig: {}",
         "version: true\nconfig: {}",
-        "version: 3\nconfig: [",
-        "version: 3\nconfig: !include settings.yaml",
-        "version: 3\nconfig: &ref [*ref]",
-        "version: 3\nconfig: {mode_entity: '', return_entity: '', rooms: [1], rooms: []}",
-        "version: 3\nconfig: {mode_entity: '', return_entity: '', rooms: []}\n"
-        + "#" * MAX_BYTES,
+        "version: 4\nconfig: [",
+        "version: 4\nconfig: !include settings.yaml",
+        "version: 4\nconfig: &ref [*ref]",
+        "version: 4\nconfig: {common_rules: [], rooms: [1], rooms: []}",
+        "version: 4\nconfig: {common_rules: [], rooms: []}\n" + "#" * MAX_BYTES,
     ],
 )
 def test_invalid_yaml(text):
@@ -345,6 +350,6 @@ def test_document_versions_are_independent():
     for invalid in (1, 5, True, 4.0, "4"):
         with pytest.raises(ValueError, match="Version"):
             sample.read({"version": invalid})
-    for schema in (YAML, STORAGE):
+    for schema, unsupported in ((YAML, 3), (STORAGE, 3)):
         with pytest.raises(ValueError, match="Version"):
-            schema.read({"version": schema.version - 1})
+            schema.read({"version": unsupported})

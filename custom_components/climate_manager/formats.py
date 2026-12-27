@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .migration import upgrade_house
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentFormat:
@@ -28,6 +30,6 @@ class DocumentFormat:
         return document
 
 
-STORAGE = DocumentFormat("stockage", 4)
-YAML = DocumentFormat("fichier Climate Manager", 3)
-API_VERSION = 5
+STORAGE = DocumentFormat("stockage", 5, {4: upgrade_house})
+YAML = DocumentFormat("fichier Climate Manager", 4)
+API_VERSION = 6

@@ -569,7 +569,14 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
     manager = entry.runtime_data
     rooms = setup_rooms(hass)
     rooms[2]["name"] = "Chambre principale"
-    rooms[2]["assignments"]["vacation"] = "away"
+    common = {
+        "nom": "Congés",
+        "conditions": [
+            {"condition": "state", "entity_id": "input_boolean.conges", "state": "on"}
+        ],
+        "targets": {rooms[2]["id"]: "away"},
+        "return_entity": "input_datetime.back",
+    }
     rooms[2]["advance"] = 3
     window = "binary_sensor.window"
     rooms[0].update(contacts=[window], rules=[])
@@ -579,7 +586,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         assert call.data["hvac_mode"] == "off"
 
     hass.services.async_register("climate", "set_hvac_mode", accept_stop)
-    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await manager.replace(0, {"common_rules": [common], "rooms": rooms})
     manager.ctrl.startup_until = time.time() + 60
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch(
@@ -929,9 +936,17 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:2]
     room = rooms[1]
-    room["assignments"]["vacation"] = "away"
+    room["assignments"]["idle"] = "night"
     room["advance"] = 3
-    await manager.replace(0, {**manager.config, "rooms": rooms})
+    common = {
+        "nom": "Long séjour",
+        "conditions": [
+            {"condition": "state", "entity_id": "input_boolean.conges", "state": "on"}
+        ],
+        "targets": {room["id"]: "away"},
+        "return_entity": "input_datetime.back",
+    }
+    await manager.replace(0, {"rooms": rooms, "common_rules": [common]})
     revision = manager.revision
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch(
@@ -952,7 +967,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         night = panel.locator(".profile").get_by_role(
             "button", name=re.compile("^Nuit")
         )
-        checkbox = drawer.get_by_role("checkbox", name="Mode Nuit")
+        checkbox = drawer.get_by_role("checkbox", name="Hors créneau")
         delete = drawer.get_by_role("button", name="Supprimer", exact=True)
 
         await night.click()
@@ -985,7 +1000,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await expect(
             panel.get_by_role(
                 "button",
-                name="Éco Hors créneau · Mode Nuit · Créneaux du planning · Règles",
+                name="Éco Hors créneau · Créneaux du planning · Règles",
             )
         ).to_be_visible()
         await expect(save).to_be_visible()
@@ -1012,14 +1027,17 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             .get_by_role("button", name=re.compile("^Absent"))
             .click()
         )
-        await drawer.get_by_role("checkbox", name="Vacances").uncheck()
+        await delete.click()
+        await expect(
+            drawer.get_by_text("Remplacez d’abord", exact=False)
+        ).to_be_visible()
         await drawer.locator("ha-control-number-buttons .plus").click()
         await validate.click()
         await expect(
             panel.get_by_text("Modifications non enregistrées")
         ).to_be_visible()
         assert manager.revision == revision
-        assert manager.config["rooms"][1]["assignments"]["night"] == "night"
+        assert manager.config["rooms"][1]["assignments"]["idle"] == "night"
         assert manager.config["rooms"][1]["advance"] == 3
         assert manager.config["rooms"][1]["profiles"]["away"]["temperature"] == 16
 
@@ -1033,13 +1051,9 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             await expect(scroll).to_have_js_property("scrollTop", 60)
         assert manager.revision == revision + 1
         saved = manager.config["rooms"][1]
-        assert saved["assignments"] == {
-            "idle": "idle",
-            "night": "idle",
-            "away": "away",
-            "vacation": None,
-        }
-        assert saved["advance"] == 0
+        assert saved["assignments"] == {"idle": "idle"}
+        assert saved["advance"] == 3
+        assert manager.config["common_rules"] == [common]
         assert "night" not in saved["profiles"]
         assert saved["profiles"]["away"]["temperature"] == 16.5
         assert saved["plans"] == room["plans"]
@@ -1049,9 +1063,9 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await expect(validate).to_be_visible()
         await expect(delete).to_have_count(0)
         await drawer.get_by_role("textbox", name="Nom du profil").fill("Voyage")
-        await drawer.get_by_role("checkbox", name="Vacances").check()
+        await drawer.get_by_role("checkbox", name="Hors créneau").check()
         await validate.click()
-        voyage = panel.get_by_role("button", name="Voyage Mode Vacances")
+        voyage = panel.get_by_role("button", name="Voyage Hors créneau")
         await expect(voyage).to_be_visible()
         await panel.get_by_role("button", name="Options de la pièce").click()
         await (
@@ -1148,7 +1162,7 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                     profile = panel.locator(".profile").first
                     await expect(profile).to_contain_text("Créneaux du planning")
                     await expect(panel.locator(".profile").nth(2)).to_contain_text(
-                        "Mode Nuit · Créneaux du planning"
+                        "Créneaux du planning"
                     )
                     assert await profile.locator('[part="headline"]').evaluate(intact)
                     await expect(profile.locator(".setpoint-value")).to_be_in_viewport(
@@ -1251,7 +1265,7 @@ async def test_create_edit_and_compare(
         await fits(panel)
         sheet = panel.locator(".grid.sheet")
         await expect(sheet.locator('.profile [part="supporting-text"]')).to_have_text(
-            ["Non utilisé", "Hors créneau", "Mode Nuit", "Mode Absent", "Mode Vacances"]
+            ["Non utilisé", "Hors créneau"]
         )
 
         async def sheet_position():
@@ -1415,7 +1429,7 @@ async def test_create_edit_and_compare(
             )
 
         before = await colors()
-        assert len(before) == 5 and before[1] == before[2] != before[0]
+        assert len(before) == 2 and before[1] != before[0]
         # Setpoints are read-only in the list. Only Valider updates the draft.
         await expect(sheet.locator("ha-control-number-buttons")).to_have_count(0)
         await expect(sheet.locator('ha-icon[icon="mdi:pencil-outline"]')).to_have_count(
@@ -1449,22 +1463,21 @@ async def test_create_edit_and_compare(
         await expect(panel.get_by_text("Profils par situation")).to_have_count(0)
         await section("Éco")
         await fits(panel)
-        await activate(drawer.get_by_role("checkbox", name="Mode Nuit"))
-        await expect(drawer.get_by_text("Remplace Nuit")).to_be_visible()
-        await click("Valider")
         await expect(
-            panel.get_by_role("button", name="Éco Hors créneau · Mode Nuit")
-        ).to_be_visible()
+            drawer.get_by_role("checkbox", name="Hors créneau")
+        ).to_be_checked()
+        await click("Valider")
         await section("Pilotage")
-        for _ in range(6):
-            await activate(drawer.locator("ha-control-number-buttons .plus"))
         await expect(
             drawer.get_by_role("spinbutton", name="Avance fixe")
-        ).to_have_attribute("aria-valuenow", "3")
+        ).to_have_count(0)
         await click("Valider")
-        await click("Nuit Non utilisé")
+        await click("Créer un profil")
+        await drawer.get_by_role("textbox", name="Nom du profil").fill("Repos")
+        await click("Valider")
+        await click("Repos Non utilisé")
         await click("Supprimer")
-        await expect(markers).to_have_count(4)
+        await expect(markers).to_have_count(2)
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
         await click("Planning")
@@ -1603,11 +1616,9 @@ async def test_create_edit_and_compare(
             "temperature": 21,
             "tolerance": 0,
         }
-        assert "night" not in room["profiles"]
-        assert room["assignments"]["night"] == room["assignments"]["idle"] == "idle"
-        assert (
-            room["profiles"]["vacances"]["temperature"] == 16 and room["advance"] == 3
-        )
+        assert set(room["profiles"]) == {"home", "idle"}
+        assert room["assignments"] == {"idle": "idle"}
+        assert room["advance"] == 0
         assert room["climate"] == "climate.office" and room["contacts"] == [
             "binary_sensor.window"
         ]
@@ -1657,7 +1668,7 @@ async def test_create_edit_and_compare(
         await download.save_as(backup)
         assert backup.suffix == ".yaml"
         assert yaml.safe_load(backup.read_text()) == {
-            "version": 3,
+            "version": 4,
             "config": manager.config,
         }
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
@@ -2003,11 +2014,11 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(reset).to_be_visible()
         await expect(card).not_to_contain_text("Eau")
         await expect(card).not_to_contain_text("Autres pièces")
-        model.interrupt("Stabilisation du mode maison")
+        model.interrupt("Stabilisation de la règle commune")
         manager.learning.changed()
         pause = row.locator(".thermal-pause")
         await expect(pause).to_have_text(
-            "Observation suspendue · Stabilisation du mode maison"
+            "Observation suspendue · Stabilisation de la règle commune"
         )
         await expect(pause).to_be_visible()
         await expect(status).to_have_text("Apprentissage terminé")
@@ -2021,7 +2032,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
         await expect(states.first).to_have_text("Apprentissage terminé")
         await expect(rooms_list.first.locator("ha-tooltip > span")).to_contain_text(
-            "Stabilisation du mode maison"
+            "Stabilisation de la règle commune"
         )
         await rooms_list.first.locator(".room-name").click()
         await expect(status).to_have_text("Apprentissage terminé")
@@ -2341,4 +2352,112 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
             for msg in frames
         )
         assert manager.revision == revision and not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_path):
+    """Use a native HA condition and a single bulk edit for different local IDs."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:3]
+    rooms[1]["profiles"]["jour"] = rooms[1]["profiles"].pop("home")
+    for item in rooms:
+        item["rules"] = []
+    hass.states.async_set(
+        "sensor.outside",
+        "4",
+        {"friendly_name": "Air jardin", "unit_of_measurement": "°C"},
+    )
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            has_touch=width < 600,
+            is_mobile=width < 600,
+            service_workers="block",
+            locale="fr-FR",
+        )
+        page.set_default_timeout(10000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url, path="/config")
+        drawer = panel.locator(".drawer")
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        validate = drawer.get_by_role("button", name="Valider", exact=True)
+        await panel.get_by_role("button", name="Ajouter une règle commune").click()
+        await drawer.get_by_role("textbox", name="Nom de la règle").fill("Grand froid")
+        await drawer.get_by_role("button", name="Ajouter une condition").click()
+        await page.get_by_placeholder("Rechercher", exact=True).last.fill("numérique")
+        await page.get_by_text("État numérique", exact=True).last.click()
+        native = drawer.locator("ha-automation-condition")
+        await native.locator("ha-entity-picker").first.click()
+        await page.get_by_text("Air jardin", exact=True).last.click()
+        await native.get_by_role(
+            "button", name="Entité Air jardin", exact=True
+        ).wait_for()
+        await native.get_by_role("spinbutton", name="Au-dessus de").fill("1")
+        await validate.click()
+        await expect(
+            drawer.get_by_text("Choisissez au moins une pièce.")
+        ).to_be_visible()
+        await drawer.locator("summary").filter(has_text="Pièces et consignes").click()
+
+        def choices():
+            return drawer.locator(".rule-settings details[open] ha-select")
+
+        await choices().first.click()
+        await choices().first.get_by_text("Confort", exact=True).last.click()
+        await expect(choices().nth(2)).to_have_js_property("value", "p:jour")
+        await choices().last.click()
+        await choices().last.get_by_text("Ne pas appliquer", exact=True).last.click()
+        await expect(choices().last).to_have_js_property("value", "skip")
+        await fits(panel)
+        await page.screenshot(path=tmp_path / "common.png")
+        await drawer.locator("summary").filter(has_text="Options").click()
+        options = drawer.locator(".rule-settings details[open]")
+        await options.locator("ha-switch").nth(1).click()
+        await options.locator("ha-switch").last.click()
+        await expect(options.locator("ha-entity-picker")).to_be_visible()
+        await options.locator("ha-switch").last.click()
+        await validate.click()
+        await expect(save).to_be_visible()
+        assert not manager.config["common_rules"]
+        await save.click()
+        await expect(save).to_be_hidden()
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
+        await expect(panel.locator(".common-rules")).to_contain_text(
+            "2 pièces · Confort"
+        )
+        await page.screenshot(path=tmp_path / "saved.png")
+        (rule,) = manager.config["common_rules"]
+        assert (
+            rule["targets"] == {"room_0": "home", "room_1": "jour"} and rule["resume"]
+        )
+        assert "return_entity" not in rule
+        assert manager.ctrl.status["room_0"]["source"] == "common"
+        assert manager.ctrl.status["room_2"]["source"] == "schedule"
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".heat-view .comparison-row").first.click()
+        await expect(panel.locator(".explanation .rule-button")).to_contain_text(
+            "Grand froid"
+        )
+        await expect(panel.locator(".explanation .rule-info")).to_contain_text(
+            "18 °C → 21 °C"
+        )
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
+        await panel.get_by_role("button", name="Grand froid").click()
+        await drawer.get_by_role("button", name="Supprimer", exact=True).click()
+        await expect(save).to_be_visible()
+        assert manager.config["common_rules"] == [rule]
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert not manager.config["common_rules"] and not errors
         await browser.close()

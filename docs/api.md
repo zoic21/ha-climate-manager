@@ -1,4 +1,4 @@
-# API WebSocket de Climate Manager · version 5
+# API WebSocket de Climate Manager · version 6
 
 Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
 
@@ -29,7 +29,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 
 ```js
 const snapshot = await hass.callWS({ type: "climate_manager/get" });
-if (snapshot.version !== 5) throw new Error("Version d’API inconnue");
+if (snapshot.version !== 6) throw new Error("Version d’API inconnue");
 
 for (const room of snapshot.config.rooms) {
   const decision = snapshot.status[room.id];
@@ -110,25 +110,38 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ### Versions et évolutions
 
-L’API WebSocket (v5), le fichier YAML (v3) et le stockage local (v4) évoluent indépendamment. Les formats antérieurs à cette première bêta sont refusés. À chaque changement de format, enregistrer dans `formats.py` une transformation par version de départ pour le document concerné. Le lecteur les enchaîne avant validation et refuse une version future ou une étape manquante. Les transformations du YAML s’appliquent au brouillon seul. Le journal des commandes reste local.
+L’API WebSocket (v6), le fichier YAML (v4) et le stockage local (v5) évoluent indépendamment. Au redémarrage, seul le stockage local v4 est converti en v5 après validation. La copie de secours porte le suffixe `.v4.bak`. Une version inconnue est refusée. Le journal des commandes reste local.
 
 ### Exporter et restaurer la configuration
 
-Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `3` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
+Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `4` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
 
 ```js
 const { yaml } = await hass.callWS({ type: "climate_manager/export" });
 const draft = await hass.callWS({ type: "climate_manager/import", yaml });
 ```
 
-L’import valide les réglages et les conditions de toutes les pièces. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Au clic sur **Enregistrer**, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
+L’import valide les réglages, les conditions locales et les règles communes actives. Les anciens YAML ne sont pas convertis. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Au clic sur **Enregistrer**, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
 
 ## Exemple de configuration
 
 ```json
 {
-  "mode_entity": "input_select.mode_maison",
-  "return_entity": "input_datetime.retour_vacances",
+  "common_rules": [
+    {
+      "nom": "Séjour prolongé",
+      "conditions": [{"condition": "state", "entity_id": "input_boolean.presence", "state": "off"}],
+      "targets": {"atelier": "vacances"},
+      "return_entity": "input_datetime.retour_vacances",
+      "resume": true
+    },
+    {
+      "nom": "Absence",
+      "conditions": [{"condition": "state", "entity_id": "input_boolean.presence", "state": "off"}],
+      "targets": {"atelier": "away"},
+      "resume": true
+    }
+  ],
   "outdoor_temperature_sensor": "sensor.temperature_exterieure",
   "rooms": [
     {
@@ -138,7 +151,7 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
       "contacts": ["binary_sensor.atelier_fenetre"],
       "delay": 2,
       "strategy": "heating",
-      "assignments": {"idle": "idle", "night": "night", "away": "away", "vacation": "vacances"},
+      "assignments": {"idle": "idle"},
       "profiles": {
         "home": {"name": "Confort", "temperature": 20.5, "tolerance": 0},
         "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
@@ -178,8 +191,8 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 }
 ```
 
-- Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
-- Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage. L’ancien champ `water_temperature_sensor` est ignoré au chargement du stockage et à l’import YAML. L’omettre dans les sauvegardes WebSocket.
+- L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
+- Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage. L’ancien champ `water_temperature_sensor` est ignoré au chargement du stockage. L’omettre dans les sauvegardes WebSocket.
 - Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. La sonde de température choisie sert aussi à l’apprentissage et à l’anticipation. À défaut, le calcul utilise la mesure du thermostat.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
 - `prestop` est un booléen facultatif désactivé par défaut. Il autorise la baisse anticipée du planning de 30 minutes au maximum, indépendamment de `preheat`.
@@ -187,10 +200,26 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
 - Chaque pièce possède au moins un profil. Sa clé est stable. Les créneaux, les règles, les conditions sur `schedule.internal` et les associations utilisent cette clé. Pour renommer un profil, changer uniquement `name`. Le nom est unique dans la pièce sans distinction de casse (1 à 100 caractères, sans espaces en début ou fin). Les clés `fixed`, `off`, `__proto__`, `prototype` et `constructor` sont réservées.
 - En chauffage, `temperature` vaut de 10 à 25 °C par pas de 0,5 °C et `tolerance` vaut zéro en V1.
-- Les quatre clés de `assignments` sont obligatoires. Elles désignent le profil hors créneau (`idle`), la nuit (`night`), en absence (`away`) et en vacances (`vacation`). Plusieurs situations peuvent désigner le même profil. La valeur `null` pour `vacation` désactive les vacances et l’anticipation du retour dans cette pièce.
+- La seule clé de `assignments` est `idle`, l’identifiant du profil hors créneau. Aucun nom de profil ou de mode n’est imposé.
 - `plans[0]` est la semaine de base. La première variante valide parmi les suivantes la remplace. Une semaine contient sept tableaux, du lundi au dimanche.
 - Les limites de créneaux sont des minutes locales de 0 à 1 440. Trier les créneaux par début croissant, sans chevauchement. Le début est inclus et la fin exclue. Dans l’exemple, le lundi de 7 h à 9 h suit Confort. Le samedi de 10 h à midi vise 19,5 °C. Le dimanche de 14 h à 18 h suit un créneau Éco explicite. Ici, les intervalles vides suivent aussi Éco via `assignments.idle`.
-- Dans une règle, `profil` désigne une clé de profil. Pour une valeur fixe, utiliser `temperature` et omettre `profil`. Les délais facultatifs `activation` et `deactivation` sont des minutes entières de 0 à 1440 (0 par défaut). Avec `minimum: true`, la règle maintient toute consigne déjà supérieure.
+- Dans une règle locale, `profil` désigne une clé de profil. Pour une valeur fixe, utiliser `temperature` et omettre `profil`. Les délais facultatifs `activation` et `deactivation` sont des minutes entières de 0 à 1440 (0 par défaut). Avec `minimum: true`, la règle maintient toute consigne déjà supérieure.
+
+## Règles communes
+
+La liste `common_rules` peut être vide. Chaque élément indique un `nom`, des `conditions` natives et un objet `targets`. Chaque clé de cet objet désigne une pièce par son identifiant. Sa valeur est l’identifiant local d’un profil, une température fixe ou `null` pour conserver le planning sans anticipation. L’absence de clé exclut la pièce. Les cibles sont vérifiées avant enregistrement.
+
+Pour chaque pièce, le moteur sélectionne la première règle commune applicable, puis la première règle locale applicable. Les deux listes partagent la gestion des délais et des minimums. Une règle commune active suspend l’anticipation des créneaux. Le forçage et les protections des ouvrants gardent la priorité en Auto.
+
+| Option | Comportement |
+|---|---|
+| `enabled` | Vrai par défaut. Une règle désactivée peut être incomplète. Elle ne crée aucun abonnement. |
+| `activation`, `deactivation` | Délais en minutes entières de 0 à 1440. |
+| `minimum` | Faux par défaut. Relève uniquement une cible inférieure. Incompatible avec une cible nulle ou un retour programmé. |
+| `resume` | Faux par défaut. Un changement de règle stable pendant 60 secondes peut lever le Manuel. Deux règles de présence identiques avec ou sans date de retour partagent le même déclenchement. |
+| `required` | Faux par défaut. Si vrai, suspend la commande sur condition indisponible après le délai éventuel. |
+| `return_entity` | Assistant `input_datetime` avec date et heure. La règle n’agit que pour un retour futur. Le calcul utilise l’apprentissage de chaque pièce ou l’avance fixe `advance`. |
+| `origin` | Les règles issues de la migration gardent les valeurs historiques `night`, `away` ou `vacation` du capteur d’origine. Omettre ce champ pour une nouvelle règle. |
 
 ## Conditions des règles et variantes
 
@@ -241,20 +270,20 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
 | `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
-| `wait_reason` | Champ facultatif identifiant une attente liée au mode maison (`mode`), au thermostat (`device`) ou aux ouvrants (`contact`). Les anciennes décisions restent lisibles. |
+| `wait_reason` | Champ facultatif identifiant une attente liée à la stabilisation d’une règle commune (`mode`), au thermostat (`device`) ou aux ouvrants (`contact`). Les anciennes décisions restent lisibles. |
 | `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
 | `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
 | `window` | Ouvrant concerné par `contact`, sous la forme `{"name":"Baie du séjour","open":true}`, ou `null`. Le booléen `open` indique l’état lu. Si `source` vaut `window`, l’ouverture est confirmée et un éventuel `wait_until` concerne la stabilisation du thermostat. |
 
-Les origines possibles sont `schedule`, `night`, `away`, `vacation`, `anticipation` (avance fixe du retour), `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
+Les origines possibles sont `schedule`, `common`, `night`, `away`, `vacation`, `anticipation` (avance fixe du retour), `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 
 ## Diagnostic et historique
 
-Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Les champs `sensor` et `target_sensor` donnent les identifiants des capteurs **Origine de la consigne** et **Consigne calculée** dans le registre Home Assistant. Chacun vaut `null` si le capteur correspondant est absent du registre. Le champ `definition` identifie les règles et variantes et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
+Les réponses de `get`, `mode` et `save` ajoutent `analysis[room_id]`. Les champs `sensor` et `target_sensor` donnent les identifiants des capteurs **Origine de la consigne** et **Consigne calculée** dans le registre Home Assistant. Chacun vaut `null` si le capteur correspondant est absent du registre. Le champ `definition` identifie les règles et variantes de la pièce, `local_definition` permet de relire les décisions antérieures à la 1.3 et `entities` liste les dépendances des conditions. Le flux `climate_manager/subscribe` reste inchangé.
 
-Le capteur conserve la stratégie, la consigne de base, la correction, son motif et la commande. Il porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue, `planned_name` le nom du profil au moment de la décision et `base` donne le couple origine et consigne avant les règles, ou `null` si le calcul s’est interrompu plus tôt.
+Le capteur conserve la stratégie, la consigne de base, la correction, son motif et la commande. Il porte un attribut `analysis` pour chaque décision publiée. `standard` et `slot` décrivent le créneau de la semaine standard et celui du planning retenu. `null` signifie hors créneau. `planned` donne la température prévue, `planned_name` le nom du profil au moment de la décision et `base` donne le couple origine et consigne après la règle commune et avant la règle locale, ou `null` si le calcul s’est interrompu plus tôt.
 
-Les listes `variants` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance. Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Pour les règles, `-4` indique une activation en attente et `-5` une désactivation en attente (règle encore retenue). Le code `-6` signale un maintien temporaire pendant une indisponibilité. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
+Les listes `variants`, `common` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance. Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Pour les règles, `-4` indique une activation en attente et `-5` une désactivation en attente (règle encore retenue). Le code `-6` signale un maintien temporaire pendant une indisponibilité et `-7` l’absence de date de retour future. La liste `common` ne comprend que les règles activées qui ciblent cette pièce. `common_name` indique le nom de celle qui a été retenue. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
 
 Dans la vue d’ensemble d’**Analyse**, un seul abonnement `history/stream` couvre les thermostats enregistrés sur 6 h, 24 h ou 7 jours. Le panneau ne conserve que l’heure et l’état de chauffe pour calculer les durées. Il exclut les plages inconnues du dénominateur.
 

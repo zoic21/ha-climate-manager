@@ -505,12 +505,13 @@ def test_bounded_history_round_trip_and_malformed_records():
 
 
 def test_outdoor_optional_and_legacy_config_import():
-    old = {"mode_entity": "", "return_entity": "", "rooms": []}
+    old = {"common_rules": [], "rooms": []}
     config = {**old, OUTDOOR: "sensor.garden"}
     assert _parse(export_yaml(old)) == old
     assert _parse(export_yaml(config)) == config
     legacy = {**config, "water_temperature_sensor": "sensor.flow"}
-    assert _parse(export_yaml(legacy)) == config
+    with pytest.raises(ValueError):
+        _parse(export_yaml(legacy))
     with pytest.raises(ValueError):
         validate(legacy)
     with pytest.raises(ValueError):
@@ -616,7 +617,24 @@ async def test_house_mode_hold_preserves_learning_in_all_rooms(
         )
     hass.states.async_set("input_select.mode", "Présent")
     await manager.replace(
-        0, {**manager.config, "rooms": rooms, "mode_entity": "input_select.mode"}
+        0,
+        {
+            "rooms": rooms,
+            "common_rules": [
+                {
+                    "nom": "Absence",
+                    "conditions": [
+                        {
+                            "condition": "state",
+                            "entity_id": "input_select.mode",
+                            "state": "Absent",
+                        }
+                    ],
+                    "resume": True,
+                    "targets": {room["id"]: "away" for room in rooms},
+                }
+            ],
+        },
     )
     await hass.async_block_till_done()
 
@@ -631,7 +649,7 @@ async def test_house_mode_hold_preserves_learning_in_all_rooms(
     await hass.async_block_till_done()
     for data in learning.summary().values():
         assert data["ready"] and data["count"] == 8
-        assert data["pause_reason"] == "Stabilisation du mode maison"
+        assert data["pause_reason"] == "Stabilisation de la règle commune"
         assert not data["observing"] and data["live_heat"] is None
     assert all(not status["fault"] for status in manager.ctrl.status.values())
 

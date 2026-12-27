@@ -34,7 +34,11 @@ HEATING_VERSION = 1
 HISTORY_DAYS = 7
 ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
 # Older Recorder events only contain the display text.
-LEGACY_WAITS = {DEVICE_WAIT: "device", MODE_WAIT: "mode"}
+LEGACY_WAITS = {
+    DEVICE_WAIT: "device",
+    MODE_WAIT: "mode",
+    "Stabilisation du mode maison": "mode",
+}
 
 
 def learning_store(hass, entry_id):
@@ -138,7 +142,7 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     if point is None:
         return model.interrupt(reason)
 
-    # A house mode change holds commands for one minute. Keep the last
+    # A rule with Auto enabled holds commands for one minute. Keep the last
     # confirmed reading only while the same physical interval continues.
     if mode_transition:
         previous = model.previous

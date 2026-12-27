@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.climate_manager.engine import Planner, Week
+from custom_components.climate_manager.migration import upgrade_house
 from custom_components.climate_manager.validation import validate
 
 MONDAY = datetime(2026, 12, 21, 7, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -70,8 +71,11 @@ async def plan(room, hass, planners):
         "return_entity": "input_datetime.back",
         "rooms": [room],
     }
+    config = upgrade_house({"config": config})["config"]
+    if not hass.states.get("input_select.mode"):
+        hass.states.async_set("input_select.mode", "Présent")
     validate(config)
-    planner = Planner(config, room)
+    planner = Planner(config, config["rooms"][0])
     planners.append(planner)
     await planner.prepare(hass)
     return planner
@@ -104,6 +108,7 @@ def test_dst_repeated_hour():
 @pytest.mark.asyncio
 async def test_vacation_anticipation_and_away(room, conditions_hass, planners):
     planner = await plan(room, conditions_hass, planners)
+    conditions_hass.states.async_set("input_select.mode", "Absent")
     end = MONDAY + timedelta(hours=3.5)
     sensors = {
         "input_select.mode": state("Absent"),
@@ -124,6 +129,7 @@ async def test_vacation_anticipation_and_away(room, conditions_hass, planners):
         assert (decision["source"], decision["target"]) == (source, target)
     sensors["input_datetime.back"] = state("unavailable")
     assert planner.evaluate(MONDAY, sensors.get)[0]["source"] == "away"
+    conditions_hass.states.async_set("input_select.mode", "Nuit")
     sensors["input_select.mode"] = state("Nuit")
     assert planner.evaluate(MONDAY, sensors.get)[0]["target"] == 17
 
@@ -455,7 +461,7 @@ async def test_explanation_respects_short_circuit_and_cache(
         assert result["rule"] is None
         before = planner.explain()
         assert before["rules"] == [1, -1]
-        assert before["planned"] == 20.5 and before["present"]
+        assert before["planned"] == 20.5 and before["common"] == [-7, 0, 0, 0]
     hass.states.async_set("sensor.humidity", "65")
     planner.evaluate(MONDAY, get)
     assert planner.explain()["rules"] == [-1]
@@ -490,7 +496,7 @@ def test_reject_unsupported_profile(room, invalid):
         invalid = {"name": "Confort", **invalid}
     room["profiles"]["home"] = invalid
     with pytest.raises(ValueError, match="Profil invalide"):
-        validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+        validate({"mode_entity": "", "return_entity": "", "rooms": [room]}, legacy=True)
 
 
 @pytest.mark.asyncio
@@ -517,6 +523,7 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
         ("Nuit", "night"),
         ("Absent", "vacation"),
     ]:
+        conditions_hass.states.async_set("input_select.mode", mode)
         sensors["input_select.mode"] = state(mode)
         decision, raw, _ = planner.evaluate(MONDAY.replace(hour=9), sensors.get)
         assert raw is None and planner.explain()["slot"] is None
@@ -548,7 +555,7 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
 def test_invalid_profile_mapping(room, change):
     change(room)
     with pytest.raises(ValueError):
-        validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+        validate({"mode_entity": "", "return_entity": "", "rooms": [room]}, legacy=True)
 
 
 @pytest.mark.asyncio
@@ -695,7 +702,7 @@ async def test_window_overrides_held_rule(room, conditions_hass, planners):
 def test_invalid_rule_delay(room, bad):
     room["rules"] = [drying(activation=bad)]
     with pytest.raises(ValueError, match="Délai de règle"):
-        validate({"mode_entity": "", "return_entity": "", "rooms": [room]})
+        validate({"mode_entity": "", "return_entity": "", "rooms": [room]}, legacy=True)
 
 
 @pytest.mark.asyncio

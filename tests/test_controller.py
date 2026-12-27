@@ -10,6 +10,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.engine import control
+from custom_components.climate_manager.migration import upgrade_house
 
 
 def command(value):
@@ -72,6 +73,7 @@ async def clock(tmp_path, monkeypatch):
     )
     room = {
         "id": "a",
+        "name": "Bureau",
         "climate": "climate.a",
         "contacts": [],
         "delay": 0,
@@ -93,6 +95,7 @@ async def clock(tmp_path, monkeypatch):
         "advance": 0,
     }
     config = {"rooms": [room], "mode_entity": "input_select.mode", "return_entity": ""}
+    config = upgrade_house({"config": config})["config"]
     hass.states.async_set("input_select.mode", "Présent")
     attrs = {"temperature": 20, "hvac_modes": ["heat", "off"], "supported_features": 1}
     hass.states.async_set("climate.a", "heat", attrs)

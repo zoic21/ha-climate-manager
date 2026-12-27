@@ -4,9 +4,9 @@ import json
 
 import yaml
 
-from .conditions import Conditions, require
+from .conditions import Conditions, common_rules, require
 from .formats import YAML
-from .validation import load_config
+from .validation import validate
 
 MAX_BYTES = 1024 * 1024
 
@@ -64,7 +64,8 @@ def _parse(text):
         json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
     except (TypeError, ValueError, OverflowError, RecursionError) as err:
         raise ValueError("Valeur YAML incompatible avec la configuration.") from err
-    return load_config(data["config"])
+    validate(data["config"])
+    return data["config"]
 
 
 async def preview(hass, text):
@@ -73,7 +74,7 @@ async def preview(hass, text):
     for room in draft["rooms"]:
         checks = Conditions()
         try:
-            await checks.prepare(hass, room)
+            await checks.prepare(hass, room, common_rules(draft, room))
         finally:
             checks.close()
     return draft

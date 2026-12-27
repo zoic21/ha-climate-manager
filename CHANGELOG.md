@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.3.0-dev.1
+
+- Dans **Configuration → Règles communes**, choisissez vos conditions Home Assistant et les pièces concernées. Vous pouvez appliquer un profil à plusieurs pièces, choisir une température par pièce ou suivre le planning sans anticipation.
+- Les règles de chaque pièce restent prioritaires sur les règles communes. **Analyse** indique comment la consigne passe du planning à la règle commune puis à la règle de la pièce.
+- Dans **Options**, une règle commune peut reprendre le pilotage automatique après une minute de stabilité, suspendre les commandes si une donnée manque ou anticiper un retour programmé.
+- Les nouvelles pièces démarrent avec **Confort** et **Éco**. Seul le profil hors créneau est obligatoire.
+
+**Mise à jour depuis la 1.2** — Redémarrez Home Assistant puis actualisez le panneau. La configuration enregistrée est convertie automatiquement une seule fois. L’ancien fichier de pilotage est copié dans `.storage/climate_manager.<identifiant>.v4.bak`. Vérifiez les règles créées dans **Configuration**. Les associations sans mode configuré restent désactivées. Les réglages des pièces et l’historique thermique sont conservés.
+
+**Sauvegardes** — L’import accepte uniquement le nouveau format YAML v4. Après le redémarrage, faites un nouvel export. L’API WebSocket passe en v6.
+
 ## 1.2.1
 
 - À l’ouverture d’un volet, le bouton **Fermer** laisse le curseur dans le champ que vous venez de sélectionner. Vous pouvez saisir le nom d’un profil dès l’ouverture. Après **Valider**, le bouton **Enregistrer** apparaît si vous avez modifié le profil.

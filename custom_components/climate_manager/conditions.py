@@ -32,6 +32,7 @@ NO_SLOT = -3
 ACTIVATING = -4
 DEACTIVATING = -5
 HELD_UNAVAILABLE = -6
+NO_RETURN = -7
 GROUPS = {
     "and": condition.AndConditionChecker,
     "or": condition.OrConditionChecker,
@@ -229,6 +230,18 @@ class _Rule:
         return result
 
 
+def common_rules(config, room):
+    """Only subscribe to conditions and return dates affecting this room."""
+    items = []
+    for rule in config["common_rules"]:
+        if rule.get("enabled", True) and room["id"] in rule["targets"]:
+            # Editing another room's target must not reset timers or invalidate history.
+            item = rule.copy()
+            item["target"] = item.pop("targets")[room["id"]]
+            items.append(item)
+    return items
+
+
 class Conditions:
     """Prepare native checkers once, sharing the controller's indexed state listener."""
 
@@ -243,18 +256,22 @@ class Conditions:
         self.poll = False
         self.variants = []
         self.rules = []
+        self.common = []
         self._cleanup = ExitStack()
 
     def close(self):
         self._cleanup.close()
 
-    async def prepare(self, hass, room):
+    async def prepare(self, hass, room, common=()):
         try:
             for items, dest in (
                 (room["plans"][1:], self.variants),
+                (common, self.common),
                 (room["rules"], self.rules),
             ):
                 for item in items:
+                    if back := item.get("return_entity"):
+                        self.entities.add(back)
                     raw = deepcopy(_list(item["conditions"]))
                     for entry in raw:
                         _normalize(entry, room["profiles"])

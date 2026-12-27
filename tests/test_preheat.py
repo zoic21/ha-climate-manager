@@ -10,6 +10,7 @@ from test_learning import rise
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.engine import Planner
+from custom_components.climate_manager.migration import upgrade_house
 from custom_components.climate_manager.preheat import Comfort
 from custom_components.climate_manager.thermal import DAY, HORIZON, Reading, RoomModel
 from custom_components.climate_manager.validation import validate
@@ -20,18 +21,26 @@ DUE = (TODAY + timedelta(days=14 - TODAY.weekday())).replace(
 )
 
 
+def migrated(r):
+    r["assignments"].update(night="night", away="away", vacation="night")
+    return upgrade_house(
+        {
+            "config": {
+                "mode_entity": "input_select.mode",
+                "return_entity": "input_datetime.back",
+                "rooms": [r],
+            }
+        }
+    )["config"]
+
+
 def settings():
     r = room(0)
     r.update(preheat=True, rules=[], advance=3, contacts=["binary_sensor.window"])
-    r["assignments"]["vacation"] = "night"
     r["plans"][0]["week"] = [[{"start": 420, "end": 480, "target": "home"}]] + [
         [] for _ in range(6)
     ]
-    return {
-        "mode_entity": "input_select.mode",
-        "return_entity": "input_datetime.back",
-        "rooms": [r],
-    }
+    return migrated(r)
 
 
 def test_preheat_yaml_and_legacy_settings():
@@ -192,7 +201,10 @@ async def test_return_uses_arrival_slot_or_existing_fixed_advance(conditions_has
         back(DUE + timedelta(minutes=10))
         assert at(25)["source"] == "anticipation" and at(25)["target"] == 18
         assert at(-10)["source"] == "away"
-        r["assignments"]["vacation"] = None
+        p.conditions.close()
+        config["common_rules"][0]["enabled"] = False
+        p = Planner(config, r)
+        await p.prepare(hass)
         assert at(25)["source"] == "away"
     finally:
         p.conditions.close()
@@ -300,7 +312,7 @@ async def test_live_preheat_confirmation_manual_and_restart(climate_server):
 async def test_midnight_variant_and_rule_on_upcoming_slot(conditions_hass):
     hass = conditions_hass
     config = settings()
-    config["mode_entity"] = ""
+    config["common_rules"] = []
     r = config["rooms"][0]
     r["plans"].append(
         {
@@ -370,7 +382,6 @@ async def test_fixed_vacation_return_does_not_restart_when_a_forecast_appears(
     manager = entry.runtime_data
     r = setup_rooms(hass)[0]
     r.update(preheat=True, rules=[], advance=2)
-    r["assignments"]["vacation"] = "night"
     r["profiles"]["idle"]["temperature"] = 20
     now = dt_util.now()
     back = now + timedelta(minutes=90)
@@ -391,11 +402,7 @@ async def test_fixed_vacation_return_does_not_restart_when_a_forecast_appears(
     )
     await manager.replace(
         0,
-        {
-            "rooms": [r],
-            "mode_entity": "input_select.mode",
-            "return_entity": "input_datetime.back",
-        },
+        migrated(r),
     )
     await hass.async_block_till_done()
     key = r["id"]
@@ -443,7 +450,7 @@ def test_long_preheat_survives_reload_but_not_a_real_measurement_gap():
 @pytest.mark.asyncio
 async def test_no_preheat_for_a_skipped_spring_slot(conditions_hass):
     config = settings()
-    config["mode_entity"] = ""
+    config["common_rules"] = []
     r = config["rooms"][0]
     r["plans"][0]["week"][6] = [{"start": 130, "end": 160, "target": "home"}]
     conditions_hass.states.async_set("binary_sensor.window", "off")
@@ -560,7 +567,7 @@ async def test_anticipation_checks_the_variant_at_the_deadline(
 ):
     """The variant depends only on the fully predictable standard schedule."""
     config = settings()
-    config["mode_entity"] = ""
+    config["common_rules"] = []
     room = config["rooms"][0]
     room.update(contacts=[], preheat=not drop, prestop=drop)
     fallback = "home" if drop else "idle"

@@ -36,7 +36,7 @@ def _list(value):
     return value
 
 
-def _validate_room(room):
+def _validate_room(room, legacy):
     require(
         isinstance(room, dict)
         and room.keys() - MEASUREMENTS - {"preheat", "preheat_max", "prestop"} == ROOM,
@@ -103,7 +103,8 @@ def _validate_room(room):
 
     assignments = room["assignments"]
     require(
-        isinstance(assignments, dict) and assignments.keys() == SITUATIONS,
+        isinstance(assignments, dict)
+        and assignments.keys() == (SITUATIONS if legacy else {"idle"}),
         "Situations manquantes ou inconnues",
     )
     for situation, key in assignments.items():
@@ -154,31 +155,7 @@ def _validate_room(room):
                 previous = end
 
     for rule in _list(room["rules"]):
-        require(
-            isinstance(rule, dict)
-            and rule.keys()
-            <= {
-                "nom",
-                "conditions",
-                "profil",
-                "temperature",
-                "minimum",
-                "activation",
-                "deactivation",
-            }
-            and _name(rule.get("nom")),
-            "Règle ou nom invalide",
-        )
-        require(
-            isinstance(rule.get("minimum", False), bool) and rule.get("conditions"),
-            "Minimum invalide ou conditions manquantes",
-        )
-        for key in ("activation", "deactivation"):
-            minutes = rule.get(key, 0)
-            require(
-                type(minutes) is int and 0 <= minutes <= 1440,
-                "Délai de règle invalide (0 à 1440 minutes entières)",
-            )
+        _validate_rule(rule, {"profil", "temperature"})
         profile = rule.get("profil")
         if profile in ("", None):
             require(
@@ -192,45 +169,115 @@ def _validate_room(room):
             )
 
 
-def load_config(config):
-    """Ignore the retired optional sensor in stored settings and older YAML."""
+def _validate_rule(rule, fields, *, enabled=True):
+    require(
+        isinstance(rule, dict)
+        and rule.keys()
+        <= fields | {"nom", "conditions", "minimum", "activation", "deactivation"}
+        and _name(rule.get("nom")),
+        "Règle ou nom invalide",
+    )
+    require(
+        type(rule.get("minimum", False)) is bool
+        and isinstance(rule.get("conditions"), (list, dict, str))
+        and (not enabled or rule["conditions"]),
+        "Minimum invalide ou conditions manquantes",
+    )
+    for key in ("activation", "deactivation"):
+        minutes = rule.get(key, 0)
+        require(
+            type(minutes) is int and 0 <= minutes <= 1440,
+            "Délai de règle invalide (0 à 1440 minutes entières)",
+        )
+
+
+def _validate_common(rule, rooms):
+    require(isinstance(rule, dict), "Règle commune invalide")
+    enabled = rule.get("enabled", True)
+    flags = {"enabled", "resume", "required"}
+    _validate_rule(
+        rule, flags | {"targets", "return_entity", "origin"}, enabled=enabled
+    )
+    require(
+        all(type(rule.get(k, False)) is bool for k in flags), "Option de règle invalide"
+    )
+    require(
+        rule.get("origin") in (None, "night", "away", "vacation"), "Origine invalide"
+    )
+    if "return_entity" in rule:
+        require(
+            (
+                (not enabled and rule["return_entity"] == "")
+                or entity_id(rule["return_entity"], "input_datetime")
+            )
+            and not rule.get("minimum"),
+            "Retour invalide ou incompatible avec un minimum",
+        )
+    targets = rule.get("targets")
+    require(
+        isinstance(targets, dict) and (targets or not enabled),
+        "Choisissez au moins une pièce",
+    )
+    for key, target in targets.items():
+        require(key in rooms, "Pièce inconnue")
+        room = rooms[key]
+        require(
+            (target is None and not rule.get("minimum") and "return_entity" not in rule)
+            or (isinstance(target, str) and target in room["profiles"])
+            or STRATEGIES[room["strategy"]].valid_temperature(target),
+            f"{room['name']} · Cible de règle commune invalide",
+        )
+
+
+def load_config(config, *, legacy=False):
+    """Ignore the retired optional sensor in stored settings."""
     if isinstance(config, dict) and "water_temperature_sensor" in config:
         config = config.copy()
         del config["water_temperature_sensor"]
-    validate(config)
+    validate(config, legacy=legacy)
     return config
 
 
-def validate(config):
+def validate(config, *, legacy=False):
     """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
+    fields = {"mode_entity", "return_entity"} if legacy else {"common_rules"}
     require(
         isinstance(config, dict)
-        and config.keys() - {OUTDOOR} == {"mode_entity", "return_entity", "rooms"},
+        and config.keys() - {OUTDOOR, "rooms"} == fields
+        and "rooms" in config,
         "Configuration incomplète ou inconnue",
     )
-    require(
-        config["mode_entity"] == "" or entity_id(config["mode_entity"]),
-        "Mode maison invalide",
-    )
-    require(
-        config["return_entity"] == ""
-        or entity_id(config["return_entity"], "input_datetime"),
-        "Date de retour invalide",
-    )
+    if legacy:
+        require(
+            config["mode_entity"] == "" or entity_id(config["mode_entity"]),
+            "Mode maison invalide",
+        )
+        require(
+            config["return_entity"] == ""
+            or entity_id(config["return_entity"], "input_datetime"),
+            "Date de retour invalide",
+        )
     require(
         config.get(OUTDOOR, "") == "" or entity_id(config[OUTDOOR], "sensor"),
         "Capteur de température extérieure invalide",
     )
-    ids, thermostats = set(), set()
+    rooms, thermostats = {}, set()
     for index, room in enumerate(_list(config["rooms"]), 1):
         try:
-            _validate_room(room)
-            require(room["id"] not in ids, "Identifiant déjà utilisé")
+            _validate_room(room, legacy)
+            require(room["id"] not in rooms, "Identifiant déjà utilisé")
             require(
                 room["climate"] not in thermostats,
                 "Ce thermostat appartient déjà à une pièce",
             )
         except ValueError as exc:
             raise ValueError(f"Pièce {index} · {exc}") from exc
-        ids.add(room["id"])
+        rooms[room["id"]] = room
         thermostats.add(room["climate"])
+
+    if not legacy:
+        for index, rule in enumerate(_list(config["common_rules"]), 1):
+            try:
+                _validate_common(rule, rooms)
+            except ValueError as exc:
+                raise ValueError(f"Règle commune {index} · {exc}") from exc

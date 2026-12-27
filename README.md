@@ -24,6 +24,12 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le volet et l’analyse utilisent une adresse commune qui change avec la version de l’intégration ou le contenu de l’un des trois scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
+### Passage de la 1.2 à la 1.3
+
+Au premier redémarrage, Climate Manager sauvegarde le fichier de pilotage existant dans `.storage/climate_manager.<identifiant>.v4.bak`, puis convertit la configuration enregistrée. Les identifiants, profils, plannings, règles locales, avances, dérogations, forçages et le journal des commandes sont conservés. L’historique d’apprentissage reste dans son stockage séparé. La copie de secours contient le journal de l’ancienne version et ne s’importe pas dans le panneau.
+
+Vérifiez **Configuration → Règles communes**. Les anciens réglages deviennent des règles modifiables. **Vacances** ne cible que les pièces qui avaient cette association. **Absence** et **Nuit** retrouvent leurs profils respectifs. **Autres états** conserve le planning sans anticipation pour les valeurs qui n’étaient pas reconnues. Vous pouvez modifier ces règles ou les supprimer. Une association sans mode configuré ou sans date de retour configurée reste désactivée. Faites un nouvel export YAML après la migration.
+
 ### Ajouter l’intégration
 
 1. Redémarrer Home Assistant, puis actualiser le navigateur.
@@ -40,10 +46,10 @@ Les onglets, les boutons **Planning** et **Réglages** et la gestion du fichier 
 
 Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#sauvegarde-yaml). Pour démarrer, essayer une pièce simple.
 
-1. Dans **Configuration → Maison**, renseigner, si nécessaire, les entités communes du mode maison et du retour de vacances. Pour le retour, choisir un assistant `input_datetime` avec date et heure.
+1. Choisir les profils et les horaires souhaités pour la première pièce. Aucune entité de mode maison n’est nécessaire.
 2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
 3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et valider. Faire de même pour **Éco** à 18 °C. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
-4. Dans **Vue d’ensemble**, en mode Présent, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
+4. Dans **Vue d’ensemble**, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat.
 
 ### Modifier une pièce
@@ -60,13 +66,11 @@ Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire g
 
 Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions et la priorité. Déplier **Consigne** pour choisir un profil ou une température fixe et **Délais** pour régler les durées d’activation et de désactivation. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 
-Chaque nouvelle pièce propose **Confort**, **Éco**, **Nuit**, **Absent** et **Vacances**. La consigne figure à droite. Sous chaque nom, la liste indique les usages du profil dans la pièce. Par exemple, **Hors créneau · Mode Nuit** signifie que ce profil s’applique dans les intervalles vides du planning et en mode Nuit. **Non utilisé** indique qu’aucune situation, aucun planning et aucune règle ne font référence à ce profil.
+Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Sous chaque nom, la fiche indique les créneaux, règles locales et règles communes qui utilisent ce profil.
 
-Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans les situations, les plannings et les règles, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
+Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans le réglage hors créneau, les plannings et les règles communes ou locales, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
 
-Dans le profil, cocher une ou plusieurs situations sous **Utiliser ce profil**. Par exemple, cocher **Mode Nuit** dans **Éco** pour utiliser Éco la nuit et hors créneau. Le volet indique quel profil sera remplacé. Les créneaux qui utilisent le profil Nuit le conservent. En décochant une situation obligatoire, choisir son nouveau profil avant de valider.
-
-**Vacances** est facultatif. Décocher cette situation pour suivre **Absent** pendant tout le séjour et remettre l’avance fixe à zéro. L’avance se règle dans **Pilotage → Retour de vacances**.
+Cochez **Hors créneau** sur le profil à utiliser quand le planning est vide. Un seul profil doit être affecté à cet usage. Les autres profils sont facultatifs.
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
@@ -76,18 +80,27 @@ Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets m
 
 Après l’enregistrement, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 
+### Règles communes
+
+Dans **Configuration → Règles communes**, touchez **+**. Donnez un nom à la règle puis choisissez ses conditions dans l’éditeur Home Assistant. Par exemple, utilisez l’état d’une alarme, d’un calendrier ou d’un assistant de présence.
+
+Dans **Pièces et consignes**, choisissez un profil commun pour toutes les pièces ou réglez chaque pièce séparément. Chaque profil garde sa température locale, même si les noms sont identiques. **Ne pas appliquer** exclut une pièce. **Planning sans anticipation** garde les créneaux à leur heure prévue. Une nouvelle pièce reste exclue jusqu’à ce que vous l’ajoutiez à la règle.
+
+Dans **Options**, choisissez le comportement en cas de donnée manquante, la reprise automatique et, si nécessaire, un **Retour programmé**. **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
+
 ### Comment la consigne est choisie
 
-| Situation en Auto | Comportement |
-|---|---|
-| Fenêtre ouverte après le délai | Arrêt du chauffage dans la pièce. Au retour à la normale, la consigne est recalculée. |
-| Profil forcé | Le profil choisi remplace la cible du planning, du mode maison et des règles. Une ouverture confirmée reste prioritaire. |
-| Maison en Présent | Première variante dont les conditions sont réunies, sinon planning standard. Les intervalles vides suivent le profil **Hors créneau**. |
-| Maison en Nuit | Profil associé à **Nuit**. |
-| Maison en Absent | Profil associé à **Absent**, ou à **Vacances** si cette association est active et que le retour est futur. Pendant l’avance de retour, le planning reprend. |
-| Une ou plusieurs règles s’appliquent | La première règle applicable peut remplacer la consigne ou la relever jusqu’à un minimum. Une ouverture confirmée reste prioritaire. |
+En Auto, la première ligne applicable de ce tableau a la priorité. Un minimum relève seulement les consignes inférieures à la valeur choisie.
 
-Les variantes et les règles utilisent l’éditeur et le moteur de conditions de Home Assistant. **Ajouter le planning de la pièce** permet de tester un créneau ou un profil sans créer d’entité supplémentaire.
+| Priorité | Situation | Consigne |
+|---|---|---|
+| 1 | Ouverture confirmée | Chauffage coupé jusqu’à la fermeture confirmée. |
+| 2 | Profil forcé | Profil sélectionné sur la pièce. |
+| 3 | Règles de la pièce | La première règle applicable modifie le résultat de la règle commune ou du planning. |
+| 4 | Règles communes | La première règle applicable à cette pièce modifie le planning. |
+| 5 | Planning | Première variante applicable, sinon semaine standard. Les intervalles vides suivent le profil hors créneau. |
+
+Les variantes et les règles utilisent l’éditeur et le moteur de conditions de Home Assistant. Dans une règle locale ou une variante, **Ajouter le planning de la pièce** permet de tester un créneau ou un profil sans créer d’entité supplémentaire.
 
 Une règle de minimum à 19 °C relève une cible à 18 °C et laisse inchangée une cible à 20,5 °C. Pour limiter son action aux périodes de présence, ajouter une condition sur le mode de la maison.
 
@@ -109,7 +122,7 @@ Si la consigne indiquée par le thermostat diffère de celle affichée en grand,
 
 En **Auto**, l’icône de la pièce est verte au repos. Pendant la chauffe ou le préchauffage, un cercle orange entoure l’icône et une flamme accompagne la mention **En chauffe** sous le nom de la pièce. Si une pastille occupe cette ligne, la flamme apparaît sur l’icône. L’icône reste grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
 
-Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, un changement de mode maison stable pendant une minute ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Si le mode maison revient à sa valeur initiale avant une minute, la pièce reste en Manuel. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
+Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, l’entrée ou la sortie d’une règle commune avec **Reprendre en Auto après 1 min** ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Si la règle revient à son état initial avant une minute, la pièce reste en Manuel. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
 
 Climate Manager attend la fin du démarrage de Home Assistant, puis **60 secondes** avant d’envoyer des commandes automatiques. Le bandeau bleu de la **Vue d’ensemble** affiche le temps restant. Les réglages manuels restent disponibles. À la fin du décompte, chaque pièce est réévaluée avec les derniers états connus, par exemple celui de la prise du bureau. Modifier la configuration ou recharger l’intégration ne relance pas le décompte.
 
@@ -178,7 +191,7 @@ Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’he
 
 La pièce passe de **En attente** à **En apprentissage** dès le premier cycle mesuré. Elle affiche **Apprentissage terminé** dès que l’historique contient cinq cycles distincts dans la tranche de 0 à 0,5 °C sous la consigne. Le compteur d’**Analyse** suit ce même critère. Les mesures continuent ensuite, même si la confiance diminue.
 
-Si l’observation est suspendue, ouvrez une section pour en voir la raison. Lors d’un changement du mode maison, Climate Manager attend 60 secondes. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
+Si l’observation est suspendue, ouvrez une section pour en voir la raison. La reprise Auto d’une règle commune impose 60 secondes de stabilité. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 
 **Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Dans **Pièces**, ouvrez **Informations** sur la fiche de la pièce pour consulter la vitesse du cycle en cours. Une sonde de pièce configurée remplace la mesure du thermostat. Si sa mesure initiale était déjà plus ancienne que la durée écoulée jusqu’au premier relevé de chauffe, le calcul repart de ce relevé frais.
 
@@ -210,9 +223,9 @@ Seuls les cycles terminés que l’historique permet d’identifier sont recalcu
 
 Dans **Pièces → Pilotage**, **Baisse anticipée** est désactivée par défaut et indépendante de l’anticipation des hausses. Cette option avance uniquement la prochaine baisse du planning, de 30 minutes au maximum. La vanne reçoit directement la consigne du créneau suivant et conserve sa régulation.
 
-Il faut au moins cinq arrêts mesurés, cinq mesures de refroidissement dans la tranche actuelle, une température extérieure disponible et une chauffe confirmée. Il doit manquer au plus 0,2 °C pour atteindre la consigne. Le calcul limite l’avance au délai médian du pic d’inertie et réserve une marge pour le refroidissement. La décision est réévaluée toutes les cinq minutes. Pendant une baisse anticipée, toute nouvelle mesure à plus de 0,2 °C sous la consigne initiale rétablit celle-ci sans attendre le prochain contrôle. Le mode Manuel, les règles, les ouvrants et les profils forcés restent prioritaires. Avec un mode maison configuré, la baisse est réservée au mode Présent.
+Il faut au moins cinq arrêts mesurés, cinq mesures de refroidissement dans la tranche actuelle, une température extérieure disponible et une chauffe confirmée. Il doit manquer au plus 0,2 °C pour atteindre la consigne. Le calcul limite l’avance au délai médian du pic d’inertie et réserve une marge pour le refroidissement. La décision est réévaluée toutes les cinq minutes. Pendant une baisse anticipée, toute nouvelle mesure à plus de 0,2 °C sous la consigne initiale rétablit celle-ci sans attendre le prochain contrôle. Le mode Manuel, les règles, les ouvrants et les profils forcés restent prioritaires. Une règle commune active suspend la baisse anticipée.
 
-### Anticipation de la chauffe (1.2)
+### Anticipation de la chauffe
 
 Dans **Pièces**, ouvrir la pièce puis **Pilotage → Anticipation de la chauffe**. Activer **Anticipation intelligente**, régler l’avance maximale et enregistrer. L’option est désactivée par défaut. La limite vaut 2 h par défaut et se règle de 30 min à 4 h par demi-heure.
 
@@ -221,13 +234,13 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - Pour les hausses et les baisses, une variante conditionnée par le planning standard est vérifiée à l’heure du changement. Les états futurs des capteurs externes restent inconnus.
 - Chaque tranche traversée doit avoir une vitesse positive et au moins cinq cycles indépendants, avec un écart absolu médian au plus égal à 25 % de la vitesse médiane. Une prévision au-delà de 4 h reste informative. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
-- Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.
-- En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Pilotage → Retour de vacances** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
+- Une règle commune active suspend l’anticipation des créneaux. Le nom du profil n’a aucun effet particulier.
+- Avec **Retour programmé** et une date future, la pièce vise la consigne du planning à l’heure du retour. L’avance fixe dans **Pièces → Pilotage → Retour programmé** sert de repli quand les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
 - Dans **Analyse**, choisir une pièce et ouvrir **Chauffe** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Sauvegarde YAML
 
-Les sauvegardes de la première bêta utilisent le format YAML version 3. Les fichiers de développement antérieurs ne sont pas importables.
+L’import accepte uniquement le **format YAML version 4**. Seule la configuration locale enregistrée est migrée au redémarrage. Conservez un nouvel export après la mise à jour.
 
 Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, l’anticipation de la chauffe et l’avance fixe du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
@@ -242,11 +255,11 @@ Le chargement du brouillon ne déclenche aucune commande. À l’enregistrement,
 
 Consulter une décision passée ne rejoue aucune règle et n’envoie aucune commande.
 
-Lorsque les deux options d’anticipation sont désactivées, le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. Si la maison est toujours en Absent à 18 h, la cible Absent reprend.
+Lorsque les deux options d’anticipation sont désactivées, le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. À 18 h, cette règle expire. La prochaine règle applicable ou le planning prend le relais.
 
 L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 
-Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) prévoient en **1.3** l’adaptation facultative de la température de confort dans la plage définie par chaque profil. Viendront ensuite la climatisation en **1.4**, la détection des anomalies de chauffage en **1.5** et la coordination du chaud et du froid en **2.0**.
+La version **1.3** introduit les règles communes. Les [jalons suivants](docs/cahier-des-charges.md#jalons-suivants) décrivent les évolutions envisagées.
 
 ## Vérifier le code
 

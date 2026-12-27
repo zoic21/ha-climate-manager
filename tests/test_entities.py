@@ -58,12 +58,7 @@ async def house(climate_server):
                 "advance": 0,
                 "rules": [],
                 "strategy": "heating",
-                "assignments": {
-                    "idle": "idle",
-                    "night": "night",
-                    "away": "away",
-                    "vacation": None,
-                },
+                "assignments": {"idle": "idle"},
                 "profiles": {
                     "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
                     "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},

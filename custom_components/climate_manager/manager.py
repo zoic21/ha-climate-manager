@@ -71,13 +71,14 @@ class Manager:
         self._writes = asyncio.Lock()
         self._notification = None
         self.active = False
-        self.config = {"mode_entity": "", "return_entity": "", "rooms": []}
+        self.config = {"common_rules": [], "rooms": []}
         self.memory = {}
         self.revision = 0
 
     async def load(self):
         state = await self.hass.async_add_executor_job(load_json, self.path, None)
         if state is not None:
+            original = state
             state = STORAGE.read(state)
             if not isinstance(state.get("memory"), dict):
                 raise ValueError("Format de stockage incompatible")
@@ -109,6 +110,19 @@ class Manager:
                 raise ValueError("État de pilotage invalide")
             self.ctrl.enabled = state["enabled"]
             self.ctrl.forced = forced
+            if state is not original:
+                # The last 1.2 journal stays available even after a new command.
+                backup = self.path.with_name(self.path.name + ".v4.bak")
+                await self.hass.async_add_executor_job(
+                    partial(
+                        save_json,
+                        str(backup),
+                        original,
+                        private=True,
+                        atomic_writes=True,
+                    )
+                )
+                await self.persist()
 
     def _make_controller(self):
         self.ctrl = Controller(
@@ -148,6 +162,7 @@ class Manager:
                         "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:target"
                     ),
                     "definition": planner.definition,
+                    "local_definition": planner.local_definition,
                     "entities": sorted(planner.conditions.entities),
                 }
                 for key, planner in self.ctrl.planners.items()

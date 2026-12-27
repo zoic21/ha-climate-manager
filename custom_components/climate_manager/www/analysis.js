@@ -2,7 +2,7 @@
 const DAY = 86400000;
 // Stable Recorder values. Non-negative values identify a failed condition.
 const outcome = {
-  match: -1, unavailable: -2, noSlot: -3, activating: -4, deactivating: -5, held: -6,
+  match: -1, unavailable: -2, noSlot: -3, activating: -4, deactivating: -5, held: -6, noReturn: -7,
 };
 const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
@@ -758,6 +758,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   layout.append(body);
   const info = panel.analysisInfo[room.id];
+  const common = panel.saved.common_rules.filter(
+    (rule) => rule.enabled !== false && Object.hasOwn(rule.targets, room.id),
+  );
   const decision =
     info.sensor ||
     Object.values(panel.ha.states).find(
@@ -769,7 +772,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const sensors = panel.measurementSensors(room);
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
   const inputs = new Set();
-  for (const item of [...room.rules, ...room.plans.slice(1)]) {
+  for (const item of [...common, ...room.rules, ...room.plans.slice(1)]) {
     for (const c of [item.conditions].flat()) {
       if (c.condition !== "numeric_state" || c.enabled === false) continue;
       for (const id of [c.above, c.below, c.entity_id]) {
@@ -1147,16 +1150,18 @@ export function showAnalysis(panel, room, host, signal, ui) {
     items.forEach((item, j) => {
       const code = codes[j],
         match = code === outcome.match || code === outcome.deactivating || code === outcome.held;
-      const applied = match && (variant || s.source === "rule");
+      const shared = !!item.targets;
+      const applied = match && (variant || (shared ? s.analysis.base[0] !== "schedule" : s.source === "rule"));
       const label = code === outcome.activating ? "Activation en attente"
+        : code === outcome.noReturn ? "Aucun retour prévu"
         : code === outcome.held ? "Maintenue"
         : code === outcome.deactivating ? "Désactivation en attente"
         : applied
         ? variant
           ? "Retenue"
-          : "Appliquée"
+          : shared && s.source === "rule" ? "Avant règle locale" : "Appliquée"
         : match
-          ? "Minimum atteint"
+          ? item.minimum ? "Minimum atteint" : "Sans anticipation"
           : code == null
             ? "Non évaluée"
             : code === outcome.noSlot
@@ -1171,6 +1176,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         data.append(note("Condition indisponible. Maintien limité à " + item.deactivation + " min."));
       else if (code === outcome.deactivating)
         data.append(note("Conditions non remplies. Règle maintenue jusqu’à " + item.deactivation + " min en continu."));
+      else if (code === outcome.noReturn) data.append(note("La date de retour est passée ou indisponible."));
       else if (code === outcome.noSlot)
         data.append(
           note("Aucun créneau explicite. Le profil de repli ne valide pas cette condition."),
@@ -1190,17 +1196,16 @@ export function showAnalysis(panel, room, host, signal, ui) {
           data.append(el("div", "outcome", sign, text, skipped ? note(result) : null));
         });
         if (match && !variant) {
-          const action = item.minimum
-            ? "Minimum"
-            : item.profil
-              ? profile(item.profil)
-              : "Température fixe";
+          const target = shared ? item.targets[room.id] : item.profil || item.temperature;
+          const action = item.minimum ? "Minimum" : target === null ? "Planning"
+            : typeof target === "string" ? profile(target) : "Température fixe";
+          const [before, after] = shared ? [s.analysis.planned, s.analysis.base[1]] : [s.analysis.base[1], s.target];
           data.append(
             el(
               "div",
               "outcome",
               el("span", "spacer", action),
-              el("span", "amount", temp(s.analysis.base[1]) + " → " + temp(s.target)),
+              el("span", "amount", temp(before) + " → " + temp(after)),
             ),
           );
         }
@@ -1272,7 +1277,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
           : "Pourquoi " + temp(s.target) + " ?";
     const planned = a?.planned_name || (typeof a?.slot === "number" ? "Fixe" : profile(a?.slot ?? room.assignments.idle));
     const context = [
-      a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null,
+      a?.common_name || (a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null),
       a?.closed ? "Fenêtre fermée" : null,
       s.source === "window" ? s.contact || "Fenêtre ouverte" : null,
       s.source === "forced" ? name(s) : null,
@@ -1310,17 +1315,19 @@ export function showAnalysis(panel, room, host, signal, ui) {
       body.push(note("L’inertie permet d’avancer la baisse prévue à " + time(Date.parse(s.next)) + "."));
     } else if (s.source === "preheat" && s.preheat) {
       const p = s.preheat;
-      body.push(note((p.vacation ? "Retour de vacances" : "Chauffe anticipée") +
+      body.push(note((p.vacation ? "Retour programmé" : "Chauffe anticipée") +
         " · " + temp(p.target) + " pour " + time(p.due * 1000) +
         " · Durée estimée " + Math.round(p.minutes) + " min"));
     } else if (s.source === "forced") {
-      body.push(note("Le profil forcé est prioritaire sur le planning, le mode maison et les règles."));
-    } else if (a?.definition === info.definition) {
+      body.push(note("Le profil forcé est prioritaire sur le planning et les règles."));
+    } else if (a && (a.definition === info.definition || (!a.common && a.definition === info.local_definition))) {
       if (room.plans.length > 1)
         body.push(checks("Variantes", room.plans.slice(1), a.variants, t, a.standard, s, true));
+      if (a.base && a.common && common.length)
+        body.push(checks("Règles communes", common, a.common, t, a.slot, s, false));
       if (a.base && room.rules.length)
         body.push(checks("Règles par ordre de priorité", room.rules, a.rules, t, a.slot, s, false));
-      if (a.base && !room.rules.length)
+      if (a.base && (!a.common || !common.length) && !room.rules.length)
         body.push(el("div", "checks", note(sources[s.source] || name(s))));
     } else
       body.push(
