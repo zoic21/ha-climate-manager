@@ -108,7 +108,6 @@ const css = `
 .thermal .learning-status{display:flex;gap:5px;align-items:center;line-height:1.4;margin-top:2px}
 .learning-status ha-icon{flex:none}
 .learning-status.ready,.learning-total .ready{color:color-mix(in srgb,var(--success-color) 65%,var(--primary-text-color))}
-.thermal-room>summary>.thermal-warning{grid-column:1/-1;color:var(--error-color)}
 .thermal-pause{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:14px;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
 .thermal-pause ha-icon{flex:none;--mdc-icon-size:18px}
 .learning-status.collecting{color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
@@ -149,54 +148,58 @@ const css = `
  .room-analysis .thermal{grid-column:2;grid-row:1/-1;padding:16px}
  .room-analysis .analysis-body{margin-top:12px}
 }
-.thermal details{border-top:1px solid var(--divider-color)}
-.thermal summary,.thermal-overview,.thermal-metrics,.thermal-body{display:grid;align-items:center;gap:12px}
-.thermal summary{cursor:pointer;list-style:none}
-.thermal-room>summary{grid-template-columns:1fr auto;padding:10px 0 0;gap:10px;min-height:44px}
-.thermal-room[open]>summary{padding-bottom:14px}
-.thermal-room>summary>.muted{grid-column:1/-1}
-.thermal-room .learning-status{font-size:15px;font-weight:500;--mdc-icon-size:18px}
+.thermal-header,.thermal-eta,.thermal-section>summary{display:flex;align-items:center;gap:10px}
+.thermal-header{justify-content:space-between;flex-wrap:wrap;gap:6px;padding-bottom:6px}
+.thermal-header h2{font-size:18px}
+.thermal-header .learning-status{font-size:12px;font-weight:500;--mdc-icon-size:16px;padding:4px 8px;border-radius:20px;background:color-mix(in srgb,currentColor 9%,transparent)}
+.thermal-room{font-size:14px;line-height:1.4}
+.thermal-room strong{font-weight:500}
+.thermal-room>.muted,.thermal-eta,.thermal-warning{margin-bottom:6px}
+.thermal-warning{color:var(--error-color)}
+.thermal-eta{border-radius:11px;padding:13px 12px;background:color-mix(in srgb,var(--primary-color) 10%,transparent)}
+.thermal-eta ha-icon{color:var(--primary-color);flex:none}
+.thermal-eta strong{font-size:27px;margin-inline-start:auto;white-space:nowrap;letter-spacing:-.6px}
+.thermal-eta span{font-weight:500;text-wrap:balance}
+.thermal-room small{display:block;font-weight:400}
+.thermal summary{cursor:pointer;list-style:none;min-height:44px}
 .thermal summary::-webkit-details-marker{display:none}
-.thermal-toggle,.thermal-extra summary{color:var(--primary-color)}
-.thermal-toggle{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;--mdc-icon-size:20px}
-.thermal-room[open] .thermal-toggle ha-icon,.thermal-extra[open]>summary ha-icon{transform:rotate(180deg)}
-.thermal small:not(.learning-status),.thermal strong{display:block}
-.thermal strong{font-weight:500;line-height:1.5}
-.thermal-live{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--orange-color,#ff9800) 9%,transparent)}
-.thermal-live>span:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500}
-.thermal-live>span:last-child{text-align:end}
-.thermal-live .thermal-stat strong{font-size:18px}
-.thermal-extra summary{grid-template-columns:1fr auto;min-height:44px;font-size:14px;--mdc-icon-size:20px}
-.thermal-overview{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));align-items:start}
-.thermal-overview:empty{display:none}
-.thermal-overview .thermal-stat{display:flex;flex-direction:column;gap:2px}
-.thermal-body{padding-bottom:8px;gap:14px}
-.thermal-body>ha-button{justify-self:end}
-.thermal-counts{display:grid;grid-template-columns:1fr 1fr minmax(max-content,1fr);text-align:center;padding:10px 0;border-radius:10px;background:color-mix(in srgb,var(--primary-text-color) 5%,transparent)}
-.thermal-counts>span{padding:0 6px}
-.thermal-counts>span+span{border-inline-start:1px solid var(--divider-color)}
-.thermal-counts strong{font-size:18px}
-.thermal-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:start;gap:14px 28px}
-.thermal-groups:empty{display:none}
-.thermal-metrics{gap:4px}
-.thermal-metrics .thermal-stat{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-.thermal-metrics .thermal-stat strong{flex:none;text-align:end}
-.thermal-metrics h3{font-weight:500}
-.thermal-comfort{display:grid;gap:8px}
+.thermal summary>ha-icon:last-child{flex:none;color:var(--secondary-text-color);--mdc-icon-size:18px}
+.thermal details[open]>summary>ha-icon:last-child{transform:rotate(180deg)}
+.thermal-section+.thermal-section,.thermal-extra,.thermal-comfort{border-top:1px solid var(--divider-color)}
+.thermal-section>summary{padding:12px 0;min-height:66px}
+.thermal-section>summary>span{flex:1;font-weight:500}
+.thermal-section>summary>strong{font-size:16px;white-space:nowrap}
+.thermal-section>summary>ha-icon:first-child{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;--mdc-icon-size:20px;background:color-mix(in srgb,var(--accent) 13%,transparent);color:color-mix(in srgb,var(--accent) 80%,var(--primary-text-color))}
+.thermal-heating{--accent:var(--orange-color,#ff9800)}
+.thermal-cooling{--accent:var(--blue-color,#2196f3)}
+.thermal-inertia{--accent:var(--deep-purple-color,#673ab7)}
+.thermal-detail{padding:11px 12px;background:color-mix(in srgb,var(--primary-text-color) 4%,transparent);border-radius:10px;margin-bottom:12px;font-size:13px}
+.thermal-detail h3{font-size:inherit;font-weight:500;margin-bottom:8px}
+.thermal-band{display:grid;grid-template-columns:1fr auto 1fr;gap:6px 4px;align-items:baseline}
+.thermal-band+.thermal-band{margin-top:12px}
+.thermal-band strong{text-align:end}
+.thermal-bar{grid-column:1/-1;background:color-mix(in srgb,var(--primary-text-color) 9%,transparent);border-radius:4px}
+.thermal-bar>span{display:block;border-radius:inherit;height:5px;background:color-mix(in srgb,var(--accent) 85%,var(--primary-text-color))}
+.thermal-extra summary{display:flex;justify-content:space-between;align-items:center;color:var(--primary-color)}
+.thermal-metrics{display:grid;gap:5px}
+.thermal-stat{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.thermal-stat strong{flex:none;text-align:end}
+.thermal-comfort{display:grid;gap:8px;padding-block:10px}
+.thermal-pause{padding:6px 0 12px}
+.thermal-room>ha-button{display:block;width:fit-content;margin-inline-start:auto}
+.thermal-room:not(:has(>.thermal-section[open]))>:is(.thermal-pause,ha-button){display:none}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
-.thermal-rates{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-.thermal-rates th,.thermal-rates td{padding:7px 0;text-align:end}
-.thermal-rates th{color:var(--secondary-text-color);font-size:13px;font-weight:400}
-.thermal-rates th:first-child,.thermal-rates td:first-child{text-align:start}
-.thermal-rates td{border-top:1px solid var(--divider-color)}
-.thermal-rates td:last-child{font-weight:500}
-@container(max-width:760px){
- .thermal-overview{grid-template-columns:1fr;gap:6px}
- .thermal-overview .thermal-stat{flex-direction:row;align-items:baseline;justify-content:space-between;gap:10px}
- .thermal-overview small{font-size:14px}
- .thermal-overview strong{flex:none;max-width:52%;text-align:end}
+@container(max-width:335px){
+ .thermal-header h2{font-size:17px}
+ .thermal-header .learning-status{padding:0;background:none}
+ .thermal-eta{padding:11px 10px}
+ .thermal-eta ha-icon{display:none}
+ .thermal-section>summary{gap:6px}
+ .thermal-section>summary>ha-icon:first-child{width:32px;height:32px}
+ .thermal-section>summary>strong{font-size:15px}
+ .thermal-room small{font-size:12px}
 }
 .inspection{container-type:inline-size}
 .inspection .history{padding:0 12px 10px;gap:0}
@@ -355,14 +358,13 @@ function observationNote(data) {
 
 function showLearning(panel, host, signal, ui, room) {
   const { el, note, icon, button, temp } = ui;
-  const table = el("div", "thermal-table");
   const title = el("h2", "", "Apprentissage thermique");
-  const card = el("ha-card", "thermal", title, table);
+  const card = el("ha-card", "thermal", title);
   host.append(card);
   const number = (n, unit, decimals = 1) => n == null ? "—"
     : n.toLocaleString("fr-FR", { maximumFractionDigits: decimals }) + " " + unit;
   const minutes = (n) => number(n, "min", 0);
-  const rate = (n) => number(n, "°C/h", 2);
+  const rate = (n) => n == null ? null : number(n, "°C/h", 2);
   const gain = (n) => number(n, "°C", 2);
   const when = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.ha.config.time_zone, day: "2-digit", month: "2-digit",
@@ -372,18 +374,12 @@ function showLearning(panel, host, signal, ui, room) {
     if (value == null) return null;
     return el("span", "thermal-stat", el("small", "", label), el("strong", "", format(value)));
   }
-  const count = (label, n) => el("span", "", el("strong", "", n),
-    el("small", "", n > 1 ? label + "s" : label));
+  function count(n, label, kind) {
+    if (!n) return (label === "mesure" ? "Aucune " : "Aucun ") + label;
+    return (kind ? kind + " · " : "") + n + " " + label + (n > 1 ? "s" : "");
+  }
   const group = (heading, ...items) => el("section", "thermal-metrics", el("h3", "", heading), ...items);
   const increase = (value) => (value > 0 ? "+" : "") + gain(value);
-  function liveRise(stats) {
-    if (!stats) return null;
-    return el("span", "thermal-live",
-      el("span", "", "En chauffe", el("small", "", stats.minutes < 60
-        ? minutes(stats.minutes) : durationLabel(stats.minutes * 60000))),
-      stat("Variation", stats.gain, increase),
-      stats.speed == null ? stat("Mesure", "+0,5 °C ou 15 min") : stat("Vitesse actuelle", stats.speed, rate));
-  }
   const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
     "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
@@ -397,25 +393,25 @@ function showLearning(panel, host, signal, ui, room) {
       }
     },
   );
-  function rates(heating, bands) {
-    if (!bands.length) return null;
+  function rates(heating, bands, min, span) {
+    if (!bands.length) return el("div", "thermal-detail", note(heating
+      ? "En attente d’une première mesure de chauffe." : "Aucune mesure par écart de température."));
     const step = heating ? 0.5 : 5;
-    const title = heating ? "Chauffe" : "Refroidissement";
-    const label = heating ? "Consigne − pièce" : "Intérieur − extérieur";
-    return group(title, el("table", "thermal-rates",
-      el("thead", "", el("tr", "", el("th", "", label),
-        el("th", "", heating ? "Cycles" : "Mesures"), el("th", "", "Vitesse"))),
-      el("tbody", "", ...bands.map((b) => el("tr", "",
-        el("td", "", (b.gap - step).toLocaleString("fr-FR") + " à " + temp(b.gap)),
-        el("td", "", b.count), el("td", "", rate(b.rate)))))));
+    const label = heating ? "Écart consigne − pièce" : "Écart intérieur − extérieur";
+    return el("div", "thermal-detail thermal-rates", el("h3", "", label), ...bands.map((band) => {
+      const bar = el("span");
+      bar.style.marginInlineStart = (Math.min(0, band.rate) - min) / span * 100 + "%";
+      bar.style.width = Math.abs(band.rate) / span * 100 + "%";
+      return el("div", "thermal-band",
+        el("span", "", (band.gap - step).toLocaleString("fr-FR") + " à " + temp(band.gap)),
+        el("small", "", count(band.count, heating ? "cycle" : "mesure")),
+        el("strong", "", rate(band.rate)), el("div", "thermal-bar", bar));
+    }));
   }
   function comfort(info) {
     if (!info || (!info.plan && !info.recent.length)) return null;
     const at = (seconds) => when.format(seconds * 1000);
     const plan = info.plan;
-    const clock = new Intl.DateTimeFormat("fr-FR", {
-      timeZone: panel.ha.config.time_zone, hour: "2-digit", minute: "2-digit",
-    });
     const goal = (p) => (p.vacation ? "Retour · " : "") + at(p.due) + " · " + temp(p.target);
     const outcomes = { running: "En cours", interrupted: "Interrompue", missed: "Cible non atteinte" };
     const details = [];
@@ -447,66 +443,80 @@ function showLearning(panel, host, signal, ui, room) {
       }),
     );
   }
-  function extra(key, label, info, expanded) {
-    if (!info) return null;
-    const details = el("details", "thermal-extra",
-      el("summary", "", label, icon("mdi:chevron-down")), info);
-    details.dataset.key = key;
-    details.open = expanded.has(key);
-    return details;
+  function heading(glyph, label, subtitle, value) {
+    return el("summary", "", icon("mdi:" + glyph),
+      el("span", "", label, el("small", "", subtitle)), value == null ? null : el("strong", "", value),
+      icon("mdi:chevron-down"));
   }
   const clock = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.ha.config.time_zone, hour: "2-digit", minute: "2-digit",
   });
-  function line(data, expanded) {
-    const { text, glyph, state, hint } = learningStatus(data);
-    const forecast = data.current;
-    const live = liveRise(data.live_heat);
-    const observation = observationNote(data);
-    let message = live || observation || state === "ready" ? null : hint;
-    if (forecast) {
-      message = "Consigne vers " + clock.format(forecast.arrival * 1000) + " · Confiance " + ui.confidence[forecast.confidence];
+  function render(data) {
+    const expanded = new Set([...card.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+    function section(key, summary, ...content) {
+      const cls = key === "history" ? "thermal-extra" : "thermal-section thermal-" + key;
+      const details = el("details", cls, summary, ...content);
+      details.dataset.key = key;
+      details.open = expanded.has(key);
+      return details;
     }
-    if (data.slow_heating) message = "Chauffe insuffisante · Vérifiez le circuit de chauffage et la vanne.";
-    const summary = el("summary", "",
-      el("small", "learning-status " + state, icon(glyph), text),
-      el("span", "thermal-toggle", "Détails", icon("mdi:chevron-down")),
-      live, message ? el("span", data.slow_heating ? "thermal-warning" : "muted", message) : null,
-      el("span", "thermal-overview",
-        live && data.count === 1 && data.live_heat.speed != null ? null : stat("Chauffe médiane", data.speed, rate),
-        stat(data.cooling_now == null ? "Refroidissement médian" : "Refroidissement estimé", data.cooling_now ?? data.cooling, rate),
-        stat("Inertie après arrêt", data.gain, increase)));
-    const counts = data.loading ? null : el("div", "thermal-counts",
-      count("Cycle", data.count), count("Arrêt", data.peaks), count("Refroidissement", data.rests));
+    const { text, glyph, state, hint } = learningStatus(data);
+    const header = el("div", "thermal-header", title,
+      el("small", "learning-status " + state, icon(glyph), text));
+    const forecast = data.current;
+    const observation = observationNote(data);
+    let message = !observation && !data.live_heat && state !== "ready" && hint ? note(hint) : null;
+    if (forecast) {
+      message = el("div", "thermal-eta", icon("mdi:clock-outline"),
+        el("span", "", "Température cible atteinte vers", el("small", "", "Confiance " + ui.confidence[forecast.confidence])),
+        el("strong", "", clock.format(forecast.arrival * 1000)));
+    }
+    if (data.slow_heating) message = el("p", "thermal-warning", "Chauffe insuffisante · Vérifiez le circuit de chauffage et la vanne.");
+
+    // Both series use the same zero and scale, even when only one section is open.
+    const speeds = [...data.heating, ...data.cooling_by_gap].map((band) => band.rate);
+    const min = Math.min(0, ...speeds);
+    const span = Math.max(0, ...speeds) - min || 1;
+    const recent = data.recent.slice().reverse().map((row) => {
+      const live = row.started === data.started && data.live_heat?.speed != null;
+      const sample = live ? data.live_heat : row;
+      return stat(live ? "En cours" : when.format(row.started * 1000),
+        minutes(sample.minutes) + " · " + rate(sample.speed));
+    });
+    const cooling = data.cooling_now ?? data.cooling;
+    const heatingSection = section("heating",
+      heading("trending-up", "Chauffe", count(data.count, "cycle", "Médiane"), rate(data.speed)),
+      rates(true, data.heating, min, span),
+      recent.length ? section("history", el("summary", "", "Dernières chauffes", icon("mdi:chevron-down")),
+        el("div", "thermal-metrics", ...recent)) : null,
+      comfort(data.preheat));
+    const coolingSection = section("cooling",
+      heading("trending-down", "Refroidissement",
+        count(data.rests, "mesure", data.cooling_now == null ? "Médiane" : "Estimation"), rate(cooling)),
+      rates(false, data.cooling_by_gap, min, span));
+    const inertiaSection = section("inertia",
+      heading("timer-outline", "Inertie après arrêt", count(data.peaks, "arrêt"),
+        data.gain == null ? null : increase(data.gain)),
+      el("div", "thermal-detail thermal-metrics", data.peaks ? stat("Délai du pic", data.lag, minutes)
+        : note("En attente d’un premier arrêt."), stat("Dépassement", data.overshoot, increase)));
     let clear = null;
-    if (data.count || data.peaks || data.rests || live || data.preheat?.recent.length) {
+    if (data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length) {
       clear = button("Réinitialiser", reset, "mdi:restore");
       clear.disabled = panel.dirty || data.loading;
     }
-    const recent = data.recent.length ? el("div", "thermal-metrics",
-      ...data.recent.slice().reverse().map((r) =>
-        stat(when.format(r.started * 1000), minutes(r.minutes) + " · " + rate(r.speed)))) : null;
-    const details = el("details", "thermal-room", summary, el("div", "thermal-body",
+    card.replaceChildren(header, el("div", "thermal-room", message,
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
-      counts,
-      el("div", "thermal-groups", rates(true, data.heating), rates(false, data.cooling_by_gap),
-        data.peaks ? group("Après l’arrêt", stat("Délai du pic", data.lag, minutes),
-          stat("Dépassement", data.overshoot, increase)) : null),
-      extra("history-" + room.id, "Dernières chauffes", recent, expanded),
-      comfort(data.preheat), clear));
-    details.dataset.key = "room-" + room.id;
-    details.open = expanded.has(details.dataset.key);
-    return details;
+      heatingSection, coolingSection, inertiaSection, clear));
   }
   const receive = (results) => {
     if (signal.aborted) return;
-    const expanded = new Set([...table.querySelectorAll("details[open]")].map((d) => d.dataset.key));
     const data = results[room.id];
-    table.replaceChildren(data ? line(data, expanded) : note("En attente de données"));
+    if (data) render(data);
+    else card.replaceChildren(title, note("En attente de données"));
   };
   panel.watchLearning(signal, room.id, receive,
-    () => table.replaceChildren(note("Apprentissage indisponible.")));
+    () => card.replaceChildren(title, note("Apprentissage indisponible.")));
 }
 
 function showHeating(panel, host, signal, ui) {

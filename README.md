@@ -172,11 +172,13 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 ### Apprentissage thermique par pièce
 
-L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Utiliser **Analyse → une pièce → Détails** pour consulter les valeurs. Aucun cycle de test n’est lancé.
+L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Aucun cycle de test n’est lancé.
 
-Le statut **En attente**, **En apprentissage** ou **Opérationnel** dépend des mesures acquises. Si l’observation est suspendue, **Détails** en indique la raison. Lors d’un changement du mode maison, Climate Manager attend 60 secondes. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
+Dans **Analyse**, choisissez une pièce pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Les sections **Chauffe**, **Refroidissement** et **Inertie après arrêt** sont repliées par défaut et s’ouvrent indépendamment. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
 
-**Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. La vitesse affichée en direct suit ensuite chaque relevé. Une sonde de pièce configurée remplace la mesure du thermostat.
+Le statut **En attente**, **En apprentissage** ou **Opérationnel** dépend des mesures acquises. Si l’observation est suspendue, ouvrez une section pour en voir la raison. Lors d’un changement du mode maison, Climate Manager attend 60 secondes. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
+
+**Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Dans **Chauffe → Dernières chauffes**, la vitesse du cycle en cours suit ensuite chaque relevé. Une sonde de pièce configurée remplace la mesure du thermostat.
 
 | Mesure | Calcul |
 | --- | --- |
@@ -208,7 +210,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.
 - En **Absent**, avec un profil Vacances et une date de retour future, la pièce vise la consigne du planning actif à l’heure du retour. L’avance fixe dans **Pilotage → Retour de vacances** sert de repli si les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
-- Dans **Analyse**, choisir une pièce et ouvrir **Détails** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
+- Dans **Analyse**, choisir une pièce et ouvrir **Chauffe** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Sauvegarde YAML
 

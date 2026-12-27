@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.2.0-dev.15
+
+- Dans **Analyse**, la fiche de la pièce indique l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible.
+- **Chauffe**, **Refroidissement** et **Inertie après arrêt** sont repliés à l’ouverture. Vous pouvez les déplier ensemble. Les vitesses par tranche utilisent la même échelle en orange et en bleu.
+- Le bloc « En chauffe » disparaît du résumé. La vitesse du cycle en cours reste accessible dans **Chauffe → Dernières chauffes** dès la première mesure valide.
+- Une pause de l’observation conserve le statut acquis. Dépliez une section pour en voir la raison. Lors d’un changement de mode maison, le cycle continue si la consigne et l’activité de chauffe restent identiques et que les relevés restent valides.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Aucune réinitialisation de l’apprentissage n’est nécessaire.
+
 ## 1.2.0-dev.14
 
 - **Chauffes courtes**. La vitesse s’affiche et s’enregistre dès que la température augmente de **0,5 °C** ou après **15 minutes de chauffe continue**, au premier des deux seuils atteint. Par exemple, +1 °C en 12 minutes donne 5 °C/h.
