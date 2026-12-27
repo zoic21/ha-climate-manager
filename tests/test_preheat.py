@@ -52,23 +52,18 @@ def test_preheat_yaml_and_legacy_settings():
     assert _parse(export_yaml(config)) == config
 
 
-def test_only_comparable_successful_cycles_can_start_heating():
+def test_only_covered_reliable_bands_can_start_heating():
     m = RoomModel()
-    point = Reading(10 * DAY, 18, 20, False, 18.5, 4, 39)
+    point = Reading(10 * DAY, 18, 20, False)
     for day in range(1, 5):
-        rise(m, day, 39)
+        rise(m, day, 45)
     assert m.predict(point) is None
-    rise(m, 5, 43)
-    assert m.predict(point) == 39
+    rise(m, 5, 60)
+    assert m.predict(point) == 45
     assert m.predict(Reading(10 * DAY, 20, 20, False)) == 0
-    assert m.predict(Reading(10 * DAY, 18, 20, False, 18.5, -5, 39)) is None
-    assert m.predict(Reading(10 * DAY, 18, 20, False, 18.5, 4, 60)) is None
-    rows = m.history["cycles"]
-    rows.append(dict(rows[0], minutes=None))
-    assert m.predict(point) == 39
-    rows.append(dict(rows[0], minutes=None))
-    assert m.predict(point) is None
-    assert len(rows) == 7 and m.rise is None
+    assert m.predict(Reading(10 * DAY, 17.9, 20, False)) is None
+    assert m.predict(Reading(10 * DAY, 19, 20, False, outdoor=-5)) == 22.5
+    assert len(m.history["heating"]) == 5 and m.heating is None
 
 
 @pytest.mark.asyncio

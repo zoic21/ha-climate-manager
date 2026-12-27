@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.2.0-dev.13
+
+- **Analyse** affiche la vitesse dès qu’un relevé couvre 15 minutes de chauffe continue signalée par le thermostat. Une consigne fixe suffit, même si la pièce n’a pas encore atteint la cible.
+- **Détails** présente la chauffe par écart de 0,5 °C entre consigne et pièce, et le refroidissement par écart de 5 °C entre intérieur et extérieur. Un cycle compte une fois par tranche. Les observations récentes ont plus de poids.
+- La prévision additionne le temps nécessaire dans chaque tranche restante. L’anticipation automatique exige au moins cinq cycles concordants par tranche. La mesure continue au-delà de 4 h.
+- La température d’eau et le nombre d’autres pièces en chauffe sont supprimés de l’apprentissage. La sonde extérieure reste facultative. Le panneau utilise l’API WebSocket v5.
+
+Après installation, redémarrer Home Assistant et actualiser le panneau. **Aucune réinitialisation nécessaire.** Climate Manager conserve les arrêts et refroidissements compatibles et reconstruit les vitesses à partir des sept derniers jours d’historique disponibles dans Recorder.
+
 ## 1.2.0-dev.12
 
 - **Analyse** indique l’heure prévue d’arrivée à la consigne, le niveau de confiance et le refroidissement estimé selon la température extérieure. Les prévisions donnent plus de poids aux cycles récents.

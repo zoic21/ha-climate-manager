@@ -30,4 +30,4 @@ class DocumentFormat:
 
 STORAGE = DocumentFormat("stockage", 4)
 YAML = DocumentFormat("fichier Climate Manager", 3)
-API_VERSION = 4
+API_VERSION = 5

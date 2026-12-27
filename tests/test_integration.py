@@ -255,7 +255,7 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
-    assert (await request(hass, "get"))["version"] == 4
+    assert (await request(hass, "get"))["version"] == 5
     with pytest.raises(ValueError, match="Version"):
         await request(hass, "import", yaml=source.replace("version: 3", "version: 2"))
     with pytest.raises(ValueError, match="Stratégie"):

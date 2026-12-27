@@ -68,33 +68,18 @@ Les exceptions datées et le raccordement des cartes seront évalués séparéme
 
 ### 1.1 · Apprentissage thermique par pièce
 
-L’apprentissage observe les cycles habituels, même lorsque le panneau est fermé. Il ne lance aucune chauffe de test et ne change ni les consignes, ni les horaires, ni la gestion des ouvertures. La vanne et la chaudière conservent leur régulation native.
+L’apprentissage observe les cycles habituels, même panneau fermé. Il ne lance aucune chauffe de test. Les observations restent locales à chaque pièce.
 
-**Mesures et contexte**
-
-- Utiliser une source de température stable par pièce. Privilégier la sonde d’ambiance choisie dans **Mesures**. À défaut, utiliser la mesure du thermostat et préciser son origine. Si la sonde choisie devient indisponible, interrompre l’observation en cours. Séparer les séries si la sonde ou le thermostat change.
-- Conserver séparément la cible demandée, la consigne confirmée, la température vue par la vanne et celle de la pièce. L’écart vu par la vanne peut influencer la demande adressée à la chaudière. Lorsque les données existent, relever aussi la température extérieure et l’activité de chauffe signalée par les autres pièces.
-- Distinguer le mode `heat` de l’activité déclarée par `hvac_action`. Une activité inconnue reste inconnue. On peut encore mesurer le délai entre une consigne confirmée et l’atteinte du confort, mais on ne peut pas situer précisément l’arrêt de la chauffe.
-
-**Indicateurs à présenter dans Analyse**
-
-| Indicateur | Mesure proposée |
-|---|---|
-| Montée en température | Après confirmation d’une hausse de consigne, mesurer le délai avant la première hausse durable, la vitesse de montée en °C/h et le temps pour atteindre durablement la cible. Compter aussi les épisodes complets où elle reste hors d’atteinte. |
-| Refroidissement | Mesurer la baisse en °C/h au repos, après dissipation de la chaleur résiduelle. Comparer les périodes selon l’écart entre intérieur et extérieur quand il est connu. |
-| Inertie | Après la fin de chauffe signalée, mesurer la hausse résiduelle et le temps jusqu’au pic avant toute nouvelle sollicitation. Distinguer la hausse après arrêt du dépassement de la cible. |
-
-**Fiabilité et validation**
-
-- Écarter les périodes perturbées par une ouverture, une intervention manuelle, une commande non confirmée ou un trou de mesure. Un changement de cible interrompt l’épisode précédent. Distinguer les épisodes interrompus des échecs à atteindre la cible.
-- Comparer les épisodes de la même pièce dans des conditions proches, notamment les écarts initiaux à la cible côté pièce et côté vanne, ainsi que la température extérieure. Afficher la proportion de cibles atteintes, la durée médiane des réussites et la confiance fondée sur la dispersion des cycles comparables. Signaler les situations trop peu observées pour donner une estimation.
-- Évaluer chaque estimation sur des épisodes plus récents que ceux utilisés pour la calculer. Comparer l’erreur absolue en minutes à celle d’une estimation simple fondée sur la durée médiane de la pièce. Conserver les résultats localement après redémarrage et proposer une remise à zéro par pièce.
-- À événements identiques, vérifier que les commandes envoyées restent identiques avec ou sans apprentissage, y compris si l’historique est absent.
+- En Auto, utiliser une mesure d’ambiance récente, la consigne confirmée et l’activité du thermostat. Suspendre l’observation en cas d’ouverture, d’intervention manuelle, de défaut ou de données manquantes.
+- Mesurer la chauffe à consigne fixe ou relevée par fenêtres de 15 minutes, y compris les plateaux et pertes. Répartir temps et gain par écart consigne–pièce de 0,5 °C. Compter une observation par cycle indépendant et par tranche, sans attendre la cible.
+- Mesurer le pic après arrêt pendant 30 minutes puis le refroidissement sur au moins une heure. Regrouper les pertes par tranche de 5 °C d’écart intérieur–extérieur si la sonde extérieure est configurée. Écarter les hausses au repos.
+- Donner davantage de poids aux mesures récentes, avec une demi-vie de 30 jours. Conserver 120 entrées au maximum par série et permettre la remise à zéro par pièce.
+- Dans **Analyse**, afficher la progression, les vitesses par tranche et les effectifs. Recalculer l’arrivée à chaque relevé si toutes les tranches nécessaires ont une vitesse positive. Signaler une chauffe anormalement lente si la référence est fiable.
 
 ### 1.2 · Anticipation de la chauffe
 
 - Conserver par défaut l’application de la consigne à l’heure du créneau. Avec l’anticipation activée, cette heure devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 minutes, demander 21 °C à 6 h 15.
-- Pour les hausses, anticiper la mise en chauffe sur demande. Estimer la durée par pièce à partir des montées comparables de la 1.1 et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
+- Pour les hausses, anticiper la mise en chauffe sur demande. Estimer la durée par pièce en additionnant les durées par tranche fiable (au moins cinq cycles indépendants par tranche) et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
 - Proposer séparément une baisse anticipée facultative de 30 minutes maximum, limitée à la consigne suivante du planning, si les observations d’inertie et de refroidissement permettent de maintenir le confort.
 - Respecter les ouvertures, les dérogations, le mode maison et les règles. Réévaluer le départ si le planning actif ou la date de retour change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
 - Tant que le mode maison **Nuit** est actif, suspendre toute anticipation. Recalculer la consigne à la sortie effective de ce mode, sans demander d’heure de réveil. Un simple profil **Nuit** dans le planning laisse possible l’anticipation du créneau suivant.

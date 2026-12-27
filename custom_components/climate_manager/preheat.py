@@ -107,7 +107,7 @@ class Comfort:
         return False
 
     def observe(self, stamp, status, point):
-        """Use the first crossing confirmed for five minutes, as in thermal learning."""
+        """Score comfort on the first crossing confirmed for five minutes."""
         if not self.rows or self.rows[-1].result != "running":
             return False
         row = self.rows[-1]

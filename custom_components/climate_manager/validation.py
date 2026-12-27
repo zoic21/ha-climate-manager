@@ -3,7 +3,7 @@
 import re
 
 from .conditions import entity_id, require
-from .const import OUTDOOR, WATER
+from .const import OUTDOOR
 from .strategy import STRATEGIES
 
 ROOM = {
@@ -192,12 +192,20 @@ def _validate_room(room):
             )
 
 
+def load_config(config):
+    """Ignore the retired optional sensor in stored settings and older YAML."""
+    if isinstance(config, dict) and "water_temperature_sensor" in config:
+        config = config.copy()
+        del config["water_temperature_sensor"]
+    validate(config)
+    return config
+
+
 def validate(config):
     """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
     require(
         isinstance(config, dict)
-        and config.keys() - {OUTDOOR, WATER}
-        == {"mode_entity", "return_entity", "rooms"},
+        and config.keys() - {OUTDOOR} == {"mode_entity", "return_entity", "rooms"},
         "Configuration incomplète ou inconnue",
     )
     require(
@@ -209,14 +217,9 @@ def validate(config):
         or entity_id(config["return_entity"], "input_datetime"),
         "Date de retour invalide",
     )
-    for field in (OUTDOOR, WATER):
-        require(
-            config.get(field, "") == "" or entity_id(config[field], "sensor"),
-            "Capteur de température de la maison invalide",
-        )
     require(
-        not config.get(OUTDOOR) or config.get(OUTDOOR) != config.get(WATER),
-        "Choisissez deux sondes distinctes pour l’extérieur et l’eau de chauffage",
+        config.get(OUTDOOR, "") == "" or entity_id(config[OUTDOOR], "sensor"),
+        "Capteur de température extérieure invalide",
     )
     ids, thermostats = set(), set()
     for index, room in enumerate(_list(config["rooms"]), 1):

@@ -1,4 +1,4 @@
-# API WebSocket de Climate Manager · version 4
+# API WebSocket de Climate Manager · version 5
 
 Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
 
@@ -28,7 +28,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 
 ```js
 const snapshot = await hass.callWS({ type: "climate_manager/get" });
-if (snapshot.version !== 4) throw new Error("Version d’API inconnue");
+if (snapshot.version !== 5) throw new Error("Version d’API inconnue");
 
 for (const room of snapshot.config.rooms) {
   const decision = snapshot.status[room.id];
@@ -55,39 +55,24 @@ await stop();
 
 ### Suivre l’apprentissage thermique
 
-L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Avec `room_id`, seul le résumé de cette pièce est envoyé. Un identifiant inconnu donne un objet vide. Sans filtre, toutes les pièces sont incluses. Chaque pièce indique la reprise de l’historique (`loading`), l’observation en direct (`observing`), le nombre de cycles terminés (`count`) et de cibles atteintes (`reached`). `usable` compte les cycles terminés ayant une durée de montée complète ou au moins un palier confirmé. `needed` vaut `max(0, 5 - usable)`. Zéro ne garantit aucune prévision. Il faut cinq cycles comparables ayant atteint la température demandée et au moins 80 % de réussite. Les températures sont en °C, les vitesses en °C/h et les durées en minutes. Les horodatages sont en secondes Unix. Une mesure ou estimation inconnue vaut `null`.
+L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `room_id` limite le résultat à une pièce. L’objet est vide pour une pièce inconnue. Sans filtre, les clés sont les identifiants de toutes les pièces. Les températures sont en °C, les vitesses en °C/h, les durées en minutes et les dates en secondes Unix. Une valeur inconnue vaut `null`.
 
-`current` et `revised` contiennent la durée totale estimée (`minutes`), le nombre de cycles comparables (`matches`), la médiane de référence (`baseline`), l’écart absolu médian pondéré (`spread`) et la confiance (`confidence`). La confiance est `low` si la dispersion dépasse 25 % de la durée ou si moins de 90 % des cycles retenus ont réussi. Sinon, elle est `high` à partir de dix réussites avec au plus 10 % de dispersion et `medium` dans les autres cas. Le poids des observations est divisé par deux tous les 30 jours. L’heure prévue en secondes Unix vaut `started + minutes * 60`. `confirming` signale une consigne atteinte en cours de confirmation.
+| Champs par pièce | Signification |
+| --- | --- |
+| `loading`, `observing`, `activity_known` | Relecture de l’historique, observation autorisée, activité signalée par le thermostat. |
+| `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
+| `started`, `live_heat` | Début et progression de la chauffe. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible après 15 minutes. |
+| `current` | Estimation facultative avec durée restante `minutes`, heure `arrival`, plus petit nombre de cycles `matches` et confiance minimale `confidence` des tranches traversées. |
+| `ready` | Le dernier demi-degré a une référence fiable. Toute anticipation vérifie aussi chaque tranche supplémentaire du trajet demandé. |
+| `peaks`, `gain`, `lag`, `overshoot` | Nombre d’arrêts mesurés, médianes de la hausse après arrêt, du délai du pic et du dépassement de consigne. |
+| `rests`, `cooling`, `cooling_now`, `cooling_by_gap` | Nombre de mesures au repos, refroidissement médian global, valeur de la tranche actuelle et tableau par écart intérieur–extérieur. Une perte de chaleur a un signe positif. |
+| `external_gain` | La dernière fenêtre au repos est en hausse et a été écartée. |
+| `slow_heating` | `slow` pendant une chauffe insuffisante, sinon `null`. Même motif sur l’entité binaire. |
+| `recent` | Les six derniers cycles mesurés au maximum, du plus ancien au plus récent. Chaque ligne donne `started`, la fin de la dernière fenêtre `time`, la durée retenue `minutes`, la variation `gain`, la vitesse `speed` et les vitesses par borne supérieure `rates`. |
 
-`cooling` donne la vitesse médiane de refroidissement. `cooling_now` remplace les tranches `cooling_by_gap`. Pour chaque observation avec un écart intérieur–extérieur d’au moins 5 °C, on divise la perte horaire par cet écart. À partir de cinq observations, la médiane pondérée de ces coefficients est multipliée par l’écart actuel, borné à zéro si l’extérieur est plus chaud. Sans estimation, `cooling_now` vaut `null`.
+Chaque ligne de `heating` ou `cooling_by_gap` contient `gap` (borne supérieure incluse), `rate` (médiane pondérée), `count` et `confidence`. Le pas vaut 0,5 °C en chauffe et 5 °C au repos. Chaque cycle de chauffe fournit une observation par tranche traversée. Une fenêtre au repos donne une observation de refroidissement. Les poids diminuent de moitié tous les 30 jours.
 
-`slow_heating` et l’attribut `reason` du capteur binaire **Chauffe insuffisante** valent `null` au repos, `slow` en cas d’alerte sans mesure d’eau, `cold_water` si l’eau dépasse la température ambiante de moins de 5 °C ou `warm_water` au-delà. Cette indication est indépendante de `fault`.
-
-`recent` regroupe les six dernières montées au maximum, de la plus ancienne à la plus récente. Une montée partielle se reconnaît à sa température finale `end_air`. Elle contribue à `speed` et au compteur `partials`, sans modifier `count` ni `reached`. Ses paliers confirmés peuvent servir aux prévisions. Le nombre total de montées affiché est `count + partials`. Sur les cycles réussis ayant reçu une prévision, `error` et `baseline_error` comparent les erreurs absolues médianes de la prévision et de la durée habituelle de la pièce. Les statistiques sont exclues du YAML.
-
-`tested` compte les prévisions de départ comparées à une durée réelle sur les cycles conservés. Une fois la lecture de l’historique terminée, **Analyse** compte la pièce comme opérationnelle dès que `tested` est supérieur à zéro. Cette indication est indépendante de la période affichée et d’une éventuelle suspension de l’observation.
-
-`last_skipped` vaut `null` ou contient l’heure de début (`time`, en secondes Unix) et le motif (`reason`) de la dernière montée écartée. Par exemple, `small_gap` indique qu’il manquait moins de 0,3 °C pour atteindre la consigne. Ce diagnostic est conservé séparément, sans effet sur les compteurs ou les prévisions. Réinitialiser la pièce l’efface.
-
-Pour une montée partielle, `low_gain` indique une hausse inférieure à 0,5 °C, `short_cycle` une durée totale inférieure à 15 minutes et `insufficient_heat` moins de 10 minutes de chauffe confirmées. Le motif `short_heat` correspond à l’ancien seuil de 20 minutes de chauffe.
-
-`live_heat` décrit la montée en cours. Lorsque la montée dure au moins 15 minutes avec 10 minutes de chauffe confirmées et un gain d’au moins 0,5 °C, il contient aussi `gain` (°C), `elapsed_minutes` (pauses comprises) et `speed` (°C/h). Ces valeurs provisoires restent séparées de la médiane `speed` et du gain après arrêt `gain` du résumé. Elles ne sont pas enregistrées pendant la montée.
-
-`levels` associe chaque palier intermédiaire confirmé à sa durée cumulée en minutes depuis le départ, par exemple `{"19.0": 15, "19.5": 25, "20.0": 40}`. Ce champ est facultatif dans `live_heat` et les éléments de `recent`. Les temps de passage sont interpolés entre relevés de température ambiante uniquement. Les 5 minutes de confirmation commencent au premier relevé au palier ou au-dessus. Seuls les cycles terminés participent aux prévisions, à raison d’une observation par cycle pour la température demandée.
-
-Dans `recent`, un cycle terminé sans atteindre la cible en quatre heures conserve `minutes: null`. Le champ `final_air` correspond à la dernière température connue à cette limite. Si les mêmes seuils sont atteints, sa vitesse contribue à la médiane. Ce cycle reste dans `count` et vaut un échec pour la consigne manquée. Pour une température inférieure, le taux de réussite tient compte du passage au palier correspondant. Il ne modifie ni `partials` ni `reached`. Les anciens cycles peuvent ne pas posséder ces champs.
-
-| Champs | Signification |
-|---|---|
-| `water`, `others` | Température de départ d’eau et nombre d’autres pièces en chauffe au début du cycle. |
-| `heating_minutes`, `water_minutes` | Temps de chauffe signalé et durée des mesures d’eau utilisables. Quand `heating_minutes` vaut `null`, l’activité est inconnue et la fenêtre couvre la montée entière. |
-| `water_mean`, `water_delta` | Température moyenne de l’eau, écart moyen eau moins air. |
-| `others_mean` | Nombre moyen d’autres pièces signalant une chauffe. |
-| `gain_15` | Hausse de la température ambiante à 15 minutes. Seuls les cycles disposant de cette mesure participent aux prévisions révisées. |
-| `delta_15`, `others_15`, `reported_15` | Écart eau–pièce et nombre moyen d’autres pièces sur les 15 premières minutes. Le dernier champ vaut 1 pour la chauffe déclarée et 0 pour une montée à activité inconnue. |
-| `estimate`, `revised_estimate`, `revised_error` | Durées totales estimées au départ et après 15 minutes, puis erreur absolue de la révision. |
-
-`revised` indique la nouvelle estimation de durée totale pendant la montée. `paired` compte les cycles réussis avec les deux prévisions. `paired_error` et `revised_error` donnent les erreurs absolues médianes avant et après révision sur ces seuls cycles.
+La confiance est `medium` dès cinq observations avec une vitesse positive et un écart absolu médian de 25 % au plus de cette vitesse. Elle est `high` à partir de dix observations avec au plus 10 % de dispersion. Elle vaut `low` dans les autres cas. La durée restante additionne les rapports degrés restants / vitesse de chaque tranche. Une valeur manquante ou non positive donne `current: null`.
 
 ### Suivre l’anticipation de la chauffe
 
@@ -118,7 +103,7 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ### Versions et évolutions
 
-L’API WebSocket (v4), le fichier YAML (v3) et le stockage local (v4) évoluent indépendamment. Les formats antérieurs à cette première bêta sont refusés. À chaque changement de format, enregistrer dans `formats.py` une transformation par version de départ pour le document concerné. Le lecteur les enchaîne avant validation et refuse une version future ou une étape manquante. Les transformations du YAML s’appliquent au brouillon seul. Le journal des commandes reste local.
+L’API WebSocket (v5), le fichier YAML (v3) et le stockage local (v4) évoluent indépendamment. Les formats antérieurs à cette première bêta sont refusés. À chaque changement de format, enregistrer dans `formats.py` une transformation par version de départ pour le document concerné. Le lecteur les enchaîne avant validation et refuse une version future ou une étape manquante. Les transformations du YAML s’appliquent au brouillon seul. Le journal des commandes reste local.
 
 ### Exporter et restaurer la configuration
 
@@ -138,7 +123,6 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
   "mode_entity": "input_select.mode_maison",
   "return_entity": "input_datetime.retour_vacances",
   "outdoor_temperature_sensor": "sensor.temperature_exterieure",
-  "water_temperature_sensor": "sensor.temperature_depart_chauffage",
   "rooms": [
     {
       "id": "atelier",
@@ -188,7 +172,7 @@ L’import valide les réglages et les conditions de toutes les pièces. Le brou
 ```
 
 - Les entités communes `mode_entity` et `return_entity` peuvent être laissées à `""`. L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
-- Les champs communs `outdoor_temperature_sensor` et `water_temperature_sensor` sont facultatifs. Indiquer deux entités `sensor.*` distinctes pour l’extérieur et le départ du circuit de chauffage. Les omettre ou les laisser à `""` désactive ces mesures. Leur modification seule ne relance aucun pilotage.
+- Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage. L’ancien champ `water_temperature_sensor` est ignoré au chargement du stockage et à l’import YAML. L’omettre dans les sauvegardes WebSocket.
 - Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. La sonde de température choisie sert aussi à l’apprentissage et à l’anticipation. À défaut, le calcul utilise la mesure du thermostat.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
 - `prestop` est un booléen facultatif désactivé par défaut. Il autorise la baisse anticipée du planning de 30 minutes au maximum, indépendamment de `preheat`.

@@ -6,7 +6,7 @@ import yaml
 
 from .conditions import Conditions, require
 from .formats import YAML
-from .validation import validate
+from .validation import load_config
 
 MAX_BYTES = 1024 * 1024
 
@@ -64,8 +64,7 @@ def _parse(text):
         json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
     except (TypeError, ValueError, OverflowError, RecursionError) as err:
         raise ValueError("Valeur YAML incompatible avec la configuration.") from err
-    validate(data["config"])
-    return data["config"]
+    return load_config(data["config"])
 
 
 async def preview(hass, text):

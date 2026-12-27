@@ -342,7 +342,6 @@ function roomIcon(hass, room) {
 
 const confidence = { low: "faible", medium: "moyenne", high: "élevée" };
 
-// Durations are measured from the confirmed start, even for a revised forecast.
 function roomProgress(data, status, air, device, now, time) {
   const { target } = status;
   const paused = status.contact || (status.manual && "Pilotage manuel") ||
@@ -362,16 +361,16 @@ function roomProgress(data, status, air, device, now, time) {
   if (data.started != null) {
     if (air >= target) return {
       glyph: "check-circle-outline", label: "Consigne atteinte", title: temp(target),
-      description: "La température doit rester à la consigne pendant 5 min pour confirmer cette montée.",
+      description: "La pièce a atteint la température demandée.",
     };
-    const forecast = data.revised ?? data.current;
+    const forecast = data.current;
     const elapsed = (now - data.started) / 60;
-    const remaining = forecast ? Math.ceil(forecast.minutes - elapsed) : 0;
+    const remaining = forecast ? Math.ceil((forecast.arrival - now) / 60) : 0;
     const heating = heatingAction(device?.state, device?.attributes.hvac_action) === 1;
     const label = heating ? "En chauffe" : "Montée en cours";
     const glyph = heating ? "fire" : "thermometer-chevron-up";
     if (remaining > 0) {
-      const arrival = temp(target) + " vers " + time(data.started + forecast.minutes * 60);
+      const arrival = temp(target) + " vers " + time(forecast.arrival);
       return {
         glyph, label, title: "Encore " + remaining + " min environ", summary: label + " · " + arrival,
         description: "La pièce devrait atteindre " + arrival + ".",
@@ -396,29 +395,26 @@ function roomProgress(data, status, air, device, now, time) {
         ". Durée estimée de " + Math.round(plan.minutes) + " min.",
     };
   }
-  const count = (n) => n + (n === 1 ? " cycle utile" : " cycles utiles");
-  if (data.needed) return {
-    glyph: "chart-timeline-variant", label: "Apprentissage en cours", title: count(data.usable),
-    summary: "Apprentissage · " + count(data.usable),
-    description: "Encore au moins " + data.needed + (data.needed === 1 ? " cycle comparable." : " cycles comparables."),
+  if (!data.activity_known) return {
+    glyph: "help-circle-outline", label: "Activité inconnue", title: "En attente du thermostat",
+    description: "Le thermostat doit indiquer quand il chauffe.",
+  };
+  if (!data.ready) return {
+    glyph: "chart-timeline-variant", label: "Apprentissage en cours",
+    title: data.count + (data.count > 1 ? " cycles mesurés" : " cycle mesuré"),
+    description: data.count ? "L’anticipation demande cinq cycles fiables par tranche." : "Première mesure après 15 min de chauffe continue.",
   };
   if (plan?.state === "unavailable") return {
     glyph: "calendar-clock", label: "Prévision indisponible", title: "Pas assez de cycles comparables",
     description: plan.vacation ? "L’avance fixe du retour de vacances s’applique." : "La chauffe suivra le planning.",
   };
-  if (air >= target) {
-    const last = data.recent.at(-1);
-    const measured = last?.target === target && last.minutes != null;
-    return {
-      glyph: "check-circle-outline", label: "Consigne atteinte", title: temp(target),
-      description: measured ? "Dernière montée en " + Math.round(last.minutes) + " min" +
-        (last.estimate == null ? "." : " pour " + Math.round(last.estimate) + " min prévues.")
-        : "La température mesurée atteint la consigne.",
-    };
-  }
+  if (air >= target) return {
+    glyph: "check-circle-outline", label: "Consigne atteinte", title: temp(target),
+    description: "La température mesurée atteint la consigne.",
+  };
   return {
-    glyph: "chart-timeline-variant", label: "Observation en cours", title: count(data.usable),
-    description: "La prévision dépend des conditions de chaque montée.",
+    glyph: "chart-timeline-variant", label: "Observation en cours", title: "En attente de chauffe",
+    description: "La durée restante dépend de l’écart à la consigne.",
   };
 }
 
@@ -926,7 +922,7 @@ class ClimateManagerPanel extends HTMLElement {
     }
   }
   load(data) {
-    if (data.version !== 4)
+    if (data.version !== 5)
       throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
     // Only an administrator receives an editable configuration from the server.
     const admin = !!data.config;
@@ -2385,20 +2381,19 @@ class ClimateManagerPanel extends HTMLElement {
         roomProgress(data, status, air, device, Date.now() / 1000, time);
       item.supportingText = summary || label + " · " + title;
       if (!this.detail || this.detail.apply) return;
-      const forecast = data.revised ?? data.current;
+      const forecast = data.current;
       const stats = forecast && !status.contact && data.observing
-        ? (data.revised ? "Prévision révisée sur " : "Prévision basée sur ") + forecast.matches + " cycles comparables · Confiance " + confidence[forecast.confidence]
-        : data.count ? "Consignes atteintes · " + data.reached + " sur " + data.count
-        : data.partials ? "Vitesse mesurée sur " + data.partials + (data.partials === 1 ? " montée partielle." : " montées partielles.")
-        : "En attente d’une première montée en température.";
+        ? "Confiance " + confidence[forecast.confidence] + " · " + forecast.matches + (forecast.matches > 1 ? " cycles" : " cycle") + " au minimum par tranche"
+        : data.speed != null ? "Chauffe médiane · " + data.speed.toLocaleString("fr-FR") + " °C/h"
+        : "En attente de la première mesure.";
       body.replaceChildren(
         heading(glyph, label), el("h2", "", title), note(description),
         row(value("Température", air), plan
           ? value("À " + time(plan.due), plan.target) : value("Consigne", status.target)),
         heading("chart-timeline-variant", "Apprentissage thermique"), note(stats),
       );
-      if (data.error != null) body.append(
-        row(el("small", "", "Écart médian des prévisions initiales"), el("strong", "", Math.round(data.error) + " min")),
+      if (data.live_heat?.speed != null) body.append(
+        row(el("small", "", "Vitesse actuelle"), el("strong", "", data.live_heat.speed.toLocaleString("fr-FR") + " °C/h")),
       );
     };
     this.watchLearning(controller.signal, room.id, (results) => {
@@ -2898,7 +2893,6 @@ class ClimateManagerPanel extends HTMLElement {
           note("Mode · " + (config.mode_entity || "Non défini")),
           note("Retour · " + (config.return_entity || "Non défini")),
           note("Température extérieure · " + (config.outdoor_temperature_sensor || "Non définie")),
-          note("Eau de chauffage · " + (config.water_temperature_sensor || "Non définie")),
         ),
         ...config.rooms.map((r) =>
           el(
@@ -2928,10 +2922,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   configuration() {
     const c = this.config;
-    const sensors = [
-      sensorField("outdoor_temperature_sensor", "Température extérieure"),
-      sensorField("water_temperature_sensor", "Température de l’eau de chauffage (facultatif)"),
-    ];
+    const outdoor = "outdoor_temperature_sensor";
     const file = el("input");
     file.type = "file";
     file.hidden = true;
@@ -2967,16 +2958,14 @@ class ClimateManagerPanel extends HTMLElement {
       card(
         "Apprentissage thermique",
         this.form(
-          sensors,
-          Object.fromEntries(sensors.filter(({ name }) => c[name]).map(({ name }) => [name, c[name]])),
+          [sensorField(outdoor, "Température extérieure")],
+          c[outdoor] ? { [outdoor]: c[outdoor] } : {},
           (data) => {
-            for (const { name } of sensors) {
-              if (data[name]) c[name] = data[name];
-              else delete c[name];
-            }
+            if (data[outdoor]) c[outdoor] = data[outdoor];
+            else delete c[outdoor];
           },
         ),
-        note("La température extérieure aide à comparer les cycles. Si disponible, choisissez aussi la température de départ du circuit de chauffage. Ces mesures affinent les estimations de durée sans changer la température demandée."),
+        note("La température extérieure permet d’estimer le refroidissement et d’anticiper les baisses de consigne."),
       ),
       card(
         "Configuration YAML",

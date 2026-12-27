@@ -348,15 +348,15 @@ async def test_slow_heating_is_independent_of_control_faults(house):
     model = learning.models["bureau"]
     model.interrupt()
     for day in range(5):
-        rise(model, day, heating=True)
+        rise(model, day)
     entity = "binary_sensor.climate_manager_bureau_chauffe_insuffisante"
     assert hass.states.get(entity).state == "off"
     for t in (0, 35):
-        model.observe(Reading(6 * DAY + t * MINUTE, 18, 20, True, water=21))
+        model.observe(Reading(6 * DAY + t * MINUTE, 18, 20, True))
     learning.changed()
     await hass.async_block_till_done()
     assert hass.states.get(entity).state == "on"
-    assert hass.states.get(entity).attributes["reason"] == "cold_water"
+    assert hass.states.get(entity).attributes["reason"] == "slow"
     assert (
         hass.states.get("binary_sensor.climate_manager_bureau_defaut_de_pilotage").state
         == "off"

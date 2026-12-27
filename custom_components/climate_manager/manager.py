@@ -11,11 +11,11 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import save_json
 from homeassistant.util.json import load_json
 
-from .const import DOMAIN, OUTDOOR, WATER, device_key
+from .const import DOMAIN, OUTDOOR, device_key
 from .controller import Controller
 from .formats import API_VERSION, STORAGE
 from .strategy import STRATEGIES
-from .validation import validate
+from .validation import load_config, validate
 
 
 def storage_path(hass, entry_id):
@@ -81,7 +81,7 @@ class Manager:
             state = STORAGE.read(state)
             if not isinstance(state.get("memory"), dict):
                 raise ValueError("Format de stockage incompatible")
-            validate(state["config"])
+            state["config"] = load_config(state["config"])
             if type(state["revision"]) is not int or state["revision"] < 0:
                 raise ValueError("Révision de configuration invalide")
             rooms = {r["id"]: r for r in state["config"]["rooms"]}
@@ -224,7 +224,7 @@ class Manager:
         validate(config)
         if config == self.config:
             return
-        if all(self.config[k] == config[k] for k in config.keys() - {OUTDOOR, WATER}):
+        if all(self.config[k] == config[k] for k in config.keys() - {OUTDOOR}):
             # Observation sensors never change the controller or its pending orders.
             async with self.ctrl.lock:
                 await self.persist(new_config=config)

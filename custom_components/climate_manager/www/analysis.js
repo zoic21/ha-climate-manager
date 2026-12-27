@@ -148,16 +148,16 @@ const css = `
  .room-analysis .analysis-body{margin-top:12px}
 }
 .thermal details{border-top:1px solid var(--divider-color)}
-.thermal summary,.thermal-overview,.thermal-metrics,.thermal-body,.thermal-recent{display:grid;align-items:center;gap:12px}
+.thermal summary,.thermal-overview,.thermal-metrics,.thermal-body{display:grid;align-items:center;gap:12px}
 .thermal summary{cursor:pointer;list-style:none}
 .thermal-room>summary{grid-template-columns:1fr auto;padding:10px 0 0;gap:10px;min-height:44px}
 .thermal-room[open]>summary{padding-bottom:14px}
 .thermal-room>summary>.muted{grid-column:1/-1}
 .thermal-room .learning-status{font-size:15px;font-weight:500;--mdc-icon-size:18px}
 .thermal summary::-webkit-details-marker{display:none}
-.thermal-toggle,.thermal-cycle ha-icon,.thermal-extra summary{color:var(--primary-color)}
+.thermal-toggle,.thermal-extra summary{color:var(--primary-color)}
 .thermal-toggle{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;--mdc-icon-size:20px}
-.thermal-room[open] .thermal-toggle ha-icon,.thermal-cycle[open]>summary ha-icon,.thermal-extra[open]>summary ha-icon{transform:rotate(180deg)}
+.thermal-room[open] .thermal-toggle ha-icon,.thermal-extra[open]>summary ha-icon{transform:rotate(180deg)}
 .thermal small:not(.learning-status),.thermal strong{display:block}
 .thermal strong{font-weight:500;line-height:1.5}
 .thermal-live{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--orange-color,#ff9800) 9%,transparent)}
@@ -179,26 +179,22 @@ const css = `
 .thermal-metrics{gap:4px}
 .thermal-metrics .thermal-stat{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .thermal-metrics .thermal-stat strong{flex:none;text-align:end}
-.thermal-metrics h3,.thermal-recent h3{font-weight:500}
-.thermal-recent{gap:0}
+.thermal-metrics h3{font-weight:500}
 .thermal-comfort{display:grid;gap:8px}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
-.thermal-recent>.muted{margin:4px 0 8px}
-.thermal-cycle>summary{grid-template-columns:auto 1fr auto auto;min-height:44px;--mdc-icon-size:20px}
-.thermal-cycle[open]{padding-bottom:10px}
-.thermal small.thermal-meta,.thermal small.thermal-flow{display:flex;flex-wrap:wrap;gap:2px 20px}
-.thermal-estimates{color:var(--primary-text-color);font-weight:500}
-.thermal-bar{position:relative;display:block;background:var(--divider-color);height:8px;border-radius:4px}
-.thermal-bar span{display:block;background:#db7437;height:100%;border-radius:4px}
-.thermal-bar i{position:absolute;top:-4px;height:16px;border-inline-start:2px dashed var(--primary-text-color)}
+.thermal-rates{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.thermal-rates th,.thermal-rates td{padding:7px 0;text-align:end}
+.thermal-rates th{color:var(--secondary-text-color);font-size:13px;font-weight:400}
+.thermal-rates th:first-child,.thermal-rates td:first-child{text-align:start}
+.thermal-rates td{border-top:1px solid var(--divider-color)}
+.thermal-rates td:last-child{font-weight:500}
 @container(max-width:760px){
  .thermal-overview{grid-template-columns:1fr;gap:6px}
  .thermal-overview .thermal-stat{flex-direction:row;align-items:baseline;justify-content:space-between;gap:10px}
  .thermal-overview small{font-size:14px}
  .thermal-overview strong{flex:none;max-width:52%;text-align:end}
- .thermal-cycle summary{font-size:14px;column-gap:8px}
 }
 .inspection{container-type:inline-size}
 .inspection .history{padding:0 12px 10px;gap:0}
@@ -336,55 +332,27 @@ function heatingAreas(spans, targets, color) {
   return { target, heat };
 }
 
-// Reaching the minimum alone doesn't guarantee comparable cycles.
 function learningStatus(data) {
   const status = (text, glyph, hint, state = "") => ({ text, glyph: "mdi:" + glyph, hint, state });
   if (!data) return status("Indisponible", "alert-circle-outline");
   if (data.loading) return status("Chargement…", "history");
-  if (data.slow_heating) {
-    const hint = data.slow_heating === "cold_water" ? "Eau peu chaude. Vérifiez le circuit."
-      : data.slow_heating === "warm_water" ? "Eau plus chaude que la pièce. Vérifiez la vanne."
-      : "Vérifiez le circuit de chauffage et la vanne.";
-    return status("Chauffe insuffisante", "alert-outline", hint, "warning");
-  }
-  if (data.tested) return status("Opérationnel", "check-circle-outline",
-    data.observing ? "Prévisions disponibles pour les chauffes comparables." : "Observation en pause.", "ready");
+  if (data.slow_heating) return status("Chauffe insuffisante", "alert-outline",
+    "Vérifiez le circuit de chauffage et la vanne.", "warning");
   if (!data.observing)
     return status("En pause", "pause-circle-outline", "Vérifiez le mode Auto, les ouvrants et la sonde.");
-  if (!data.count && !data.partials && data.started == null) {
-    if (data.peaks || data.rests)
-      return status("En cours", "progress-clock", "En attente d’une première montée.", "collecting");
-    return status("En attente", "clock-outline", "La consigne doit augmenter en mode Auto.");
-  }
-  const progress = data.needed ? "Cycles utiles · " + data.usable + "/" + (data.usable + data.needed) : "En cours";
-  const last = data.recent.at(-1);
-  const hint = data.started != null ? "Montée en cours."
-    : last && last.minutes == null && last.end_air == null ? "Consigne non atteinte en 4 h."
-    : data.needed ? "Encore au moins " + data.needed +
-      (data.needed === 1 ? " cycle comparable." : " cycles comparables.")
-    : "En attente de conditions similaires.";
-  return status(progress, "progress-clock", hint, "collecting");
+  if (!data.activity_known)
+    return status("Activité inconnue", "help-circle-outline", "Le thermostat ne signale pas son activité.");
+  if (data.external_gain)
+    return status("Apport de chaleur", "weather-sunny", "La pièce se réchauffe au repos. Mesure écartée.");
+  if (data.ready) return status("Opérationnel", "check-circle-outline",
+    "Prévision disponible pour les écarts déjà appris.", "ready");
+  if (data.live_heat && data.live_heat.speed == null)
+    return status("En cours", "progress-clock", "Première mesure après 15 min de chauffe.", "collecting");
+  if (!data.count)
+    return status("En attente", "clock-outline", "En attente de 15 min de chauffe continue.");
+  return status("En apprentissage", "progress-clock",
+    "La prévision s’affine à chaque cycle.", "collecting");
 }
-
-const skippedReasons = {
-  small_gap: "Moins de 0,3 °C à gagner.",
-  low_gain: "Hausse inférieure à 0,5 °C avant la baisse de consigne.",
-  short_cycle: "Montée de moins de 15 min.",
-  insufficient_heat: "Moins de 10 min de chauffe confirmées.",
-  short_heat: "Ancien seuil de 20 min de chauffe non atteint.",
-  duration: "Durée de chauffe hors limites.",
-  gap: "Plus de 45 min entre deux relevés.",
-  setpoint: "Consigne modifiée en cours de chauffe.",
-  unconfirmed: "Consigne non confirmée par le thermostat.",
-  temperature: "Température manquante ou trop ancienne.",
-  unavailable: "Données indisponibles.",
-  mode: "Thermostat hors mode chauffage.",
-  manual: "Passage en mode manuel.",
-  disabled: "Pilotage désactivé.",
-  fault: "Erreur de pilotage.",
-  opening: "Ouverture détectée.",
-  water_sensor: "Sonde d’eau modifiée.",
-};
 
 function showLearning(panel, host, signal, ui, room) {
   const { el, note, icon, button, temp } = ui;
@@ -410,28 +378,12 @@ function showLearning(panel, host, signal, ui, room) {
   const group = (heading, ...items) => el("section", "thermal-metrics", el("h3", "", heading), ...items);
   const increase = (value) => (value > 0 ? "+" : "") + gain(value);
   function liveRise(stats) {
-    if (stats?.speed == null) return null;
-    const elapsed = stats.elapsed_minutes;
-    return el("span", "thermal-live",
-      el("span", "", "Montée en cours", el("small", "",
-        elapsed < 60 ? minutes(elapsed) : durationLabel(elapsed * 60000))),
-      stat("Gain", stats.gain, increase),
-      stat("Vitesse provisoire", stats.speed, rate));
-  }
-  function heatingInfo(stats) {
     if (!stats) return null;
-    const groups = [];
-    if (stats.heating_minutes != null && stats.end_air == null) groups.push("Chauffe " + minutes(stats.heating_minutes));
-    if (stats.water_mean != null) {
-      groups.push("Eau moyenne " + number(stats.water_mean, "°C"));
-      if (stats.water_minutes + 0.5 < (stats.heating_minutes ?? stats.minutes)) {
-        groups.push("Eau mesurée sur " + minutes(stats.water_minutes));
-      }
-    }
-    if (stats.others_mean != null) {
-      groups.push("Autres pièces en chauffe · Moy. " + stats.others_mean.toLocaleString("fr-FR", { maximumFractionDigits: 1 }));
-    }
-    return groups.length ? el("small", "thermal-flow", ...groups.map((text) => el("span", "", text))) : null;
+    return el("span", "thermal-live",
+      el("span", "", "En chauffe", el("small", "", stats.minutes < 60
+        ? minutes(stats.minutes) : durationLabel(stats.minutes * 60000))),
+      stat("Variation", stats.gain, increase),
+      stats.speed == null ? stat("Mesure", "Après 15 min") : stat("Vitesse actuelle", stats.speed, rate));
   }
   const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
@@ -446,51 +398,17 @@ function showLearning(panel, host, signal, ui, room) {
       }
     },
   );
-  function recent(data, expanded) {
-    const rows = data.recent;
-    if (!rows.length) return null;
-    const max = Math.max(1, ...rows.flatMap((r) => [r.minutes || 0, r.estimate || 0]));
-    return el("section", "thermal-recent", el("h3", "", "Dernières montées"),
-      rows.some((r) => r.estimate != null) ? note("Durée en orange · Prévision en pointillés") : null,
-      ...rows.slice().reverse().map((r) => {
-        const partial = r.end_air != null;
-        const timeout = !partial && r.minutes == null;
-        const bar = el("span", "thermal-bar");
-        if (r.minutes != null) {
-          const fill = el("span");
-          fill.style.width = r.minutes / max * 100 + "%";
-          bar.append(fill);
-        }
-        if (r.estimate != null) {
-          const marker = el("i");
-          marker.style.left = r.estimate / max * 100 + "%";
-          bar.append(marker);
-        }
-        const start = r.started ?? r.time;
-        const cycle = el("details", "thermal-cycle",
-          el("summary", "", el("span", "", when.format(start * 1000)), bar,
-            el("strong", "", partial ? "Partielle" : timeout ? "Non atteinte" : minutes(r.minutes)),
-            icon("mdi:chevron-down")),
-          el("small", "thermal-meta", el("span", "", [
-            partial ? temp(r.air) + " → " + temp(r.end_air) + " en " + minutes((r.time - start) / 60)
-              : timeout ? (r.final_air == null ? "Après 4 h" : temp(r.air) + " → " + temp(r.final_air) + " en 4 h")
-              : r.air != null ? temp(r.air) + " → " + temp(r.target) : "Écart initial " + gain(r.gap),
-            timeout && r.target != null ? "Consigne " + temp(r.target) : null,
-            timeout && r.speed != null ? rate(r.speed) : null,
-            partial ? "Consigne " + temp(r.target) + " · Chauffe " + minutes(r.heating_minutes) + " · " + rate(r.speed) : null,
-            r.valve_gap != null ? "Écart vanne " + gain(r.valve_gap) : null,
-            r.outdoor != null ? "Extérieur " + temp(r.outdoor) : null,
-          ].filter(Boolean).join(" · ")),
-          r.estimate == null && r.revised_estimate == null ? null : el("span", "thermal-estimates", [
-            r.estimate != null ? "Estimation initiale " + minutes(r.estimate) : null,
-            r.revised_estimate != null ? "À 15 min → " + minutes(r.revised_estimate) : null,
-          ].filter(Boolean).join(" · "))),
-          levels(r, expanded), heatingInfo(r),
-        );
-        cycle.dataset.key = "cycle-" + room.id + "-" + start;
-        cycle.open = expanded.has(cycle.dataset.key);
-        return cycle;
-      }));
+  function rates(heating, bands) {
+    if (!bands.length) return null;
+    const step = heating ? 0.5 : 5;
+    const title = heating ? "Chauffe" : "Refroidissement";
+    const label = heating ? "Consigne − pièce" : "Intérieur − extérieur";
+    return group(title, el("table", "thermal-rates",
+      el("thead", "", el("tr", "", el("th", "", label),
+        el("th", "", heating ? "Cycles" : "Mesures"), el("th", "", "Vitesse"))),
+      el("tbody", "", ...bands.map((b) => el("tr", "",
+        el("td", "", (b.gap - step).toLocaleString("fr-FR") + " à " + temp(b.gap)),
+        el("td", "", b.count), el("td", "", rate(b.rate)))))));
   }
   function comfort(info) {
     if (!info || (!info.plan && !info.recent.length)) return null;
@@ -538,81 +456,43 @@ function showLearning(panel, host, signal, ui, room) {
     details.open = expanded.has(key);
     return details;
   }
-  function levels(row, expanded) {
-    const entries = Object.entries(row.levels ?? {});
-    if (!entries.length) return null;
-    return extra("levels-" + row.started, "Paliers confirmés · " + entries.length,
-      el("div", "thermal-metrics thermal-levels", note("Temps depuis le départ"),
-        ...entries.map(([level, elapsed]) => stat(temp(Number(level)), elapsed, minutes))), expanded);
-  }
   const clock = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.ha.config.time_zone, hour: "2-digit", minute: "2-digit",
   });
   function line(data, expanded) {
-    const rises = data.count + (data.partials || 0);
-    const overview = el("span", "thermal-overview",
-      stat("Chauffe médiane", data.speed, rate),
-      stat(data.cooling_now == null ? "Refroidissement médian" : "Refroidissement estimé", data.cooling_now ?? data.cooling, rate),
-      stat("Inertie après arrêt", data.gain, increase),
-      stat("Écart de prévision", data.error, minutes),
-    );
     const { text, glyph, state, hint } = learningStatus(data);
-    const live = data.observing ? liveRise(data.live_heat) : null;
-    const forecast = data.revised ?? data.current;
-    const arrival = forecast && (data.started + forecast.minutes * 60) * 1000;
+    const forecast = data.current;
+    const live = liveRise(data.live_heat);
+    let message = live || state === "ready" ? null : hint;
+    if (forecast) {
+      message = "Consigne vers " + clock.format(forecast.arrival * 1000) + " · Confiance " + ui.confidence[forecast.confidence];
+    }
+    if (data.slow_heating) message = hint;
     const summary = el("summary", "",
       el("small", "learning-status " + state, icon(glyph), text),
       el("span", "thermal-toggle", "Détails", icon("mdi:chevron-down")),
-      live,
-      data.slow_heating ? el("span", "muted", hint)
-        : data.confirming ? el("span", "muted", "Consigne atteinte, confirmation en cours.")
-        : forecast ? el("span", "muted", arrival <= Date.now() ? "Durée prévue dépassée"
-          : "Consigne vers " + clock.format(arrival) + " · Confiance " + ui.confidence[forecast.confidence])
-        : !live && hint ? el("span", "muted", hint) : null,
-      overview,
-    );
+      live, message ? el("span", "muted", message) : null,
+      el("span", "thermal-overview",
+        live && data.count === 1 && data.live_heat.speed != null ? null : stat("Chauffe médiane", data.speed, rate),
+        stat(data.cooling_now == null ? "Refroidissement médian" : "Refroidissement estimé", data.cooling_now ?? data.cooling, rate),
+        stat("Inertie après arrêt", data.gain, increase)));
     const counts = data.loading ? null : el("div", "thermal-counts",
-      count("Montée", rises), count("Arrêt", data.peaks), count("Refroidissement", data.rests),
-    );
+      count("Cycle", data.count), count("Arrêt", data.peaks), count("Refroidissement", data.rests));
     let clear = null;
-    const skipped = data.last_skipped;
-    if (rises || data.peaks || data.rests || skipped || data.started != null || data.preheat?.recent.length) {
+    if (data.count || data.peaks || data.rests || live || data.preheat?.recent.length) {
       clear = button("Réinitialiser", reset, "mdi:restore");
       clear.disabled = panel.dirty || data.loading;
     }
-    const estimate = (p) => minutes(p.minutes) + " · " + p.matches + " cycles";
-    const groups = el("div", "thermal-groups",
-      data.current || data.revised ? group("Durée prévue",
-        stat("Au départ", data.current, estimate),
-        stat("Après 15 min", data.revised, estimate)) : null,
-      rises || data.peaks ? group("Chauffe et inertie",
-        data.partials ? stat("Montées partielles", data.partials) : null,
-        ...(data.count ? [
-          stat("Cibles atteintes", data.reached + " / " + data.count),
-          stat("Délai de réaction", data.delay, minutes),
-          stat("Durée médiane", data.minutes, minutes),
-        ] : []),
-        stat("Pic après l’arrêt", data.lag, minutes),
-        stat("Dépassement", data.overshoot, increase)) : null,
-      data.tested ? group("Prévisions",
-        stat("Prévisions vérifiées", data.tested),
-        stat("Erreur avec la durée habituelle", data.baseline_error, minutes),
-        ...(data.paired ? [
-          note("Erreur médiane sur les mêmes montées (" + data.paired + ")"),
-          stat("Au départ", data.paired_error, minutes),
-          stat("Après 15 min", data.revised_error, minutes),
-        ] : [])) : null,
-    );
+    const recent = data.recent.length ? el("div", "thermal-metrics",
+      ...data.recent.slice().reverse().map((r) =>
+        stat(when.format(r.started * 1000), minutes(r.minutes) + " · " + rate(r.speed)))) : null;
     const details = el("details", "thermal-room", summary, el("div", "thermal-body",
       counts,
-      skipped ? el("div", "thermal-skipped",
-        el("strong", "", "Dernière montée écartée · " + when.format(skipped.time * 1000)),
-        note(skippedReasons[skipped.reason] || "Mesure interrompue.")) : null,
-      !data.loading && !rises && data.started == null && !skipped
-        ? note("En Auto, il faut au moins 0,3 °C à gagner quand la consigne augmente.") : null,
-      levels({ started: data.started, levels: data.live_heat?.levels }, expanded),
-      extra("circuit-" + data.started, "Circuit de chauffage", heatingInfo(data.live_heat), expanded),
-      comfort(data.preheat), groups, recent(data, expanded), clear));
+      el("div", "thermal-groups", rates(true, data.heating), rates(false, data.cooling_by_gap),
+        data.peaks ? group("Après l’arrêt", stat("Délai du pic", data.lag, minutes),
+          stat("Dépassement", data.overshoot, increase)) : null),
+      extra("history-" + room.id, "Dernières chauffes", recent, expanded),
+      comfort(data.preheat), clear));
     details.dataset.key = "room-" + room.id;
     details.open = expanded.has(details.dataset.key);
     return details;
@@ -717,7 +597,7 @@ function showHeating(panel, host, signal, ui) {
       const data = results?.[item.room.id];
       if (!data) missing = true;
       else if (data.loading) loading = true;
-      else if (data.tested) ready++;
+      else if (data.ready) ready++;
       const { text, glyph, state, hint } = learningStatus(data);
       const { status, tip, room } = item;
       item.learning = text;

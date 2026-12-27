@@ -22,9 +22,9 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .conditions import MISSING, number
-from .const import DOMAIN, OUTDOOR, WATER, device_key
+from .const import DOMAIN, OUTDOOR, device_key
 from .preheat import Comfort
-from .thermal import MAX_GAP, MAX_RECORDS, SERIES, Reading, RoomModel
+from .thermal import MAX_GAP, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
@@ -82,98 +82,52 @@ def _activity(state):
     return ACTIVITY.get(action) if isinstance(action, str) else None
 
 
-def _other_heating(config, room, get):
-    """Count reported activity only, never infer it from heat mode."""
-    known = [
-        active
-        for other in config["rooms"]
-        if other["id"] != room["id"]
-        and (active := _activity(get(other["climate"]))) is not None
-    ]
-    return sum(known) if known else None
-
-
-def _affected(watched, models, water, entity, before, after):
-    """Split active intervals on flow temperature or another room's activity change."""
-    keys = watched.get(entity, set())
-    if entity == water or (
-        entity.startswith("climate.") and _activity(before) != _activity(after)
-    ):
-        return keys | {key for key, model in models.items() if model.rise}
-    return keys
-
-
-def _interruption(room, get, climate, decision):
-    if not climate or climate.state in MISSING:
-        return "unavailable"
-    if climate.state != "heat":
-        return "mode"
-    if not decision or decision.get("manual") is not False:
-        return "manual" if decision and decision.get("manual") else "unavailable"
-    if decision.get("enabled") is False:
-        return "disabled"
-    # Older Recorder entries may only have the error message.
-    if decision.get("fault", decision.get("error")):
-        return "fault"
-    if decision.get("contact"):
-        return "opening"
-    for entity in room["contacts"]:
-        state = get(entity)
-        if not state or state.state != "off":
-            return "opening" if state and state.state == "on" else "unavailable"
-    return None
-
-
 def _observe(model, room, config, get, stamp, decision, *, live=False):
-    """Use exactly the same eligibility rules for Recorder and live events."""
+    """Apply identical eligibility rules to Recorder and live readings."""
     climate = get(room["climate"])
-    if reason := _interruption(room, get, climate, decision):
-        model.interrupt(reason)
-        return False
-    if decision.get("error"):
-        # Stabilization hold. Keep the last confirmed setpoint and ignore
-        # provisional readings until the controller releases the hold.
+    if (
+        not climate
+        or climate.state != "heat"
+        or not decision
+        or decision.get("manual") is not False
+        or decision.get("enabled") is False
+        or decision.get("error")
+        or decision.get("fault")
+        or decision.get("contact")
+        or any(
+            not (state := get(entity)) or state.state != "off"
+            for entity in room["contacts"]
+        )
+    ):
+        model.interrupt()
         return False
     target = _degrees(decision.get("target"))
     actual = _degrees(climate.attributes.get("temperature"))
     if target is None or actual is None:
-        model.interrupt("unconfirmed")
+        model.interrupt()
         return False
     if decision.get("pending") or actual != target or decision.get("actual") != target:
-        # Recorder and live events may report the lower valve setting first.
-        lower = min(actual, target)
-        if model.confirmed and lower < model.confirmed.target:
-            point = _reading(room, config, get, stamp, lower, live)
-            if point is None:
-                model.interrupt("temperature")
-            else:
-                model.pending_drop(point)
-            return False
-        model.interrupt("unconfirmed", awaiting_confirmation=True)
+        # Never integrate the acknowledgement delay or split a continued run.
+        model.interrupt(pending=_activity(climate) is True)
         return False
-    others = (
-        _other_heating(config, room, get)
-        if model.rise or (model.confirmed and target > model.confirmed.target)
-        else None
-    )
-    point = _reading(room, config, get, stamp, target, live, others)
+    point = _reading(room, config, get, stamp, target, live)
     if point is None:
-        confirmed = model.confirmed
-        model.interrupt("temperature")
-        if confirmed and target > confirmed.target:
-            model.skip(stamp, "temperature")
+        model.interrupt()
         return False
     return model.observe(point)
 
 
-def _reading(room, config, get, stamp, target, live, others=None):
+def _reading(room, config, get, stamp, target, live):
     climate = get(room["climate"])
     probe = room.get("temperature_sensor")
     source = get(probe) if probe else climate
     if not climate or climate.state in MISSING or not source:
         return None
-    valve = _degrees(climate.attributes.get("current_temperature"))
-    air = _sensor(get, probe) if probe else valve
+    air = (
+        _sensor(get, probe)
+        if probe
+        else _degrees(climate.attributes.get("current_temperature"))
+    )
     reported = source.last_reported if live else source.last_updated
     if air is None or not -20 <= air <= 60 or stamp - reported.timestamp() > MAX_GAP:
         return None
@@ -182,10 +136,7 @@ def _reading(room, config, get, stamp, target, live, others=None):
         air,
         target,
         _activity(climate),
-        valve if probe else None,
         _sensor(get, config.get(OUTDOOR)),
-        _sensor(get, config.get(WATER)),
-        others,
         min(stamp, reported.timestamp()),
     )
 
@@ -195,8 +146,7 @@ def _replay_day(hass, config, specs, models, states, start, end):
     from homeassistant.components.recorder.history import get_significant_states
 
     watched = defaultdict(set)
-    context = {config.get(OUTDOOR), config.get(WATER)} - {None, ""}
-    context.update(r["climate"] for r in config["rooms"])
+    context = {config.get(OUTDOOR)} - {None, ""}
     for key, (room, source) in specs.items():
         for entity in (*_watched(room), source):
             watched[entity].add(key)
@@ -209,16 +159,8 @@ def _replay_day(hass, config, specs, models, states, start, end):
         significant_changes_only=False,
     )
     for state in merge(*history.values(), key=lambda s: s.last_updated):
-        keys = _affected(
-            watched,
-            models,
-            config.get(WATER),
-            state.entity_id,
-            states.get(state.entity_id),
-            state,
-        )
         states[state.entity_id] = state
-        for key in keys:
+        for key in watched.get(state.entity_id, ()):
             room, source = specs[key]
             decision = states.get(source)
             if (
@@ -226,10 +168,7 @@ def _replay_day(hass, config, specs, models, states, start, end):
                 or decision.state in (*MISSING, "disabled", "manual")
                 or decision.attributes.get("room_id") != key
             ):
-                reason = decision.state if decision else None
-                models[key].interrupt(
-                    reason if reason in ("manual", "disabled") else "unavailable"
-                )
+                models[key].interrupt()
                 continue
             _observe(
                 models[key],
@@ -242,19 +181,18 @@ def _replay_day(hass, config, specs, models, states, start, end):
 
 
 def _live_state(model):
-    """Compare visible changes without pushing every boiler event to the panel."""
-    reading, rise = model.previous, model.rise
-    cooling = (
-        (reading.air, reading.outdoor) if reading and model.history["cooling"] else None
-    )
+    point = model.previous
     return (
-        reading is not None,
-        cooling,
-        model.slow_heating,
-        rise.start.time if rise else None,
-        rise.reached if rise else None,
-        rise.revised if rise else None,
-        (rise.progress["gain"], len(rise.levels)) if rise and rise.progress else None,
+        (
+            point.air,
+            point.target,
+            point.outdoor,
+            point.heating,
+            model.slow_heating,
+            bool(model.rest and model.rest.external_gain),
+        )
+        if point
+        else None
     )
 
 
@@ -272,6 +210,7 @@ class Learning:
         self.watch = None
         self.replay = None
         self.loading = set()
+        self.upgrading = set()
         self.config = None
 
     async def start(self):
@@ -294,10 +233,6 @@ class Learning:
     def _seed(self, hass):
         if not self.loading:
             return
-        if DATA_INSTANCE not in hass.data:
-            self.loading.clear()
-            self.changed()
-            return
         registry = er.async_get(hass)
         specs = {}
         for key in self.loading:
@@ -306,7 +241,8 @@ class Learning:
             )
             if source:
                 specs[key] = (self.rooms[key], source)
-        if not specs:
+        if not specs or DATA_INSTANCE not in hass.data:
+            self.upgrading.clear()
             self.loading.clear()
             self.changed()
             return
@@ -336,17 +272,13 @@ class Learning:
             for key, model in models.items():
                 current = self.models.get(key)
                 if current is originals[key]:
-                    if not current.last_skipped:
-                        current.last_skipped = model.last_skipped
-                    for field in SERIES:
-                        current.history[field] = (
-                            model.history[field] + current.history[field]
-                        )[-MAX_RECORDS:]
+                    current.prepend(model, heating_only=key in self.upgrading)
         except Exception:
             _LOGGER.exception(
                 "Historique thermique indisponible, poursuite en temps réel"
             )
         # A cancelled replay should be tried again on the next startup.
+        self.upgrading.clear()
         self.loading.clear()
         self.changed()
 
@@ -364,16 +296,16 @@ class Learning:
             if previous and _identity(room) == _identity(previous):
                 models[key] = self.models[key]
                 comfort[key] = self.comfort[key]
-                if models[key].rise and self.config.get(WATER) != config.get(WATER):
-                    # Preserve completed cycles, but never average two different probes.
-                    models[key].interrupt("water_sensor")
             else:
                 self.loading.discard(key)
+                self.upgrading.discard(key)
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
-                    models[key] = RoomModel(
-                        saved.get("history"), saved.get("last_skipped")
-                    )
+                    history = saved.get("history")
+                    models[key] = RoomModel(history)
+                    if isinstance(history, dict) and "heating" not in history:
+                        self.upgrading.add(key)
+                        self.loading.add(key)
                     comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
@@ -388,45 +320,30 @@ class Learning:
         self.last_stop.clear()
         self.loading.intersection_update(rooms)
         if watched:
-            water = config.get(WATER)
-            entities = set(watched)
-            if water:
-                entities.add(water)
 
             @callback
             def change(event):
                 entity = event.data["entity_id"]
                 state = event.data["new_state"]
-                keys = _affected(
-                    watched, self.models, water, entity, event.data["old_state"], state
-                )
-                # Even a brief opening must interrupt the cycle if the state
-                # has already changed back by the time the event is processed.
-                if entity in watched and (
+                keys = watched[entity]
+                # Do not lose brief openings when several events are coalesced.
+                if (
                     not state
                     or state.state in MISSING
                     or (entity.startswith("binary_sensor.") and state.state != "off")
                 ):
-                    reason = "unavailable"
-                    if entity.startswith("sensor."):
-                        reason = "temperature"
-                    elif state and state.state == "on":
-                        reason = "opening"
                     dirty = False
-                    for key in watched[entity]:
-                        model = self.models[key]
-                        dirty |= model.rise is not None
-                        model.interrupt(reason)
+                    for key in keys:
+                        self.models[key].interrupt()
                         dirty |= self.comfort[key].interrupt()
                     if dirty:
                         self.changed()
                     else:
                         async_dispatcher_send(self.hass, SIGNAL)
-                    keys = keys - watched[entity]
-                if keys:
-                    self.sample(keys, event.time_fired_timestamp)
+                    return
+                self.sample(keys, event.time_fired_timestamp)
 
-            self.watch = async_track_state_change_event(self.hass, entities, change)
+            self.watch = async_track_state_change_event(self.hass, set(watched), change)
         if stored is None:
             self.changed()
 
@@ -506,7 +423,6 @@ class Learning:
         for key in keys:
             model = self.models[key]
             before = _live_state(model)
-            skipped = model.last_skipped
             dirty |= _observe(
                 model,
                 self.rooms[key],
@@ -517,9 +433,8 @@ class Learning:
                 live=True,
             )
             update |= before != _live_state(model) or (
-                refresh and model.rise is not None
+                refresh and model.heating is not None
             )
-            dirty |= skipped is not model.last_skipped
             status = ctrl.status.get(key, {})
             if status.get("source") == "prestop":
                 # Once comfort is restored, never alternate setpoints for this slot.
@@ -539,11 +454,16 @@ class Learning:
             key: {
                 "identity": _identity(self.rooms[key]),
                 "comfort": self.comfort[key].data(),
-                "last_skipped": model.last_skipped,
-                "history": {k: list(rows) for k, rows in model.history.items()},
+                # If shutdown interrupts the upgrade, keep the old series and
+                # leave heating absent so Recorder can replay it on restart.
+                "history": {
+                    k: list(rows)
+                    for k, rows in model.history.items()
+                    if k != "heating" or key not in self.upgrading
+                },
             }
             for key, model in self.models.items()
-            if key not in self.loading
+            if key not in self.loading or key in self.upgrading
         }
 
     def changed(self):
@@ -573,6 +493,7 @@ class Learning:
         self.models[key] = RoomModel()
         self.comfort[key] = Comfort()
         self.loading.discard(key)
+        self.upgrading.discard(key)
         if self.rooms[key].get("preheat") or self.rooms[key].get("prestop"):
             await self.manager.ctrl.async_recalculate(key)
         self.sample([key], dt_util.utcnow().timestamp())
