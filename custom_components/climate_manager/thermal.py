@@ -11,6 +11,7 @@ HORIZON = 4 * HOUR  # Limit on automatic preheat, never on observations.
 MAX_GAP = 45 * MINUTE
 SETTLING = 30 * MINUTE
 WINDOW = 15 * MINUTE
+MIN_GAIN = 0.5
 CONFIRMATION = 5 * MINUTE
 MAX_RECORDS = 120
 MIN_MATCHES = 5
@@ -128,7 +129,7 @@ class Heating:
     def reset_window(self, point):
         self.window_time, self.window_air = point.time, point.air
 
-    def _add(self, target, air):
+    def _add(self, target, air, duration):
         gap = round(target - self.window_air, 9)
         if gap <= 0:
             return
@@ -145,26 +146,38 @@ class Heating:
             ]
         for upper, fraction in portions:
             degrees, seconds = self.totals.get(upper, (0, 0))
-            self.totals[upper] = degrees + gain * fraction, seconds + WINDOW * fraction
+            self.totals[upper] = (
+                degrees + gain * fraction,
+                seconds + duration * fraction,
+            )
 
     def measure(self, previous, point):
-        """Close whole windows using actual air timestamps, not controller ticks."""
+        """Close disjoint windows at +0.5 °C or 15 minutes of reported heating."""
         end = point.observed
-        if end < self.window_time + WINDOW:
+        before = max(previous.observed, self.window_time)
+        if end <= self.window_time or end < previous.observed:
             return None
-        before = max(previous.observed, self.start.time)
         if end - before > MAX_GAP:
             self.reset_window(point)
             return None
-        while self.window_time + WINDOW <= end:
-            boundary = self.window_time + WINDOW
-            # After a setpoint change, the window may start after the last report.
-            left = max(before, self.window_time)
-            first = previous.air if before >= self.window_time else self.window_air
-            air = first + (point.air - first) * (boundary - left) / (end - left)
-            self._add(previous.target, air)
+
+        start = self.window_time
+        while self.window_time < end:
+            duration = min(WINDOW, end - self.window_time)
+            if duration < WINDOW and round(point.air - self.window_air, 9) < MIN_GAIN:
+                # A stop completes an already qualified cycle, never starts one.
+                if point.heating or not self.totals:
+                    break
+            boundary = self.window_time + duration
+            air = point.air
+            if boundary < end:
+                # A delayed air report can span several 15-minute boundaries.
+                left = max(before, self.window_time)
+                first = previous.air if before >= self.window_time else self.window_air
+                air = first + (point.air - first) * (boundary - left) / (end - left)
+            self._add(previous.target, air, duration)
             self.window_time, self.window_air = boundary, air
-        if not self.totals:
+        if self.window_time == start or not self.totals:
             return None
         gain = sum(d for d, _ in self.totals.values())
         seconds = sum(s for _, s in self.totals.values())
@@ -183,7 +196,9 @@ class Heating:
         return dict(
             minutes=elapsed / MINUTE,
             gain=gain,
-            speed=round(gain * HOUR / elapsed, 2) if elapsed >= WINDOW else None,
+            speed=round(gain * HOUR / elapsed, 2)
+            if self.totals and elapsed > 0
+            else None,
         )
 
 

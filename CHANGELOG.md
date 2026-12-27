@@ -1,5 +1,11 @@
 # Climate Manager
 
+## 1.2.0-dev.14
+
+- **Chauffes courtes**. La vitesse s’affiche et s’enregistre dès que la température augmente de **0,5 °C** ou après **15 minutes de chauffe continue**, au premier des deux seuils atteint. Par exemple, +1 °C en 12 minutes donne 5 °C/h.
+- Une chauffe compte une seule fois par tranche, même si plusieurs mesures sont validées. Le dernier relevé à l’arrêt complète le cycle. La chaleur gagnée ensuite relève de l’inertie.
+- Les données de la dev.13 sont conservées. Les nouveaux seuils s’appliquent aux prochaines chauffes. Aucune réinitialisation nécessaire.
+
 ## 1.2.0-dev.13
 
 - **Analyse** affiche la vitesse dès qu’un relevé couvre 15 minutes de chauffe continue signalée par le thermostat. Une consigne fixe suffit, même si la pièce n’a pas encore atteint la cible.

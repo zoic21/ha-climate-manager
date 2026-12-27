@@ -71,7 +71,7 @@ Les exceptions datées et le raccordement des cartes seront évalués séparéme
 L’apprentissage observe les cycles habituels, même panneau fermé. Il ne lance aucune chauffe de test. Les observations restent locales à chaque pièce.
 
 - En Auto, utiliser une mesure d’ambiance récente, la consigne confirmée et l’activité du thermostat. Suspendre l’observation en cas d’ouverture, d’intervention manuelle, de défaut ou de données manquantes.
-- Mesurer la chauffe à consigne fixe ou relevée par fenêtres de 15 minutes, y compris les plateaux et pertes. Répartir temps et gain par écart consigne–pièce de 0,5 °C. Compter une observation par cycle indépendant et par tranche, sans attendre la cible.
+- Mesurer la chauffe à consigne fixe ou relevée dès une hausse de 0,5 °C ou après 15 minutes de chauffe continue, y compris les plateaux et pertes. Répartir temps et gain par écart consigne–pièce de 0,5 °C. Compter une observation par cycle indépendant et par tranche, sans attendre la cible.
 - Mesurer le pic après arrêt pendant 30 minutes puis le refroidissement sur au moins une heure. Regrouper les pertes par tranche de 5 °C d’écart intérieur–extérieur si la sonde extérieure est configurée. Écarter les hausses au repos.
 - Donner davantage de poids aux mesures récentes, avec une demi-vie de 30 jours. Conserver 120 entrées au maximum par série et permettre la remise à zéro par pièce.
 - Dans **Analyse**, afficher la progression, les vitesses par tranche et les effectifs. Recalculer l’arrivée à chaque relevé si toutes les tranches nécessaires ont une vitesse positive. Signaler une chauffe anormalement lente si la référence est fiable.

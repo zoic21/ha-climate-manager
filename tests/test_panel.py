@@ -1819,7 +1819,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             await rooms_list.nth(1).locator(".comparison-row").focus()
             await page.keyboard.press("Tab")
         await expect(states.nth(1)).to_be_in_viewport()
-        pending = "En attente de 15 min de chauffe continue."
+        pending = "Première mesure dès +0,5 °C ou 15 min de chauffe."
         help_text = rooms_list.nth(1).locator("ha-tooltip > span")
         await expect(help_text).to_have_text(pending)
         await expect(card).to_have_count(0)
@@ -1921,7 +1921,12 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         live = row.locator(".thermal-live")
         model.observe(Reading(start, 18.3, 22, True))
         manager.learning.changed()
-        await expect(live).to_contain_text("Après 15 min")
+        await expect(live).to_contain_text("+0,5 °C ou 15 min")
+        model.observe(Reading(start + 6 * 60, 18.8, 22, True))
+        manager.learning.changed()
+        await expect(live).to_contain_text("5 °C/h")
+        await expect(counts).to_have_text(["1", "0", "0"])
+        await fits(panel, editing=False)
         for minute, air in [(35, 19.5), (70, 20.5)]:
             model.observe(Reading(start + minute * 60, air, 22, True))
         manager.learning.changed()

@@ -61,7 +61,7 @@ L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `r
 | --- | --- |
 | `loading`, `observing`, `activity_known` | Relecture de l’historique, observation autorisée, activité signalée par le thermostat. |
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
-| `started`, `live_heat` | Début et progression de la chauffe. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible après 15 minutes. |
+| `started`, `live_heat` | Début et progression de la chauffe. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible dès la première mesure validée (+0,5 °C ou 15 minutes de chauffe continue). |
 | `current` | Estimation facultative avec durée restante `minutes`, heure `arrival`, plus petit nombre de cycles `matches` et confiance minimale `confidence` des tranches traversées. |
 | `ready` | Le dernier demi-degré a une référence fiable. Toute anticipation vérifie aussi chaque tranche supplémentaire du trajet demandé. |
 | `peaks`, `gain`, `lag`, `overshoot` | Nombre d’arrêts mesurés, médianes de la hausse après arrêt, du délai du pic et du dépassement de consigne. |

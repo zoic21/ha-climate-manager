@@ -57,6 +57,109 @@ def test_fixed_setpoint_partial_cycle_and_live_rate():
     assert data["recent"][0]["minutes"] == 30
 
 
+@pytest.mark.parametrize(
+    ("minutes", "gain", "rate"),
+    [
+        (3, 0.1, None),
+        (6, 0.5, 5),
+        (12, 1, 5),
+        (14.99, 0.499, None),
+        (14.99, -0.5, None),
+        (15, 0.5, 2),
+        (15, 0.2, 0.8),
+        (15, 0, 0),
+        (15, -0.1, -0.4),
+    ],
+)
+def test_first_of_temperature_or_time_thresholds(minutes, gain, rate):
+    m = RoomModel()
+    m.observe(Reading(0, 18.3, 21, True))
+    assert m.observe(Reading(minutes * MINUTE, 18.3 + gain, 21, True)) == (
+        rate is not None
+    )
+    data = m.summary()
+    assert data["live_heat"]["speed"] == data["speed"] == rate
+    assert data["count"] == int(rate is not None)
+    m.observe(Reading(minutes * MINUTE, 18.3 + gain, 21, False))
+    assert m.summary()["count"] == int(rate is not None)
+    if rate is not None:
+        (row,) = data["recent"]
+        assert row["minutes"] == minutes
+        assert all(b["count"] == 1 and b["rate"] == rate for b in data["heating"])
+
+
+def test_quick_heat_at_stop_and_later_inertia_are_separate():
+    m = RoomModel()
+    m.observe(Reading(0, 18.6, 20.5, True))
+    m.observe(Reading(3 * MINUTE, 18.7, 20.5, True))
+    assert m.observe(Reading(12 * MINUTE, 19.6, 20.5, False))
+    m.observe(Reading(25 * MINUTE, 20.8, 20.5, False))
+    m.observe(Reading(42 * MINUTE, 20.7, 20.5, False))
+    data = m.summary()
+    assert data["count"] == 1 and data["speed"] == 5
+    assert data["recent"][0]["gain"] == 1 and data["recent"][0]["minutes"] == 12
+    assert data["gain"] == 1.2 and data["lag"] == 13
+    assert RoomModel(m.history).summary()["speed"] == 5
+
+
+@pytest.mark.parametrize("stop_report", [True, False])
+def test_stop_includes_last_fraction_of_an_already_measured_cycle(stop_report):
+    m = RoomModel()
+    m.observe(Reading(0, 18, 21, True))
+    m.observe(Reading(6 * MINUTE, 18.5, 21, True))
+    if not stop_report:
+        m.observe(Reading(12 * MINUTE, 18.8, 21, True))
+    # The valve can report the stop after the final air report.
+    stop = 12 if stop_report else 14
+    m.observe(Reading(stop * MINUTE, 18.8, 21, False, air_time=12 * MINUTE))
+    (row,) = m.history["heating"]
+    assert row["gain"] == 0.8 and row["minutes"] == 12 and row["speed"] == 4
+    assert row["rates"] == {"3.0": 5, "2.5": 3}
+
+
+def test_fast_and_slow_windows_in_same_cycle_use_real_time_only_once():
+    m = RoomModel()
+    m.observe(Reading(0, 18, 20, True))
+    assert m.observe(Reading(6 * MINUTE, 18.5, 20, True))
+    assert not m.observe(Reading(7 * MINUTE, 18.5, 20, True, air_time=6 * MINUTE))
+    assert m.observe(Reading(10 * MINUTE, 19, 20, True))
+    assert not m.observe(Reading(15 * MINUTE, 19, 20, True))
+    assert m.observe(Reading(25 * MINUTE, 19.25, 20, True))
+    assert m.observe(Reading(30 * MINUTE, 19.75, 20, False))
+    (row,) = m.history["heating"]
+    # The 1 °C band includes 15 min at 1 °C/h and 2.5 min at 6 °C/h.
+    assert row["minutes"] == 30 and row["gain"] == 1.75 and row["speed"] == 3.5
+    assert row["rates"] == pytest.approx(
+        {"2.0": 5, "1.5": 7.5, "1.0": 30 / 17.5, "0.5": 6}
+    )
+    assert all(b["count"] == 1 for b in m.summary()["heating"])
+    assert not m.summary()["ready"]
+
+
+def test_air_report_after_time_boundary_can_close_a_second_fast_window():
+    m = RoomModel()
+    m.observe(Reading(0, 18, 21, True))
+    m.observe(Reading(15 * MINUTE - 1, 18, 21, True))
+    m.observe(Reading(21 * MINUTE, 19, 21, True))
+    (row,) = m.history["heating"]
+    assert row["minutes"] == 21 and row["gain"] == 1
+    assert row["speed"] == pytest.approx(60 / 21)
+
+
+def test_short_windows_need_new_air_timestamps_and_independent_runs():
+    m = RoomModel()
+    for i in range(5):
+        start = i * DAY
+        m.observe(Reading(start, 18, 19, True))
+        assert not m.observe(Reading(start, 18.5, 19, True))
+        assert m.summary()["live_heat"]["speed"] is None
+        m.observe(Reading(start + 5 * MINUTE, 18.5, 19, True))
+        m.observe(Reading(start + 10 * MINUTE, 19, 19, False))
+        assert m.summary()["count"] == i + 1
+        assert m.summary()["ready"] == (i == 4)
+    assert m.predict(Reading(6 * DAY, 18, 19, False)) == 10
+
+
 def test_irregular_sampling_crosses_several_bands_and_interpolates():
     m = RoomModel()
     for t in (0, 7, 17, 26, 34):
@@ -499,6 +602,14 @@ async def test_seed_from_recorder_once(climate_server, upgrade):
         )
     for minute, t in ((10, 18.3), (25, 19), (40, 20), (46, 20.2)):
         save("sensor.wall", str(t), minute)
+    # A second, 12-minute run with two distinct half-degree readings.
+    idle = {"temperature": 20, "hvac_action": "idle"}
+    save(climate, "heat", 100, idle)
+    save("sensor.wall", "18.5", 101)
+    save(climate, "heat", 104, {**idle, "hvac_action": "heating"})
+    save("sensor.wall", "19", 110)
+    save("sensor.wall", "19.5", 116)
+    save(climate, "heat", 116.01, idle)
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -527,9 +638,11 @@ async def test_seed_from_recorder_once(climate_server, upgrade):
     assert observer.replay
     await observer.replay
     stats = observer.summary()["room_0"]
-    assert stats["count"] == 1 and stats["speed"] > 0 and stats["heating"]
+    assert stats["count"] == 2 and stats["speed"] > 0 and stats["heating"]
+    assert stats["recent"][-1]["minutes"] == 12
+    assert stats["recent"][-1]["speed"] == 5
     assert stats["peaks"] == stats["rests"] == int(upgrade)
     assert "water" not in json.dumps(observer.data())
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.learning.replay is None
-    assert entry.runtime_data.learning.summary()["room_0"]["count"] == 1
+    assert entry.runtime_data.learning.summary()["room_0"]["count"] == 2

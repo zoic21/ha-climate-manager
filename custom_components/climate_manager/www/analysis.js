@@ -347,9 +347,9 @@ function learningStatus(data) {
   if (data.ready) return status("Opérationnel", "check-circle-outline",
     "Prévision disponible pour les écarts déjà appris.", "ready");
   if (data.live_heat && data.live_heat.speed == null)
-    return status("En cours", "progress-clock", "Première mesure après 15 min de chauffe.", "collecting");
+    return status("En cours", "progress-clock", "Mesure dès +0,5 °C ou 15 min de chauffe.", "collecting");
   if (!data.count)
-    return status("En attente", "clock-outline", "En attente de 15 min de chauffe continue.");
+    return status("En attente", "clock-outline", "Première mesure dès +0,5 °C ou 15 min de chauffe.");
   return status("En apprentissage", "progress-clock",
     "La prévision s’affine à chaque cycle.", "collecting");
 }
@@ -383,7 +383,7 @@ function showLearning(panel, host, signal, ui, room) {
       el("span", "", "En chauffe", el("small", "", stats.minutes < 60
         ? minutes(stats.minutes) : durationLabel(stats.minutes * 60000))),
       stat("Variation", stats.gain, increase),
-      stats.speed == null ? stat("Mesure", "Après 15 min") : stat("Vitesse actuelle", stats.speed, rate));
+      stats.speed == null ? stat("Mesure", "+0,5 °C ou 15 min") : stat("Vitesse actuelle", stats.speed, rate));
   }
   const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
