@@ -841,13 +841,25 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
         await open_profile("Confort")
         await expect(drawer).to_have_attribute("aria-modal", "false")
         await expect(name).to_have_value("Confort")
+        await expect(drawer.get_by_role("button", name="Fermer")).to_be_focused()
         await expect(drawer.locator('ha-button[variant="danger"]')).to_have_attribute(
             "appearance", "accent"
         )
+        # Select the field in the same frame, just before the drawer's initial focus.
+        await panel.evaluate("""panel => {
+            const root = panel.shadowRoot;
+            root.addEventListener("click", () => requestAnimationFrame(() => {
+                root.querySelector(".drawer ha-input").focus();
+            }), {capture: true, once: true});
+        }""")
         await open_profile("Éco")
         await expect(name).to_have_value("Éco")
-        await name.fill("Économie")
+        await expect(name).to_be_focused()
+        await page.keyboard.press("ControlOrMeta+a")
+        await page.keyboard.insert_text("Économie")
+        await expect(name).to_have_value("Économie")
         await button("Valider").click()
+        await expect(panel.get_by_role("button", name="Économie")).to_be_visible()
         await expect(save).to_have_text("Enregistrer")
         await expect(save).to_be_in_viewport(ratio=1)
         await expect(button("Annuler")).to_have_count(0)

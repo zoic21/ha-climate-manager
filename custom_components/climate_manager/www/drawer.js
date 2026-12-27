@@ -136,7 +136,10 @@ export function mountDrawer(panel, { el, iconButton }) {
       panel.shadowRoot.append(card);
       if (!panel.narrow) resize = setupResize(panel, card, handle);
     }
-    requestAnimationFrame(() => { if (close.isConnected) close.focus({ preventScroll: true }); });
+    requestAnimationFrame(() => {
+      if (close.isConnected && !card.contains(panel.shadowRoot.activeElement))
+        close.focus({ preventScroll: true });
+    });
   }
   place();
   return {

@@ -1,5 +1,11 @@
 # Climate Manager
 
+## 1.2.1
+
+- À l’ouverture d’un volet, le bouton **Fermer** laisse le curseur dans le champ que vous venez de sélectionner. Vous pouvez saisir le nom d’un profil dès l’ouverture. Après **Valider**, le bouton **Enregistrer** apparaît si vous avez modifié le profil.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.2.0
 
 - Dans **Analyse**, les boutons **Recalculer** et **Réinitialiser** restent visibles en bas de la carte **Apprentissage thermique**, même lorsque les trois sections sont repliées. Une confirmation reste nécessaire pour effacer les données d’une pièce.
