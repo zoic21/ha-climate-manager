@@ -57,15 +57,16 @@ await stop();
 
 L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `room_id` limite le résultat à une pièce. L’objet est vide pour une pièce inconnue. Sans filtre, les clés sont les identifiants de toutes les pièces. Les températures sont en °C, les vitesses en °C/h, les durées en minutes et les dates en secondes Unix. Une valeur inconnue vaut `null`.
 
-Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `ready`, `count`, `pause_reason`, `external_gain` et `slow_heating`. Leur sens est identique dans les deux formats.
+Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `learned`, `ready`, `count`, `pause_reason`, `external_gain` et `slow_heating`. Leur sens est identique dans les deux formats.
 
 | Champs par pièce | Signification |
 | --- | --- |
 | `loading`, `observing`, `activity_known` | Relecture de l’historique, observation autorisée, activité signalée par le thermostat. |
-| `pause_reason` | Motif de la suspension en cours, sinon `null`. Pendant une pause, `observing` vaut `false`. Le statut acquis dépend toujours de `ready` et de `count`. |
+| `pause_reason` | Motif de la suspension en cours, sinon `null`. Pendant une pause, `observing` vaut `false`. La pause conserve les cycles mesurés et le statut d’apprentissage. |
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
 | `started`, `live_heat` | Début et progression de la chauffe. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible dès la première mesure validée (+0,5 °C ou 15 minutes de chauffe continue). |
 | `current` | Estimation facultative avec durée restante `minutes`, heure `arrival`, plus petit nombre de cycles `matches` et confiance minimale `confidence` des tranches traversées. |
+| `learned` | L’historique contient au moins cinq cycles distincts dans la tranche de 0 à 0,5 °C sous la consigne. Ce champ détermine le statut **Apprentissage terminé** et le compteur d’**Analyse**, quelle que soit la confiance. |
 | `ready` | Le dernier demi-degré a une référence fiable. Toute anticipation vérifie aussi chaque tranche supplémentaire du trajet demandé. |
 | `peaks`, `gain`, `lag`, `overshoot` | Nombre d’arrêts mesurés, médianes de la hausse après arrêt, du délai du pic et du dépassement de consigne. |
 | `rests`, `cooling`, `cooling_now`, `cooling_by_gap` | Nombre de mesures au repos, refroidissement médian global, valeur de la tranche actuelle et tableau par écart intérieur–extérieur. Une perte de chaleur a un signe positif. |

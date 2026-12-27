@@ -344,8 +344,8 @@ function learningStatus(data) {
   const status = (text, glyph, hint, state = "") => ({ text, glyph: "mdi:" + glyph, hint, state });
   if (!data) return status("Indisponible", "alert-circle-outline");
   if (data.loading) return status("Chargement…", "history");
-  if (data.ready) return status("Opérationnel", "check-circle-outline",
-    "Prévision disponible pour les écarts déjà appris.", "ready");
+  if (data.learned) return status("Apprentissage terminé", "check-circle-outline",
+    data.ready ? null : "Confiance faible sur les derniers 0,5 °C.", "ready");
   if (!data.count)
     return status("En attente", "clock-outline", "Première mesure dès +0,5 °C ou 15 min de chauffe.");
   return status("En apprentissage", "progress-clock", null, "collecting");
@@ -460,7 +460,7 @@ function showLearning(panel, host, signal, ui, room) {
       el("small", "learning-status " + state, icon(glyph), text));
     const forecast = data.current;
     const observation = observationNote(data);
-    let message = !observation && !data.live_heat && state !== "ready" && hint ? note(hint) : null;
+    let message = hint && !observation && (data.learned || !data.live_heat) ? note(hint) : null;
     if (forecast) {
       message = el("div", "thermal-eta", icon("mdi:clock-outline"),
         el("span", "", "Température cible atteinte vers", el("small", "", "Confiance " + ui.confidence[forecast.confidence])),
@@ -585,27 +585,28 @@ function showHeating(panel, host, signal, ui) {
       (duration.textContent === "—" ? "Sans données" : "Chauffe " + duration.textContent + " · " + percent.textContent);
   }
   function updateLearning(results) {
-    let ready = 0, loading = false, missing = false;
+    let learned = 0, loading = false, missing = false;
     for (const item of buffers.values()) {
       const data = results?.[item.room.id];
       if (!data) missing = true;
       else if (data.loading) loading = true;
-      else if (data.ready) ready++;
+      else if (data.learned) learned++;
       const { text, glyph, state, hint } = learningStatus(data);
       const { status, tip, room } = item;
       const warning = !!data?.slow_heating;
       item.learning = warning ? "Chauffe insuffisante" : text;
       updateLabel(item);
       status.className = "learning-status " + (warning ? "warning" : state);
-      status.label = "Apprentissage · " + room.name + " · " + item.learning;
+      const label = data?.learned ? text : "Apprentissage · " + text;
+      status.label = room.name + " · " + (warning ? item.learning : label);
       status.querySelector("ha-icon").icon = warning ? "mdi:alert" : glyph;
       status.hidden = false;
-      const info = warning ? "Apprentissage · " + text : observationNote(data) || hint;
+      const info = warning ? label : observationNote(data) || hint;
       tip.replaceChildren(el("strong", "", item.learning), ...(info ? [el("span", "", info)] : []));
     }
-    total.classList.toggle("ready", !missing && !loading && ready > 0);
+    total.classList.toggle("ready", !missing && !loading && learned > 0);
     total.textContent = missing ? "Indisponible" : loading ? "Chargement…"
-      : ready + "/" + buffers.size + (buffers.size === 1 ? " pièce" : " pièces");
+      : learned + "/" + buffers.size + (buffers.size === 1 ? " pièce" : " pièces");
   }
   panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
   let frame, timer;

@@ -1812,7 +1812,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         back = panel.get_by_role("button", name="Toutes les pièces", exact=True)
         card = panel.locator(".thermal")
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
-        await expect(states).to_have_text(["Opérationnel", "En attente", "En attente"])
+        await expect(states).to_have_text(
+            ["Apprentissage terminé", "En attente", "En attente"]
+        )
         model.slow_heating = "slow"
         manager.learning.changed()
         await expect(icons.first.locator("ha-icon")).to_have_js_property(
@@ -1820,7 +1822,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await expect(
             icons.first.get_by_role(
-                "button", name="Apprentissage · Séjour · Chauffe insuffisante"
+                "button", name="Séjour · Chauffe insuffisante", exact=True
             )
         ).to_be_visible()
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
@@ -1831,12 +1833,14 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await expect(card).to_have_count(0)
         await expect(
-            comparison.get_by_role("button", name=re.compile("^Séjour · Opérationnel"))
+            comparison.get_by_role(
+                "button", name=re.compile("^Séjour · Apprentissage terminé · ")
+            )
         ).to_be_visible()
         await fits(panel, editing=False)
         await expect(
             comparison.get_by_role(
-                "button", name="Apprentissage · Séjour · Opérationnel"
+                "button", name="Séjour · Apprentissage terminé", exact=True
             )
         ).to_be_visible()
         await expect(states.first).not_to_be_visible()
@@ -1921,7 +1925,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(metrics).not_to_contain_text("—")
         await back.click()
         await rooms_list.first.locator(".room-name").click()
-        await expect(status).to_have_text("Opérationnel")
+        await expect(status).to_have_text("Apprentissage terminé")
         await expect(opened).to_have_count(0)
         await expect(values).to_have_text(["2,67 °C/h", "0,32 °C/h", "0 °C"])
         await expect(labels).to_have_text(titles)
@@ -1957,7 +1961,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             "Observation suspendue · Stabilisation du mode maison"
         )
         await expect(pause).to_be_visible()
-        await expect(status).to_have_text("Opérationnel")
+        await expect(status).to_have_text("Apprentissage terminé")
         await expect(opened).to_have_count(2)
         await fits(panel, editing=False)
         await heating.click()
@@ -1966,12 +1970,12 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(pause).not_to_be_visible()
         await back.click()
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
-        await expect(states.first).to_have_text("Opérationnel")
+        await expect(states.first).to_have_text("Apprentissage terminé")
         await expect(rooms_list.first.locator("ha-tooltip > span")).to_contain_text(
             "Stabilisation du mode maison"
         )
         await rooms_list.first.locator(".room-name").click()
-        await expect(status).to_have_text("Opérationnel")
+        await expect(status).to_have_text("Apprentissage terminé")
         await heating.click()
         model.observe(Reading(time.time(), 18, 18, False))
         manager.learning.changed()
@@ -2036,19 +2040,31 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await back.click()
         await expect(total).to_have_text("Apprentissage 0/3 pièces")
         day = int(time.time() // 86400) - 6
-        for i in range(5):
-            rise(second, day + i)
+        # Five inconsistent cycles complete learning without a reliable forecast.
+        for i, duration in enumerate((15, 30, 45, 75, 90)):
+            rise(second, day + i, duration)
             manager.learning.changed()
             if i == 2:
                 await expect(states.nth(1)).to_have_text("En apprentissage")
                 await expect(total).to_have_text("Apprentissage 0/3 pièces")
-        await expect(states.nth(1)).to_have_text("Opérationnel")
+        await expect(states.nth(1)).to_have_text("Apprentissage terminé")
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
         for period in ("6 h", "7 j"):
             await comparison.get_by_role("button", name=period, exact=True).click()
             await expect(comparison.locator(".selected")).to_have_text(period)
             await expect(total).to_have_text("Apprentissage 1/3 pièces")
-            await expect(states.nth(1)).to_have_text("Opérationnel")
+            await expect(states.nth(1)).to_have_text("Apprentissage terminé")
+        await expect(rooms_list.nth(1).locator("ha-tooltip > span")).to_contain_text(
+            "Confiance faible"
+        )
+        await rooms_list.nth(1).locator(".room-name").click()
+        await expect(status).to_have_text("Apprentissage terminé")
+        second.observe(Reading(time.time(), 18, 20, True))
+        manager.learning.changed()
+        await expect(row.locator(".thermal-eta")).to_contain_text("Confiance faible")
+        await expect(row.locator(":scope > .muted")).to_have_count(0)
+        await expect(status).to_have_text("Apprentissage terminé")
+        await fits(panel, editing=False)
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()
         await fields.last.get_by_role("button", name="Effacer").click()
@@ -2190,7 +2206,7 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         await info.click()
         drawer = panel.locator(".drawer")
         await expect(drawer).to_contain_text(
-            "L’anticipation demande cinq cycles fiables par tranche."
+            "Il faut cinq cycles dans la tranche de 0 à 0,5 °C sous la consigne."
         )
         await expect(drawer).not_to_contain_text("null")
         await expect(drawer.get_by_text("18 °C", exact=True)).to_be_visible()
@@ -2212,6 +2228,7 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         model.observe(Reading(now - 27 * 60, 18, 20, True))
         learning.changed()
         await expect(drawer).to_contain_text("Encore 18 min environ")
+        await expect(drawer).to_contain_text("Apprentissage terminé")
         await expect(drawer).to_contain_text("6 cycles au minimum par tranche")
         await expect(drawer).to_contain_text("Confiance moyenne")
         await expect(

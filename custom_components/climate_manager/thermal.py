@@ -507,10 +507,13 @@ class RoomModel:
     def summary(self, *, compact=False):
         rows = self.history["heating"]
         heating_table = _rates(rows, True, final_only=compact)
-        # Every usable path must at least cover the final half degree.
+        # Every path includes the final half degree. Its sample count tracks
+        # learning independently of how reliable the measured rates are.
+        final = heating_table.get(0.5)
         status = {
             "count": len(rows),
-            "ready": 0.5 in heating_table and heating_table[0.5]["confidence"] != "low",
+            "learned": final is not None and final["count"] >= MIN_MATCHES,
+            "ready": final is not None and final["confidence"] != "low",
             "external_gain": bool(self.rest and self.rest.external_gain),
             "pause_reason": self.pause_reason,
             "slow_heating": self.slow_heating,

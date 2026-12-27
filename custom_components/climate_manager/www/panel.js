@@ -404,13 +404,13 @@ function roomProgress(data, status, air, device, now, time) {
     glyph: "help-circle-outline", label: "Activité inconnue", title: "En attente du thermostat",
     description: "Le thermostat doit indiquer quand il chauffe.",
   };
-  if (!data.ready) return {
+  if (!data.learned) return {
     glyph: "chart-timeline-variant", label: "Apprentissage en cours",
     title: data.count + (data.count > 1 ? " cycles mesurés" : " cycle mesuré"),
-    description: data.count ? "L’anticipation demande cinq cycles fiables par tranche." : "Première mesure dès +0,5 °C ou 15 min de chauffe.",
+    description: data.count ? "Il faut cinq cycles dans la tranche de 0 à 0,5 °C sous la consigne." : "Première mesure dès +0,5 °C ou 15 min de chauffe.",
   };
   if (plan?.state === "unavailable") return {
-    glyph: "calendar-clock", label: "Prévision indisponible", title: "Pas assez de cycles comparables",
+    glyph: "calendar-clock", label: "Prévision indisponible", title: "Aucune estimation fiable",
     description: plan.vacation ? "L’avance fixe du retour de vacances s’applique." : "La chauffe suivra le planning.",
   };
   if (air >= target) return {
@@ -2442,7 +2442,7 @@ class ClimateManagerPanel extends HTMLElement {
         heading(glyph, label), el("h2", "", title), note(description),
         row(value("Température", air), plan
           ? value("À " + time(plan.due), plan.target) : value("Consigne", status.target)),
-        heading("chart-timeline-variant", "Apprentissage thermique"), note(stats),
+        heading("chart-timeline-variant", data.learned ? "Apprentissage terminé" : "Apprentissage thermique"), note(stats),
       );
       if (data.live_heat?.speed != null) body.append(
         row(el("small", "", "Vitesse actuelle"), el("strong", "", data.live_heat.speed.toLocaleString("fr-FR") + " °C/h")),

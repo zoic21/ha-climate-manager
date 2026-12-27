@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.2.0-dev.18
+
+- **Analyse** et **Pièces** affichent **Apprentissage terminé** dès cinq cycles distincts dans la tranche de 0 à 0,5 °C sous la consigne. Une baisse de confiance ne fait plus reculer le compteur des pièces.
+- La confiance reste propre à chaque prévision. Une estimation de confiance faible reste visible et ne déclenche aucune chauffe anticipée. Les critères de sécurité restent inchangés.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les cycles déjà mesurés sont conservés.
+
 ## 1.2.0-dev.17
 
 - Modifier une autre pièce conserve les délais des règles et les baisses anticipées en cours. Les anticipations tiennent compte de la variante applicable à l’heure prévue quand elle dépend du planning de la pièce.

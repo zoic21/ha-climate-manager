@@ -162,6 +162,7 @@ def test_short_windows_need_new_air_timestamps_and_independent_runs():
         m.observe(Reading(start + 5 * MINUTE, 18.5, 19, True))
         m.observe(Reading(start + 10 * MINUTE, 19, 19, False))
         assert m.summary()["count"] == i + 1
+        assert m.summary()["learned"] == (i == 4)
         assert m.summary()["ready"] == (i == 4)
     assert m.predict(Reading(6 * DAY, 18, 19, False)) == 10
 
@@ -252,6 +253,7 @@ def test_partial_history_only_applies_where_the_path_is_known():
     for day in range(5):
         m.observe(Reading(DAY * day, 18, 20, True))
         m.observe(Reading(DAY * day + 15 * MINUTE, 18.5, 20, False))
+    assert not m.summary()["learned"]
     assert not m.summary()["ready"]
     assert m.predict(Reading(6 * DAY, 18, 20, False)) is None
     for day in range(6, 11):
@@ -308,6 +310,28 @@ def test_weighted_median_dispersion_and_independent_cycles():
     noisy.observe(Reading(6 * DAY, 18, 20, True))
     assert noisy.summary()["current"]["confidence"] == "low"
     assert noisy.predict(noisy.previous) is None
+
+
+def test_learning_survives_falling_confidence_and_restart():
+    model = RoomModel()
+    for day, rate in enumerate((0.1, 0.14, 0.15, 0.16, 0.3, 0.04, 0.4, 0.07, 0.25)):
+        start = day * DAY
+        model.observe(Reading(start, 18.8, 19, True))
+        model.observe(Reading(start + 15 * MINUTE, 18.8 + rate / 4, 19, False))
+        if day == 4:
+            assert model.summary()["ready"]
+        if day >= 4:
+            assert model.summary()["learned"]
+
+    restored = RoomModel(json.loads(json.dumps(model.history)))
+    for compact in (True, False):
+        status = restored.summary(compact=compact)
+        assert status["count"] == 9 and status["learned"] and not status["ready"]
+    point = Reading(9 * DAY, 18.9, 19, True)
+    restored.observe(point)
+    assert restored.summary()["speed"] == 0.15
+    assert restored.summary()["current"]["confidence"] == "low"
+    assert restored.predict(point) is None
 
 
 def test_forecast_longer_than_four_hours_is_visible_but_cannot_control():
@@ -848,7 +872,14 @@ def test_stale_wall_probe_restarts_the_window_at_the_fresh_sample():
 
 def test_compact_summary_matches_detail_for_each_learning_state():
     model = RoomModel()
-    fields = {"count", "ready", "pause_reason", "external_gain", "slow_heating"}
+    fields = {
+        "count",
+        "learned",
+        "ready",
+        "pause_reason",
+        "external_gain",
+        "slow_heating",
+    }
     for day in range(7):
         if day:
             rise(model, day)
