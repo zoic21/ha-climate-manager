@@ -411,6 +411,10 @@ class RoomModel:
     def __init__(self, history=None):
         saved = history if isinstance(history, dict) else {}
         self.history = {key: _restore(saved.get(key), key) for key in SERIES}
+        if saved.get("previous_heating"):
+            self.history["previous_heating"] = _restore(
+                saved["previous_heating"], "heating"
+            )
         self._restored = bool(self.history["heating"])
         self.interrupt()
 

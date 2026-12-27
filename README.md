@@ -198,7 +198,13 @@ Pendant le maintien, **Analyse** et **Pièces → Informations** remplacent la p
 
 **Chauffe insuffisante.** Avec une référence fiable pour le prochain demi-degré, le contrôle attend la durée prévue plus 10 minutes, avec un minimum de 30 minutes. Une hausse inférieure à un tiers du demi-degré sur une mesure récente déclenche l’alerte. Une fois le contrôle lancé, passer juste sous 0,5 °C d’écart ne suffit pas à l’annuler. Dans la liste **Analyse**, un triangle orange signale l’alerte sans modifier le compteur d’apprentissage. L’alerte ne modifie aucune consigne.
 
-**Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Au premier chargement et lors du passage au calcul par tranches, Climate Manager peut relire les sept derniers jours de l’historique Home Assistant. Les anciens cycles globaux sont remplacés par des mesures reconstituées lorsque les relevés le permettent. Les refroidissements et les arrêts compatibles sont conservés. Une erreur de relecture de Recorder déclenche une nouvelle tentative au prochain chargement. Si une chauffe déjà mesurée est encore active à la reprise dans les 45 minutes, elle continue de compter pour un seul cycle. La période sans observations est exclue du calcul. Une réinitialisation efface uniquement les apprentissages et le suivi de l’anticipation de cette pièce, sans nouvelle relecture.
+**Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Au premier chargement, Climate Manager peut reconstituer les sept derniers jours à partir de Recorder. Si une chauffe déjà mesurée est encore active à la reprise dans les 45 minutes, elle compte pour un seul cycle. La période sans observations est exclue du calcul.
+
+**Recalcul de la chauffe.** Lorsqu’une mise à jour change la méthode de calcul, Climate Manager relit une fois les sept derniers jours en arrière-plan pour les pièces concernées. Pour relancer le calcul d’une pièce, ouvrez **Analyse**, sélectionnez la pièce, dépliez **Chauffe** et choisissez **Recalculer**. Recorder doit conserver le thermostat, le capteur **Origine de la consigne**, la sonde de température et les contacts éventuels.
+
+Seuls les cycles terminés que l’historique permet d’identifier sont recalculés. Les maintiens seuls sortent du calcul. Les cycles plus anciens, incomplets ou en cours restent inchangés, tout comme le refroidissement, l’inertie et le suivi de l’anticipation. Climate Manager garde une copie locale de la série de chauffe avant le dernier remplacement. Si la lecture automatique échoue, elle reprend au prochain chargement.
+
+**Réinitialiser** efface les apprentissages, leur copie locale et le suivi de l’anticipation de la pièce. Cette action laisse Recorder intact et ne lance aucune relecture. Après une réinitialisation, **Recalculer** permet de récupérer les chauffes dont le démarrage et l’arrêt sont encore visibles dans Recorder.
 
 ### Baisse anticipée
 

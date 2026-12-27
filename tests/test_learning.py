@@ -1,9 +1,11 @@
 """Thermal learning against timed observations, real HA events and Recorder."""
 
+import asyncio
 import json
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from math import ceil
+from types import SimpleNamespace
 
 import pytest
 from benchmark_conditions import room as make_room
@@ -1076,3 +1078,214 @@ async def test_transient_recorder_failure_allows_a_retry(climate_server, monkeyp
     assert entry.runtime_data.learning.summary()["room_0"]["count"] == 1
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.learning.replay is None
+
+
+def old_cycle(start, duration=120):
+    return dict(
+        started=start,
+        time=start + duration * MINUTE,
+        gain=0.3,
+        minutes=duration,
+        speed=0.15,
+        rates={"0.5": 0.15},
+    )
+
+
+@pytest.mark.asyncio
+async def test_recalculate_heating_from_recorder(climate_server):
+    """Upgrade actual Recorder rows, then retry from Analyse without duplicating them."""
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    room = setup_rooms(hass)[0]
+    room.update(rules=[])
+    room["profiles"]["idle"]["temperature"] = 19
+    key, climate = room["id"], room["climate"]
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    await hass.async_block_till_done()
+    source = manager.snapshot()["analysis"][key]["sensor"]
+    base = (dt_util.utcnow() - timedelta(days=2, minutes=50)).timestamp()
+    hass.states.async_set(
+        source,
+        "schedule",
+        {"room_id": key, "manual": False, "target": 19, "actual": 19, "pending": False},
+        timestamp=base - 2 * MINUTE,
+    )
+    # One rise straddles a daily boundary. The second run is pure maintenance.
+    for offset in (0, 180):
+        for minute in (-1, *range(0, 121, 15)):
+            hass.states.async_set(
+                climate,
+                "heat",
+                {
+                    "temperature": 19,
+                    "current_temperature": 18.6
+                    if offset == 0 and minute <= 0
+                    else 18.9,
+                    "hvac_action": "heating" if 0 <= minute < 120 else "idle",
+                    "current_humidity": 60 + minute // 15,
+                },
+                force_update=True,
+                timestamp=base + (offset + minute) * MINUTE,
+            )
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    expired, missing = old_cycle(base - 8 * DAY), old_cycle(base - DAY)
+    original = {
+        "heating": [expired, missing, old_cycle(base), old_cycle(base + 180 * MINUTE)],
+        "peaks": [{"time": base, "gain": 0.1, "lag": 15}],
+        "cooling": [{"time": base, "rate": 0.6, "air": 19, "outdoor": 5}],
+    }
+    await learning_store(hass, entry.entry_id).async_save(
+        {key: {"identity": [climate, "", []], "history": deepcopy(original)}}
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    observer = entry.runtime_data.learning
+    assert await observer.replay == {key: {"recalculated": 1, "maintenance": 1}}
+    history = observer.models[key].history
+    assert history["previous_heating"] == original["heating"]
+    assert history["cooling"] == original["cooling"]
+    assert history["peaks"] == original["peaks"]
+    assert history["heating"][:-1] == [expired, missing]
+    updated = history["heating"][-1]
+    assert updated["minutes"] == 15
+    assert updated["speed"] == updated["rates"]["0.5"] == 1.2
+    assert observer.models[key].predict(Reading(base, 18.7, 19, False)) is None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    manager = entry.runtime_data
+    assert manager.learning.replay is None
+    assert manager.learning.models[key].history == history
+    with pytest.raises(ValueError, match="Configuration modifiée"):
+        await request(
+            hass, "recalculate_learning", room_id=key, revision=manager.revision - 1
+        )
+    result = await request(
+        hass, "recalculate_learning", room_id=key, revision=manager.revision
+    )
+    assert result == {"recalculated": 1, "maintenance": 0}
+    assert manager.learning.models[key].history == history
+    await request(hass, "reset_learning", room_id=key, revision=manager.revision)
+    assert not manager.learning.summary()[key]["count"]
+    await request(hass, "recalculate_learning", room_id=key, revision=manager.revision)
+    assert manager.learning.models[key].history["heating"] == [updated]
+
+
+def test_recalculate_skips_incomplete_ambiguous_and_live_cycles():
+    # A missing start, an early stop, a gap in probe reports, a missing stop.
+    current = RoomModel({"heating": [old_cycle(i * DAY) for i in range(1, 5)]})
+    live = 5 * DAY
+    current.observe(Reading(live, 18.6, 19, True))
+    current.observe(Reading(live + 15 * MINUTE, 18.9, 19, True))
+    replay = learning._HeatingReplay(current)
+    for i in range(1, 6):
+        replay.interrupt()
+        for t in range(0, 121, 15):
+            if (i == 1 and t == 0) or (i == 2 and t > 90):
+                continue
+            stamp = i * DAY + t * MINUTE
+            observed = i * DAY if i == 3 and t < 60 else stamp
+            heating = i == 4 or t < (90 if i == 2 else 120)
+            replay.observe(Reading(stamp, 18.9, 19, heating, air_time=observed))
+    # The live window closes and a new cycle arrives while Recorder is busy.
+    current.observe(Reading(live + 30 * MINUTE, 18.9, 19, False))
+    rise(current, 6)
+    rise(replay, 6)
+    before = deepcopy(current.history)
+    assert replay.apply(current, 0) == {"recalculated": 0, "maintenance": 0}
+    assert current.history == before
+
+
+@pytest.mark.asyncio
+async def test_heating_replay_interruption_retry_and_concurrent_reset(
+    climate_server, monkeypatch
+):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    room = setup_rooms(hass)[0]
+    key = room["id"]
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    await hass.async_block_till_done()
+    observer = manager.learning
+    base = dt_util.utcnow().timestamp() - DAY
+    rows = [old_cycle(base)]
+    observer.models[key].history["heating"] = deepcopy(rows)
+    observer.backfill[key] = "recalculate"
+    started, finish = asyncio.Event(), asyncio.Event()
+    fail = True
+
+    async def read_day(func, hass, config, specs, models, states, start, end):
+        if not states:
+            states[key] = True
+            for t in range(0, 121, 15):
+                models[key].observe(Reading(base + t * MINUTE, 18.9, 19, t < 120))
+        else:
+            started.set()
+            await finish.wait()
+            if fail:
+                raise RuntimeError("Recorder failed mid-read")
+
+    monkeypatch.setattr(
+        learning,
+        "get_instance",
+        lambda _: SimpleNamespace(async_add_executor_job=read_day),
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    observer = entry.runtime_data.learning
+    await asyncio.wait_for(started.wait(), 5)
+    assert observer.summary()[key]["recalculating"]
+    assert observer.models[key].history["heating"] == rows
+    # Cancel an automatic run in progress and verify its marker survives a restart.
+    started.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    observer = entry.runtime_data.learning
+    await asyncio.wait_for(started.wait(), 5)
+    finish.set()
+    await observer.replay
+    assert observer.data()[key]["backfill"] == "recalculate"
+    assert not observer.summary()[key]["recalculating"]
+    assert observer.models[key].history["heating"] == rows
+    # A manual query must not monopolize the manager lock or restore a reset room.
+    fail = False
+    started.clear()
+    finish.clear()
+    args = {"room_id": key, "revision": entry.runtime_data.revision}
+    task = asyncio.create_task(request(hass, "recalculate_learning", **args))
+    await asyncio.wait_for(started.wait(), 5)
+    with pytest.raises(ValueError, match="déjà en cours"):
+        await request(hass, "recalculate_learning", **args)
+    await request(hass, "reset_learning", **args)
+    finish.set()
+    with pytest.raises(ValueError, match="Recalcul interrompu"):
+        await task
+    assert not observer.summary()[key]["count"]
+    assert not observer.backfill
+
+
+@pytest.mark.asyncio
+async def test_unreadable_learning_is_not_overwritten_on_unload(
+    climate_server, monkeypatch
+):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    room = setup_rooms(hass)[0]
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    rise(manager.learning.models[room["id"]], 1)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    store = learning_store(hass, entry.entry_id)
+    saved = await store.async_load()
+    assert saved[room["id"]]["history"]["heating"]
+
+    with monkeypatch.context() as patch:
+        original = type(store).async_load
+
+        async def fail_thermal_only(self):
+            if self.key == store.key:
+                raise OSError("Temporary storage failure")
+            return await original(self)
+
+        patch.setattr(type(store), "async_load", fail_thermal_only)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.runtime_data.learning.replay is None
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await learning_store(hass, entry.entry_id).async_load() == saved
+    assert await hass.config_entries.async_setup(entry.entry_id)

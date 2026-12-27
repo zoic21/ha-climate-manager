@@ -189,8 +189,8 @@ const css = `
 .thermal-stat strong{flex:none;text-align:end}
 .thermal-comfort{display:grid;gap:8px;padding-block:10px}
 .thermal-pause{padding:6px 0 12px}
-.thermal-room>ha-button{display:block;width:fit-content;margin-inline-start:auto}
-.thermal-room:not(:has(>.thermal-section[open]))>:is(.thermal-pause,ha-button){display:none}
+.thermal-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.thermal-room:not(:has(>.thermal-section[open]))>:is(.thermal-pause,footer){display:none}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
@@ -378,6 +378,26 @@ function showLearning(panel, host, signal, ui, room) {
   }
   const group = (heading, ...items) => el("section", "thermal-metrics", el("h3", "", heading), ...items);
   const increase = (value) => (value > 0 ? "+" : "") + gain(value);
+  const feedback = el("small", "muted");
+  feedback.setAttribute("role", "status");
+  const recalculate = button("Recalculer", async () => {
+    recalculate.disabled = true;
+    feedback.textContent = "Recalcul en cours…";
+    try {
+      const { recalculated, maintenance } = await panel.call("recalculate_learning", {
+        room_id: room.id, revision: panel.revision,
+      });
+      feedback.textContent = [
+        recalculated ? (recalculated === 1 ? "1 cycle recalculé." : recalculated + " cycles recalculés.") : "",
+        maintenance ? (maintenance === 1 ? "1 maintien exclu." : maintenance + " maintiens exclus.") : "",
+      ].filter(Boolean).join(" ") || "Aucun cycle complet à recalculer sur 7 jours.";
+    } catch (e) {
+      feedback.textContent = e.message || "Recalcul impossible.";
+    } finally {
+      recalculate.disabled = panel.dirty || panel.conflict;
+    }
+  }, "mdi:calculator-variant-outline");
+  recalculate.title = "Recalculer la chauffe des 7 derniers jours avec l’historique Home Assistant";
   const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
     "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
@@ -386,6 +406,7 @@ function showLearning(panel, host, signal, ui, room) {
       if (signal.aborted) return;
       try {
         await panel.call("reset_learning", { room_id: room.id, revision: panel.revision });
+        feedback.textContent = "";
       } catch (e) {
         if (!signal.aborted) panel.message(e.message || "Réinitialisation impossible.");
       }
@@ -482,14 +503,17 @@ function showLearning(panel, host, signal, ui, room) {
       el("div", "thermal-detail thermal-metrics", data.peaks ? stat("Délai du pic", data.lag, minutes)
         : note("En attente d’un premier arrêt."), stat("Dépassement", data.overshoot, increase)));
     let clear = null;
+    recalculate.disabled = panel.dirty || panel.conflict || data.loading || data.recalculating;
     if (data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length) {
       clear = button("Réinitialiser", reset, "mdi:restore");
-      clear.disabled = panel.dirty || data.loading;
+      clear.disabled = recalculate.disabled;
     }
     card.replaceChildren(header, el("div", "thermal-room", message,
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
-      heatingSection, coolingSection, inertiaSection, clear));
+      heatingSection, coolingSection, inertiaSection,
+      el("footer", "", el("div", "thermal-actions", recalculate, clear),
+        data.recalculating ? note("Recalcul en cours…") : feedback)));
   }
   const receive = (results) => {
     if (signal.aborted) return;

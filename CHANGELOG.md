@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.20
+
+- Au premier démarrage après la mise à jour, Climate Manager relit en arrière-plan les sept derniers jours de Recorder pour distinguer les montées en température du maintien dans les anciennes chauffes.
+- Dans **Analyse**, ouvrez une pièce et dépliez **Chauffe**. Le bouton **Recalculer** relance la lecture pour cette pièce et indique combien de cycles ont été recalculés et combien de maintiens seuls ont été exclus.
+- Les cycles hors période, incomplets ou en cours restent inchangés. Une copie de la série de chauffe est conservée avant remplacement. Le refroidissement, l’inertie et les protections de l’anticipation restent inchangés.
+
+Redémarrez Home Assistant et actualisez le panneau. Le recalcul est automatique, sans réinitialisation.
+
 ## 1.2.0-dev.19
 
 - Climate Manager distingue la montée en température du maintien près de la consigne. Après 30 minutes à consigne fixe, si les relevés restent à 0,2 °C ou moins de la cible et varient de 0,1 °C au maximum, le calcul retire le plateau depuis son début. La montée précédente reste acquise.

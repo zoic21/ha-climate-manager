@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import timedelta
 from heapq import merge
 
@@ -25,10 +25,13 @@ from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, device_key
 from .controller import DEVICE_WAIT, MODE_WAIT
 from .preheat import Comfort
-from .thermal import MAX_GAP, Reading, RoomModel
+from .thermal import MAX_GAP, MAX_RECORDS, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
+# Bump only when historical heating measurements need to be recomputed.
+HEATING_VERSION = 1
+HISTORY_DAYS = 7
 ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
 # Older Recorder events only contain the display text.
 LEGACY_WAITS = {DEVICE_WAIT: "device", MODE_WAIT: "mode"}
@@ -182,6 +185,99 @@ def _reading(room, config, get, stamp, target, live):
     ), None
 
 
+class _HeatingReplay(RoomModel):
+    """Run the same model in isolation. Only a confirmed stop closes a cycle."""
+
+    def __init__(self, current):
+        super().__init__()
+        self.completed = deque(maxlen=MAX_RECORDS)
+        # A live window replaces its row. Never overwrite one that changed
+        # during the query, even if it ended before Recorder caught up.
+        rows = current.history["heating"]
+        self.originals = {row["started"]: row for row in rows}
+        self.active = current.heating.cycle if current.heating else None
+        if rows and "durations" in rows[-1]:
+            self.active = rows[-1]["started"]
+        self.from_idle = False
+
+    def observe(self, point):
+        heat, previous = self.heating, self.previous
+        # A stale probe can be hidden by frequent valve updates.
+        if previous and point.observed - previous.observed > MAX_GAP:
+            self.interrupt()
+            heat = previous = None
+        changed = super().observe(point)
+        if self.heating and self.heating is not heat:
+            self.from_idle = bool(previous and previous.heating is False)
+        if (
+            heat
+            and previous
+            and point.heating is False
+            and 0 <= point.time - previous.time <= MAX_GAP
+            and point.observed >= previous.observed
+            and (self.originals or self.from_idle)
+            and (heat.totals or heat.holding)
+        ):
+            # A confirmed maintenance-only run has no rate. A missing reading
+            # or interruption must never be treated as evidence of maintenance.
+            row = self.history["heating"][-1] if heat.totals else None
+            self.completed.append((heat.cycle, point.observed, row))
+        return changed
+
+    def apply(self, current, since):
+        """Replace only unambiguous, fully covered cycles, never append duplicates."""
+        rows = current.history["heating"]
+        if not self.originals:
+            # Explicit recovery of an empty room. Leave the live tail untouched.
+            cutoff = rows[0]["started"] if rows else float("inf")
+            if current.heating:
+                cutoff = min(cutoff, current.heating.cycle)
+            if self.active is not None:
+                cutoff = min(cutoff, self.active)
+            past = [
+                row
+                for start, end, row in self.completed
+                if start > since and end < cutoff and row
+            ]
+            merged = (past + rows)[-MAX_RECORDS:]
+            current.history["heating"] = merged
+            return {"recalculated": len(merged) - len(rows), "maintenance": 0}
+
+        updated = []
+        recalculated = maintenance = 0
+        for i, old in enumerate(rows):
+            start = old["started"]
+            if (
+                start <= since
+                or start == self.active
+                or "durations" in old
+                or self.originals.get(start) is not old
+            ):
+                updated.append(old)
+                continue
+            # Recorder and the live callback can timestamp the same event a
+            # fraction of a second apart. Never join two separate cycles.
+            stop = rows[i + 1]["started"] if i + 1 < len(rows) else float("inf")
+            matches = [
+                row
+                for begin, end, row in self.completed
+                if abs(begin - start) <= 1
+                and end < stop
+                and -1 <= end - old["time"] <= MAX_GAP
+            ]
+            if len(matches) != 1:
+                updated.append(old)
+            elif matches[0] is None:
+                maintenance += 1
+            else:
+                updated.append(matches[0])
+                recalculated += 1
+        if updated != rows:
+            current.history["previous_heating"] = [row.copy() for row in rows]
+            current.history["heating"] = updated
+        return {"recalculated": recalculated, "maintenance": maintenance}
+
+
 def _replay_day(hass, config, specs, models, states, start, end):
     """One bounded shared query per day, including attribute-only changes."""
     from homeassistant.components.recorder.history import get_significant_states
@@ -253,19 +349,26 @@ class Learning:
         self.watch = None
         self.replay = None
         self.loading = set()
+        self.recalculating = set()
         # Persist the scope until a successful replay, including across shutdowns.
         self.backfill = {}
         self.config = None
 
     async def start(self):
         try:
-            stored = await self.store.async_load() or {}
+            stored = await self.store.async_load()
+            if stored is not None and not isinstance(stored, dict):
+                raise ValueError("Format de l’historique thermique inconnu")
         except Exception:
+            # Never replace unreadable data with an empty model on shutdown.
+            self.store.make_read_only()
             _LOGGER.exception(
-                "Historique thermique illisible, reprise avec des observations vides"
+                "Historique thermique illisible, sauvegarde suspendue jusqu’au rechargement"
             )
-            stored = {}
-        self.reconfigure(stored if isinstance(stored, dict) else {})
+            stored = None
+        else:
+            stored = stored or {}
+        self.reconfigure(stored)
         self.listeners = [
             async_dispatcher_connect(self.hass, DOMAIN, self.sync),
             async_track_time_interval(self.hass, self.tick, timedelta(minutes=5)),
@@ -275,32 +378,55 @@ class Learning:
 
     @callback
     def _seed(self, hass):
-        if not self.loading:
-            return
+        if self.backfill and (not self.replay or self.replay.done()):
+            self._launch(self.backfill.copy())
+
+    def recalculate(self, key):
+        if key not in self.models:
+            raise ValueError("Pièce inconnue")
+        if self.replay and not self.replay.done():
+            raise ValueError("Une relecture est déjà en cours.")
+        task = self._launch({key: "recalculate"})
+        if not task:
+            raise ValueError("Historique Home Assistant indisponible.")
+        return task
+
+    def _launch(self, scopes):
+        hass = self.hass
         registry = er.async_get(hass)
         specs = {}
-        for key in self.loading:
+        for key in scopes:
             source = registry.async_get_entity_id(
                 "sensor", DOMAIN, f"{device_key(self.manager.entry_id, key)}:source"
             )
             if source:
                 specs[key] = (self.rooms[key], source)
         if not specs or DATA_INSTANCE not in hass.data:
-            self.loading.clear()
-            self.changed()
+            self.loading.difference_update(scopes)
+            async_dispatcher_send(hass, SIGNAL)
             return
+        self.recalculating = {k for k in specs if scopes[k] == "recalculate"}
         self.replay = hass.async_create_background_task(
-            self._backfill(specs, self.models.copy(), self.config),
+            self._backfill(specs, self.models.copy(), self.config, scopes),
             "Climate Manager · historique thermique",
         )
+        async_dispatcher_send(hass, SIGNAL)
+        return self.replay
 
-    async def _backfill(self, specs, originals, config):
-        models = {k: RoomModel() for k in specs}
+    async def _backfill(self, specs, originals, config, scopes):
+        models = {
+            k: _HeatingReplay(originals[k])
+            if scopes[k] == "recalculate"
+            else RoomModel()
+            for k in specs
+        }
         states = {}
+        results = {}
         try:
             end = dt_util.utcnow()
+            since = (end - timedelta(days=HISTORY_DAYS)).timestamp()
             recorder = get_instance(self.hass)
-            for days in range(7, 0, -1):
+            for days in range(HISTORY_DAYS, 0, -1):
                 start = end - timedelta(days=days)
                 await recorder.async_add_executor_job(
                     _replay_day,
@@ -314,15 +440,23 @@ class Learning:
                 )
             for key, model in models.items():
                 current = self.models.get(key)
-                if current is originals[key]:
-                    current.prepend(model, heating_only=self.backfill[key] == "heating")
+                if current is not originals[key]:
+                    continue
+                if isinstance(model, _HeatingReplay):
+                    results[key] = model.apply(current, since)
+                else:
+                    current.prepend(model, heating_only=scopes[key] == "heating")
+                if self.backfill.get(key) == scopes[key]:
                     self.backfill.pop(key)
         except Exception:
             _LOGGER.exception(
                 "Historique thermique indisponible, poursuite en temps réel"
             )
-        self.loading.clear()
-        self.changed()
+        finally:
+            self.loading.difference_update(scopes)
+            self.recalculating.clear()
+            self.changed()
+        return results
 
     def reconfigure(self, stored=None):
         config = self.manager.config
@@ -340,6 +474,7 @@ class Learning:
                 comfort[key] = self.comfort[key]
             else:
                 self.loading.discard(key)
+                self.recalculating.discard(key)
                 self.backfill.pop(key, None)
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
@@ -347,15 +482,20 @@ class Learning:
                     models[key] = RoomModel(history)
                     if isinstance(history, dict) and "heating" not in history:
                         self.backfill[key] = "heating"
-                    elif saved.get("backfill") in ("all", "heating"):
+                    elif saved.get("backfill") in ("all", "heating", "recalculate"):
                         self.backfill[key] = saved["backfill"]
+                    elif (
+                        models[key].history["heating"]
+                        and saved.get("heating_version") != HEATING_VERSION
+                    ):
+                        self.backfill[key] = "recalculate"
                     comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
                     comfort[key] = Comfort()
                     if stored is not None and saved is None:
                         self.backfill[key] = "all"
-                if key in self.backfill:
+                if self.backfill.get(key) in ("heating", "all"):
                     self.loading.add(key)
             for entity in _watched(room):
                 watched[entity].add(key)
@@ -363,6 +503,7 @@ class Learning:
         self.comfort = comfort
         self.plans.clear()
         self.loading.intersection_update(rooms)
+        self.recalculating.intersection_update(rooms)
         for key in self.backfill.keys() - rooms.keys():
             del self.backfill[key]
         if watched:
@@ -505,6 +646,7 @@ class Learning:
         return {
             key: {
                 "identity": _identity(self.rooms[key]),
+                "heating_version": HEATING_VERSION,
                 "comfort": self.comfort[key].data(),
                 "backfill": self.backfill.get(key),
                 "history": {k: list(rows) for k, rows in model.history.items()},
@@ -524,6 +666,7 @@ class Learning:
             data = model.summary(compact=compact)
             data["loading"] = key in self.loading
             if not compact:
+                data["recalculating"] = key in self.recalculating
                 data["preheat"] = (
                     {
                         **self.comfort[key].summary(),
@@ -541,6 +684,7 @@ class Learning:
         self.models[key] = RoomModel()
         self.comfort[key] = Comfort()
         self.loading.discard(key)
+        self.recalculating.discard(key)
         self.backfill.pop(key, None)
         if self.rooms[key].get("preheat") or self.rooms[key].get("prestop"):
             await self.manager.ctrl.async_recalculate(key)

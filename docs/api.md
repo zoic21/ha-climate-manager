@@ -4,7 +4,7 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 
 ## Droits d’accès
 
-Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `learning` et `reset_learning` exigent une session administrateur.
+Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `learning`, `recalculate_learning` et `reset_learning` exigent une session administrateur.
 
 Pour les autres comptes, `get`, `subscribe` et la réponse de `mode` contiennent uniquement `version`, `revision`, `startup_until`, `rooms` et `status`. Le serveur filtre les pièces selon le droit de lecture du thermostat et les sondes selon leurs propres droits. Chaque carte de `rooms` contient les informations nécessaires à l’affichage, dont `can_control` et, en Auto, la température hors créneau `idle` et la frise active `today` du jour local. Relire `get` au changement de jour. Ni `config` ni `analysis` ne sont transmis.
 
@@ -17,6 +17,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 | `climate_manager/get` | Aucun | Lire la vue d’ensemble ou, pour un administrateur, la configuration, la révision et les décisions. |
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
 | `climate_manager/learning` | `room_id` (chaîne, facultatif), `compact` (booléen, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
+| `climate_manager/recalculate_learning` | `room_id` (chaîne), `revision` (entier) | Relire les sept derniers jours pour la chauffe de cette pièce. Renvoie le nombre de cycles recalculés (`recalculated`) et de maintiens seuls écartés (`maintenance`). Une seule relecture à la fois. |
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
@@ -61,7 +62,8 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 
 | Champs par pièce | Signification |
 | --- | --- |
-| `loading`, `observing`, `activity_known` | Relecture de l’historique, observation autorisée, activité signalée par le thermostat. |
+| `loading`, `observing`, `activity_known` | Chargement initial de l’historique, observation autorisée, activité signalée par le thermostat. |
+| `recalculating` | Recalcul de la chauffe en cours. Les mesures précédentes restent disponibles pendant la lecture. |
 | `pause_reason` | Motif de la suspension en cours, sinon `null`. Pendant une pause, `observing` vaut `false`. La pause conserve les cycles mesurés et le statut d’apprentissage. |
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
 | `started`, `live_heat` | Début et progression de la montée en cours. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible dès la première mesure validée (+0,5 °C ou 15 minutes de chauffe continue). |

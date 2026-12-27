@@ -1,5 +1,6 @@
 """WebSocket API for the household overview and the administrator panel."""
 
+import asyncio
 import logging
 
 import probatio
@@ -109,12 +110,14 @@ def _panel_state(manager, user, *, live=False):
 
 
 def register(hass):
+    learning_fields = {
+        probatio.Required("room_id"): str,
+        probatio.Required("revision"): int,
+    }
     for action, fields in {
         "get": {},
-        "reset_learning": {
-            probatio.Required("room_id"): str,
-            probatio.Required("revision"): int,
-        },
+        "reset_learning": learning_fields,
+        "recalculate_learning": learning_fields,
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
         "mode": {probatio.Required("room_id"): str, probatio.Required("manual"): bool},
         "manual_temperature": {
@@ -208,11 +211,14 @@ async def handle(hass, connection, msg):
                     or not _can_control(manager, user, planner.room)
                 ):
                     raise Unauthorized
-            if action == "reset_learning":
+            if action in ("reset_learning", "recalculate_learning"):
                 if msg["revision"] != manager.revision:
                     raise ValueError("Configuration modifiée. Actualisez le panneau.")
-                await manager.learning.reset(msg["room_id"])
-                result = None
+                if action == "reset_learning":
+                    await manager.learning.reset(msg["room_id"])
+                    result = None
+                else:
+                    replay = manager.learning.recalculate(msg["room_id"])
             elif action == "export":
                 config = manager.config
             elif action == "import":
@@ -229,7 +235,18 @@ async def handle(hass, connection, msg):
                 elif action == "mode":
                     await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
                 result = _panel_state(manager, user)
-        if action == "manual_temperature":
+        if action == "recalculate_learning":
+            # Keep controls available during the query, even if the panel closes.
+            try:
+                results = await asyncio.shield(replay)
+            except asyncio.CancelledError:
+                if not replay.cancelled():
+                    raise
+                results = {}
+            result = results.get(msg["room_id"])
+            if result is None:
+                raise ValueError("Recalcul interrompu ou historique indisponible.")
+        elif action == "manual_temperature":
             # The controller handles this user service call like any other
             # manual override. Only the device state confirms the new target.
             await hass.services.async_call(

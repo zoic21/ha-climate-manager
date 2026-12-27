@@ -1892,6 +1892,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         labels = row.locator(".thermal-section > summary > span")
         titles = ["Chauffe", "Refroidissement", "Inertie après arrêt"]
         reset = row.get_by_role("button", name="Réinitialiser")
+        recalculate = row.get_by_role("button", name="Recalculer")
+        await expect(recalculate).not_to_be_visible()
         await expect(status).to_have_text("En attente")
         await expect(row.locator(":scope > .muted")).to_have_text(pending)
         await expect(sections).to_have_count(3)
@@ -1952,6 +1954,13 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         fractions = await bars.evaluate_all("""bars => bars.map(b =>
             b.getBoundingClientRect().width / b.parentElement.getBoundingClientRect().width)""")
         assert fractions == pytest.approx([1, 1, 1, 1, 0.12], abs=0.005)
+        await recalculate.click()
+        await expect(row.locator("footer [role=status]")).to_contain_text(
+            "Aucun cycle complet à recalculer"
+        )
+        await expect(bands.first).to_contain_text("7 cycles")
+        await expect(reset).to_be_enabled()
+        await fits(panel, editing=False)
         await expect(card).not_to_contain_text("Eau")
         await expect(card).not_to_contain_text("Autres pièces")
         model.interrupt("Stabilisation du mode maison")
@@ -2007,7 +2016,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row.locator(":scope > .muted")).to_have_text(pending)
         await expect(values).to_have_count(0)
         await expect(labels).to_have_text(titles)
-        await expect(row.locator("ha-button")).to_have_count(0)
+        await expect(reset).to_have_count(0)
+        await expect(recalculate).to_be_enabled()
         assert second.summary()["peaks"] == 3
         model = manager.learning.models["room_0"]
         model.interrupt()
