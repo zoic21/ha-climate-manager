@@ -29,7 +29,8 @@ _STARTUP_UNTIL = HassKey[datetime](f"{DOMAIN}_startup_until")
 STARTUP_DELAY = timedelta(seconds=60)
 # Publish partial results if another room's journal write is slow.
 MAX_BATCH_WAIT = 0.05
-MODE_WAIT = "En attente de stabilisation"
+DEVICE_WAIT = "En attente de stabilisation"
+MODE_WAIT = "Stabilisation du mode maison"
 DEVICE_FIELDS = (
     "hvac_modes",
     "supported_features",
@@ -399,7 +400,8 @@ class Controller:
         if mode and not changed and status["target"] != "off":
             ready = max(ready or 0, mode[1])
         if ready and not status["error"]:
-            status.update(error=MODE_WAIT, wait_until=ready)
+            reason = DEVICE_WAIT if key in self._ready_at else MODE_WAIT
+            status.update(error=reason, wait_until=ready)
         return changed, deadline
 
     async def _refresh(self, key):
@@ -518,7 +520,8 @@ class Controller:
                 pending="sent" in memory
                 and actual != memory["order"]
                 and stamp < memory["sent"] + CHECKS[-1],
-                fault=status["error"] not in (None, CONTACT_WAIT, MODE_WAIT),
+                fault=status["error"]
+                not in (None, CONTACT_WAIT, MODE_WAIT, DEVICE_WAIT),
             )
             if not self.enabled or status["manual"] or status["error"]:
                 status.pop("preheat", None)

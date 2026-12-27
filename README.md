@@ -174,6 +174,8 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Utiliser **Analyse → une pièce → Détails** pour consulter les valeurs. Aucun cycle de test n’est lancé.
 
+Le statut **En attente**, **En apprentissage** ou **Opérationnel** dépend des mesures acquises. Si l’observation est suspendue, **Détails** en indique la raison. Lors d’un changement du mode maison, Climate Manager attend 60 secondes. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
+
 **Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. La vitesse affichée en direct suit ensuite chaque relevé. Une sonde de pièce configurée remplace la mesure du thermostat.
 
 | Mesure | Calcul |

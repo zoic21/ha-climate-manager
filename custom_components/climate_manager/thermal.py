@@ -307,10 +307,13 @@ class RoomModel:
         self.history = {key: _restore(saved.get(key), key) for key in SERIES}
         self.interrupt()
 
-    def interrupt(self, *, pending=False):
+    def interrupt(self, reason=None, *, pending=False):
+        """Stop the live observation without changing the saved measurements."""
+        self.pause_reason = reason
         self.previous = self.rest = self.check = self.slow_heating = None
         if not pending:
             self.heating = None
+        return False
 
     def prepend(self, past, *, heating_only):
         """Join Recorder and live data without counting an ongoing cycle twice."""
@@ -408,8 +411,9 @@ class RoomModel:
         if previous and point.time - previous.time > MAX_GAP:
             self.interrupt()
             previous = None
+        self.pause_reason = None
         if point.heating is None:
-            self.interrupt()
+            self.interrupt("Activité du thermostat inconnue")
             self.previous = point
             return False
         changed = False
@@ -442,7 +446,7 @@ class RoomModel:
         cooling = self.history["cooling"]
         heating_table = _rates(rows, True)
         cooling_table = _rates(cooling, False)
-        point = self.previous
+        point = self.previous if not self.pause_reason else None
         current = (
             _forecast(heating_table, point.gap) if point and point.heating else None
         )
@@ -473,6 +477,8 @@ class RoomModel:
             "ready": 0.5 in heating_table and heating_table[0.5]["confidence"] != "low",
             "started": self.heating.start.time if self.heating and point else None,
             "live_heat": self.heating.live(point) if self.heating and point else None,
+            "observing": point is not None,
+            "pause_reason": self.pause_reason,
             "activity_known": bool(point and point.heating is not None),
             "recent": rows[-6:],
         }

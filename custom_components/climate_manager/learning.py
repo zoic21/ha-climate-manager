@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, device_key
+from .controller import DEVICE_WAIT, MODE_WAIT
 from .preheat import Comfort
 from .thermal import MAX_GAP, Reading, RoomModel
 
@@ -82,38 +83,66 @@ def _activity(state):
     return ACTIVITY.get(action) if isinstance(action, str) else None
 
 
+def _contact_reason(state):
+    if not state or state.state not in ("on", "off"):
+        return "Contact indisponible"
+    return "Fenêtre ouverte" if state.state == "on" else None
+
+
 def _observe(model, room, config, get, stamp, decision, *, live=False):
     """Apply identical eligibility rules to Recorder and live readings."""
+    if not decision:
+        return model.interrupt("En attente du pilotage")
+    if decision.get("enabled") is False:
+        return model.interrupt("Pilotage global désactivé")
+    if decision.get("manual") is not False:
+        return model.interrupt("Pilotage manuel")
+    if decision.get("contact"):
+        return model.interrupt(decision["contact"])
+    error = decision.get("error")
+    if error == DEVICE_WAIT:
+        return model.interrupt("Stabilisation du thermostat")
+    if decision.get("fault") or (error and error != MODE_WAIT):
+        return model.interrupt(error or "Défaut de pilotage")
+
+    for entity in room["contacts"]:
+        if reason := _contact_reason(get(entity)):
+            return model.interrupt(reason)
     climate = get(room["climate"])
-    if (
-        not climate
-        or climate.state != "heat"
-        or not decision
-        or decision.get("manual") is not False
-        or decision.get("enabled") is False
-        or decision.get("error")
-        or decision.get("fault")
-        or decision.get("contact")
-        or any(
-            not (state := get(entity)) or state.state != "off"
-            for entity in room["contacts"]
-        )
-    ):
-        model.interrupt()
-        return False
+    if not climate or climate.state in MISSING:
+        return model.interrupt("Thermostat indisponible")
+    if climate.state != "heat":
+        return model.interrupt("Thermostat hors mode chauffage")
     target = _degrees(decision.get("target"))
     actual = _degrees(climate.attributes.get("temperature"))
     if target is None or actual is None:
-        model.interrupt()
-        return False
+        return model.interrupt("Consigne indisponible")
+    mode_transition = error == MODE_WAIT or model.pause_reason == MODE_WAIT
     if decision.get("pending") or actual != target or decision.get("actual") != target:
         # Never integrate the acknowledgement delay or split a continued run.
-        model.interrupt(pending=_activity(climate) is True)
-        return False
-    point = _reading(room, config, get, stamp, target, live)
+        return model.interrupt(
+            error or "Confirmation de la consigne en attente",
+            pending=not mode_transition and _activity(climate) is True,
+        )
+    point, reason = _reading(room, config, get, stamp, target, live)
     if point is None:
-        model.interrupt()
-        return False
+        return model.interrupt(reason)
+
+    # A house mode change holds commands for one minute. Keep the last
+    # confirmed reading only while the same physical interval continues.
+    if mode_transition:
+        previous = model.previous
+        if not (
+            previous
+            and point.heating is not None
+            and previous.heating == point.heating
+            and previous.target == target
+            and stamp - previous.time <= MAX_GAP
+        ):
+            model.interrupt(error)
+        if error == MODE_WAIT:
+            model.pause_reason = MODE_WAIT
+            return False
     return model.observe(point)
 
 
@@ -121,16 +150,20 @@ def _reading(room, config, get, stamp, target, live):
     climate = get(room["climate"])
     probe = room.get("temperature_sensor")
     source = get(probe) if probe else climate
-    if not climate or climate.state in MISSING or not source:
-        return None
+    if not climate or climate.state in MISSING:
+        return None, "Thermostat indisponible"
+    if not source:
+        return None, "Sonde d’ambiance indisponible"
     air = (
         _sensor(get, probe)
         if probe
         else _degrees(climate.attributes.get("current_temperature"))
     )
     reported = source.last_reported if live else source.last_updated
-    if air is None or not -20 <= air <= 60 or stamp - reported.timestamp() > MAX_GAP:
-        return None
+    if air is None or not -20 <= air <= 60:
+        return None, "Température ambiante indisponible"
+    if stamp - reported.timestamp() > MAX_GAP:
+        return None, "Température ambiante non actualisée depuis plus de 45 min"
     return Reading(
         stamp,
         air,
@@ -138,7 +171,7 @@ def _reading(room, config, get, stamp, target, live):
         _activity(climate),
         _sensor(get, config.get(OUTDOOR)),
         min(stamp, reported.timestamp()),
-    )
+    ), None
 
 
 def _replay_day(hass, config, specs, models, states, start, end):
@@ -181,6 +214,8 @@ def _replay_day(hass, config, specs, models, states, start, end):
 
 
 def _live_state(model):
+    if model.pause_reason:
+        return model.pause_reason
     point = model.previous
     return (
         (
@@ -327,14 +362,19 @@ class Learning:
                 state = event.data["new_state"]
                 keys = watched[entity]
                 # Do not lose brief openings when several events are coalesced.
-                if (
-                    not state
-                    or state.state in MISSING
-                    or (entity.startswith("binary_sensor.") and state.state != "off")
-                ):
+                reason = None
+                if entity.startswith("binary_sensor."):
+                    reason = _contact_reason(state)
+                elif not state or state.state in MISSING:
+                    reason = (
+                        "Thermostat indisponible"
+                        if entity.startswith("climate.")
+                        else "Température ambiante indisponible"
+                    )
+                if reason:
                     dirty = False
                     for key in keys:
-                        self.models[key].interrupt()
+                        self.models[key].interrupt(reason)
                         dirty |= self.comfort[key].interrupt()
                     if dirty:
                         self.changed()
@@ -360,7 +400,7 @@ class Learning:
                 and (previous.get("preheat") or {}).get("due") == due
             ):
                 return None
-            reading = _reading(
+            reading, _ = _reading(
                 room, self.manager.config, self.hass.states.get, stamp, target, True
             )
             if reading is None or key in self.loading:
@@ -380,7 +420,7 @@ class Learning:
         ):
             return False
         get = self.hass.states.get
-        point = _reading(room, self.manager.config, get, stamp, target, True)
+        point, _ = _reading(room, self.manager.config, get, stamp, target, True)
         if not point or get(room["climate"]).state != "heat":
             return False
         active = previous.get("source") == "prestop"
@@ -417,7 +457,11 @@ class Learning:
 
     def sample(self, keys, stamp, *, refresh=False):
         ctrl = self.manager.ctrl
-        if not self.manager.active or ctrl.startup_until is not None:
+        if not self.manager.active:
+            return
+        if ctrl.startup_until is not None:
+            for key in keys:
+                self.models[key].interrupt("Démarrage de Home Assistant")
             return
         dirty = update = False
         for key in keys:
@@ -439,7 +483,9 @@ class Learning:
             if status.get("source") == "prestop":
                 # Once comfort is restored, never alternate setpoints for this slot.
                 self.last_stop[key] = status["next"]
-            if self.comfort[key].rows:
+            if self.comfort[key].rows and not (
+                model.pause_reason == MODE_WAIT and model.previous
+            ):
                 dirty |= self.comfort[key].observe(stamp, status, model.previous)
             if self.plans.get(key) != status.get("preheat"):
                 self.plans[key] = status.get("preheat")
@@ -475,7 +521,6 @@ class Learning:
             key: {
                 **model.summary(),
                 "loading": key in self.loading,
-                "observing": model.previous is not None,
                 "preheat": {
                     **self.comfort[key].summary(),
                     "plan": self.plans.get(key),

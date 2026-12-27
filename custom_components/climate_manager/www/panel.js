@@ -344,12 +344,12 @@ const confidence = { low: "faible", medium: "moyenne", high: "élevée" };
 
 function roomProgress(data, status, air, device, now, time) {
   const { target } = status;
-  const paused = status.contact || (status.manual && "Pilotage manuel") ||
+  const paused = data.pause_reason || status.contact || (status.manual && "Pilotage manuel") ||
     (status.enabled === false && sources.disabled) || status.error;
   if (paused || !data.observing || !Number.isFinite(air) || !Number.isFinite(target)) {
     return {
       glyph: "pause-circle-outline", label: "Observation en pause", title: paused || "En attente de mesures",
-      description: "L’observation reprend en Auto, avec une mesure récente, les ouvrants fermés et la consigne confirmée.",
+      description: data.count ? "Les cycles déjà mesurés sont conservés." : "L’observation reprendra automatiquement dès que possible.",
     };
   }
 

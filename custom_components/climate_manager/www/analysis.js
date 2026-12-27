@@ -108,7 +108,9 @@ const css = `
 .thermal .learning-status{display:flex;gap:5px;align-items:center;line-height:1.4;margin-top:2px}
 .learning-status ha-icon{flex:none}
 .learning-status.ready,.learning-total .ready{color:color-mix(in srgb,var(--success-color) 65%,var(--primary-text-color))}
-.learning-status.warning{color:var(--error-color)}
+.thermal-room>summary>.thermal-warning{grid-column:1/-1;color:var(--error-color)}
+.thermal-pause{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:14px;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
+.thermal-pause ha-icon{flex:none;--mdc-icon-size:18px}
 .learning-status.collecting{color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
 .heat-view .totals{display:flex;justify-content:end;align-items:center;gap:8px;white-space:nowrap}
 .heat-view .totals strong{font-weight:500}
@@ -336,22 +338,19 @@ function learningStatus(data) {
   const status = (text, glyph, hint, state = "") => ({ text, glyph: "mdi:" + glyph, hint, state });
   if (!data) return status("Indisponible", "alert-circle-outline");
   if (data.loading) return status("Chargement…", "history");
-  if (data.slow_heating) return status("Chauffe insuffisante", "alert-outline",
-    "Vérifiez le circuit de chauffage et la vanne.", "warning");
-  if (!data.observing)
-    return status("En pause", "pause-circle-outline", "Vérifiez le mode Auto, les ouvrants et la sonde.");
-  if (!data.activity_known)
-    return status("Activité inconnue", "help-circle-outline", "Le thermostat ne signale pas son activité.");
-  if (data.external_gain)
-    return status("Apport de chaleur", "weather-sunny", "La pièce se réchauffe au repos. Mesure écartée.");
   if (data.ready) return status("Opérationnel", "check-circle-outline",
     "Prévision disponible pour les écarts déjà appris.", "ready");
-  if (data.live_heat && data.live_heat.speed == null)
-    return status("En cours", "progress-clock", "Mesure dès +0,5 °C ou 15 min de chauffe.", "collecting");
   if (!data.count)
     return status("En attente", "clock-outline", "Première mesure dès +0,5 °C ou 15 min de chauffe.");
   return status("En apprentissage", "progress-clock",
     "La prévision s’affine à chaque cycle.", "collecting");
+}
+
+function observationNote(data) {
+  if (data?.loading) return null;
+  if (data?.pause_reason) return "Observation suspendue · " + data.pause_reason;
+  if (data?.external_gain) return "La pièce se réchauffe au repos. Mesure écartée.";
+  return null;
 }
 
 function showLearning(panel, host, signal, ui, room) {
@@ -463,15 +462,16 @@ function showLearning(panel, host, signal, ui, room) {
     const { text, glyph, state, hint } = learningStatus(data);
     const forecast = data.current;
     const live = liveRise(data.live_heat);
-    let message = live || state === "ready" ? null : hint;
+    const observation = observationNote(data);
+    let message = live || observation || state === "ready" ? null : hint;
     if (forecast) {
       message = "Consigne vers " + clock.format(forecast.arrival * 1000) + " · Confiance " + ui.confidence[forecast.confidence];
     }
-    if (data.slow_heating) message = hint;
+    if (data.slow_heating) message = "Chauffe insuffisante · Vérifiez le circuit de chauffage et la vanne.";
     const summary = el("summary", "",
       el("small", "learning-status " + state, icon(glyph), text),
       el("span", "thermal-toggle", "Détails", icon("mdi:chevron-down")),
-      live, message ? el("span", "muted", message) : null,
+      live, message ? el("span", data.slow_heating ? "thermal-warning" : "muted", message) : null,
       el("span", "thermal-overview",
         live && data.count === 1 && data.live_heat.speed != null ? null : stat("Chauffe médiane", data.speed, rate),
         stat(data.cooling_now == null ? "Refroidissement médian" : "Refroidissement estimé", data.cooling_now ?? data.cooling, rate),
@@ -487,6 +487,8 @@ function showLearning(panel, host, signal, ui, room) {
       ...data.recent.slice().reverse().map((r) =>
         stat(when.format(r.started * 1000), minutes(r.minutes) + " · " + rate(r.speed)))) : null;
     const details = el("details", "thermal-room", summary, el("div", "thermal-body",
+      observation ? el("div", "thermal-pause",
+        icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
       counts,
       el("div", "thermal-groups", rates(true, data.heating), rates(false, data.cooling_by_gap),
         data.peaks ? group("Après l’arrêt", stat("Délai du pic", data.lag, minutes),
@@ -606,7 +608,8 @@ function showHeating(panel, host, signal, ui) {
       status.label = "Apprentissage · " + room.name + " · " + text;
       status.querySelector("ha-icon").icon = glyph;
       status.hidden = false;
-      tip.replaceChildren(el("strong", "", text), ...(hint ? [el("span", "", hint)] : []));
+      const info = data?.slow_heating ? "Chauffe insuffisante" : observationNote(data) || hint;
+      tip.replaceChildren(el("strong", "", text), ...(info ? [el("span", "", info)] : []));
     }
     total.classList.toggle("ready", !missing && !loading && ready > 0);
     total.textContent = missing ? "Indisponible" : loading ? "Chargement…"

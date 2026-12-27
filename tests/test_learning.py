@@ -1,19 +1,23 @@
 """Thermal learning against timed observations, real HA events and Recorder."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from math import ceil
 
 import pytest
+from benchmark_conditions import room as make_room
 from benchmark_conditions import setup_rooms
 from homeassistant.components.recorder import get_instance
+from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from test_integration import request
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.const import OUTDOOR
+from custom_components.climate_manager.controller import DEVICE_WAIT, MODE_WAIT
 from custom_components.climate_manager.learning import (
     _degrees,
+    _observe,
     learning_store,
 )
 from custom_components.climate_manager.thermal import (
@@ -401,6 +405,134 @@ def test_outdoor_optional_and_legacy_config_import():
         assert _degrees(value, unit) is None
 
 
+def sample(model, minute, air, *, action="heating", target=20, age=0, **flags):
+    stamp = DAY + minute * MINUTE
+    climate = State(
+        "climate.room",
+        "heat",
+        {"temperature": target, "current_temperature": air, "hvac_action": action},
+        last_updated=datetime.fromtimestamp(stamp - age * MINUTE, UTC),
+    )
+    return _observe(
+        model,
+        {"climate": climate.entity_id, "contacts": []},
+        {},
+        {climate.entity_id: climate}.get,
+        stamp,
+        {"target": target, "actual": target, "manual": False, **flags},
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"action": "idle"},
+        {"action": None},
+        {"target": 21},
+        {"pending": True},
+        {"actual": 19},
+        {"fault": True},
+        {"manual": True},
+        {"enabled": False},
+        {"age": 46},
+        {"contact": "Fenêtre ouverte"},
+        {"error": DEVICE_WAIT},
+    ],
+)
+def test_unconfirmed_interval_is_never_bridged_during_mode_wait(change):
+    m = RoomModel()
+    sample(m, 0, 18)
+    sample(m, 4, 18.3, error=MODE_WAIT)
+    assert m.heating is not None
+    sample(m, 4.5, 18.4, **{"error": MODE_WAIT, **change})
+    assert m.heating is None
+    sample(m, 5, 18.5)
+    assert m.heating.start.time == DAY + 5 * MINUTE
+    assert m.summary()["count"] == 0
+
+
+def test_mode_change_does_not_consume_heat_before_confirmation():
+    m = RoomModel()
+    sample(m, 0, 18)
+    sample(m, 5, 18.5, error=MODE_WAIT)
+    assert not m.summary()["count"] and not m.summary()["observing"]
+    sample(m, 6, 18.6)
+    assert m.summary()["speed"] == 6 and m.summary()["count"] == 1
+    sample(m, 8, 18.7, error=MODE_WAIT)
+    sample(m, 9, 18.8, target=21, pending=True)
+    assert not m.heating
+    assert m.pause_reason == "Confirmation de la consigne en attente"
+    sample(m, 10, 19, target=21)
+    assert m.heating.start.time == DAY + 10 * MINUTE
+
+
+def test_hold_rechecks_activity_before_resuming_and_preserves_a_continuous_rest():
+    m = RoomModel()
+    sample(m, 0, 18)
+    sample(m, 4, 18.3, error=MODE_WAIT)
+    sample(m, 5, 18.5, action="idle")
+    assert not m.summary()["count"]
+    rest = m.rest
+    sample(m, 15, 18.6, action="idle", error=MODE_WAIT)
+    sample(m, 16, 18.6, action="idle")
+    assert m.rest is rest and not m.pause_reason
+
+
+@pytest.mark.asyncio
+async def test_house_mode_hold_preserves_learning_in_all_rooms(
+    climate_server, monkeypatch
+):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass) + [make_room(7)]
+    for item in rooms:
+        item["rules"] = []
+        item["profiles"]["away"]["temperature"] = 18
+        hass.states.async_set(
+            item["climate"],
+            "heat",
+            {
+                "temperature": 18,
+                "current_temperature": 17.7,
+                "hvac_action": "heating",
+                "hvac_modes": ["heat", "off"],
+                "supported_features": 1,
+            },
+        )
+    hass.states.async_set("input_select.mode", "Présent")
+    await manager.replace(
+        0, {**manager.config, "rooms": rooms, "mode_entity": "input_select.mode"}
+    )
+    await hass.async_block_till_done()
+
+    learning = manager.learning
+    start = dt_util.utcnow().timestamp() - 12 * MINUTE
+    for model in learning.models.values():
+        for day in range(7):
+            rise(model, day)
+        model.observe(Reading(start, 16.7, 18, True))
+        model.observe(Reading(start + 6 * MINUTE, 17.2, 18, True))
+    hass.states.async_set("input_select.mode", "Absent")
+    await hass.async_block_till_done()
+    for data in learning.summary().values():
+        assert data["ready"] and data["count"] == 8
+        assert data["pause_reason"] == "Stabilisation du mode maison"
+        assert not data["observing"] and data["live_heat"] is None
+    assert all(not status["fault"] for status in manager.ctrl.status.values())
+
+    now = dt_util.now() + timedelta(seconds=61)
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    await manager.ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    for data in learning.summary().values():
+        assert data["observing"] and data["pause_reason"] is None
+        assert data["started"] == start and data["count"] == 8 and data["ready"]
+        assert data["recent"][-1]["gain"] == 1
+        assert data["live_heat"]["minutes"] == pytest.approx(12, abs=0.1)
+
+
 @pytest.mark.asyncio
 async def test_live_observation_is_separate_from_commands(climate_server):
     hass, entry, _ = climate_server
@@ -454,6 +586,7 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     assert model.heating is None
     assert len(orders) == 1 and orders[0]["temperature"] == 20
     assert ctrl.status[key]["pending"]
+    assert model.pause_reason == "Confirmation de la consigne en attente"
     await manager.replace(
         manager.revision, {**manager.config, OUTDOOR: "sensor.garden2"}
     )
@@ -472,17 +605,24 @@ async def test_live_observation_is_separate_from_commands(climate_server):
     hass.states.async_set("sensor.wall", "unavailable")
     await hass.async_block_till_done()
     assert not model.heating and not model.previous
+    assert model.pause_reason == "Température ambiante indisponible"
     hass.states.async_set("sensor.wall", "19.2")
     await hass.async_block_till_done()
-    assert model.previous.air == 19.2
+    assert model.previous.air == 19.2 and model.pause_reason is None
+    await ctrl.async_enable(False)
+    await hass.async_block_till_done()
+    assert model.pause_reason == "Pilotage global désactivé"
+    await ctrl.async_enable(True)
+    await hass.async_block_till_done()
+    assert model.pause_reason is None
     hass.states.async_set("binary_sensor.window", "on")
     await hass.async_block_till_done()
-    assert not model.previous
+    assert not model.previous and model.pause_reason
     hass.states.async_set("binary_sensor.window", "off")
     await hass.async_block_till_done()
     await manager.ctrl.async_mode(key, True)
     await hass.async_block_till_done()
-    assert not model.previous
+    assert not model.previous and model.pause_reason == "Pilotage manuel"
     assert len(orders) == 1
     for i, m in enumerate(manager.learning.models.values()):
         rise(m, 1, 35 + i)
