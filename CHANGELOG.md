@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.16
+
+- Dans **Analyse → Apprentissage thermique**, les trois sections affichent leur nom et la valeur disponible sur une seule ligne. Les nombres de cycles et de mesures restent visibles par tranche dans les détails de chauffe et de refroidissement.
+- La liste « Dernières chauffes » et la phrase « La prévision s’affine à chaque cycle » disparaissent. La vitesse du cycle en cours reste disponible dans **Pièces → Informations**.
+- Les calculs et les données d’apprentissage sont conservés.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.2.0-dev.15
 
 - Dans **Analyse**, la fiche de la pièce indique l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible.

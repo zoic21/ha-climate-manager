@@ -1850,16 +1850,15 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             sections.nth(i).locator(":scope > summary") for i in range(3)
         ]
         values = row.locator(".thermal-section > summary > strong")
-        counts = row.locator(".thermal-section > summary small")
+        labels = row.locator(".thermal-section > summary > span")
+        titles = ["Chauffe", "Refroidissement", "Inertie après arrêt"]
         reset = row.get_by_role("button", name="Réinitialiser")
         await expect(status).to_have_text("En attente")
         await expect(row.locator(":scope > .muted")).to_have_text(pending)
         await expect(sections).to_have_count(3)
         await expect(opened).to_have_count(0)
         await expect(values).to_have_text(["0,16 °C/h"])
-        await expect(counts).to_have_text(
-            ["Aucun cycle", "Médiane · 1 mesure", "Aucun arrêt"]
-        )
+        await expect(labels).to_have_text(titles)
         await expect(reset).not_to_be_visible()
         await expect(card).not_to_contain_text("—")
         await fits(panel, editing=False)
@@ -1876,7 +1875,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         ]
         manager.learning.changed()
         await expect(values).to_have_text(["0,16 °C/h", "+0,7 °C"])
-        await expect(inertia).to_contain_text("3 arrêts")
+        await expect(labels).to_have_text(titles)
         metrics = row.locator(".thermal-inertia .thermal-metrics")
         await expect(metrics).to_be_hidden()
         await inertia.click()
@@ -1890,9 +1889,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(status).to_have_text("Opérationnel")
         await expect(opened).to_have_count(0)
         await expect(values).to_have_text(["2,67 °C/h", "0,32 °C/h", "0 °C"])
-        await expect(counts).to_have_text(
-            ["Médiane · 7 cycles", "Médiane · 1 mesure", "1 arrêt"]
-        )
+        await expect(labels).to_have_text(titles)
+        await expect(row.locator("summary small")).to_have_count(0)
         await heating.click()
         await cooling.click()
         tables = row.locator(".thermal-rates")
@@ -1907,6 +1905,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await expect(tables.last).to_contain_text("Écart intérieur − extérieur")
         await expect(tables.last).to_contain_text("10 à 15 °C")
+        await expect(tables.last.locator(".thermal-band small")).to_have_text(
+            "1 mesure"
+        )
         # A single cooling band uses the same scale as all four heating bands.
         bars = row.locator(".thermal-bar > span")
         fractions = await bars.evaluate_all("""bars => bars.map(b =>
@@ -1941,18 +1942,16 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         manager.learning.changed()
         await expect(pause).to_have_count(0)
         await fits(panel, editing=False)
-        await row.get_by_text("Dernières chauffes", exact=True).click()
-        recent = row.locator(".thermal-extra strong")
-        await expect(recent).to_have_count(6)
-        await expect(recent.first).to_have_text("45 min · 2,67 °C/h")
+        await expect(row).not_to_contain_text("Dernières chauffes")
+        await expect(row.locator("details")).to_have_count(3)
         model.interrupt()
         now = time.time()
         model.observe(Reading(now - 1860, 18, 20, True))
         manager.learning.changed()
-        await expect(recent.first).to_be_visible()
         await expect(row.locator(".thermal-eta")).to_contain_text(
             "Température cible atteinte vers"
         )
+        await expect(bands.first).to_be_visible()
         await expect(row).to_contain_text("Confiance moyenne")
         model.observe(Reading(now, 18, 20, True))
         manager.learning.changed()
@@ -1968,9 +1967,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(status).to_have_text("En attente")
         await expect(row.locator(":scope > .muted")).to_have_text(pending)
         await expect(values).to_have_count(0)
-        await expect(counts).to_have_text(
-            ["Aucun cycle", "Aucune mesure", "Aucun arrêt"]
-        )
+        await expect(labels).to_have_text(titles)
         await expect(row.locator("ha-button")).to_have_count(0)
         assert second.summary()["peaks"] == 3
         model = manager.learning.models["room_0"]
@@ -1984,19 +1981,22 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         model.observe(Reading(start + 6 * 60, 18.8, 22, True))
         manager.learning.changed()
         await expect(values).to_have_text(["5 °C/h"])
-        await expect(heating).to_contain_text("Médiane · 1 cycle")
+        await expect(bands.first.locator("small")).to_have_text("1 cycle")
         await fits(panel, editing=False)
         for minute, air in [(35, 19.5), (70, 20.5)]:
             model.observe(Reading(start + minute * 60, air, 22, True))
         manager.learning.changed()
-        await expect(heating).to_contain_text("Médiane · 1 cycle")
         await expect(bands).to_have_count(5)
         await expect(bands.first).to_be_visible()
-        # The median uses completed measurement windows. The history also
-        # exposes the latest reading of the same cycle without counting it twice.
+        await expect(bands.locator("small")).to_have_text(["1 cycle"] * 5)
         await expect(values).to_have_text(["1,9 °C/h"])
-        await row.get_by_text("Dernières chauffes", exact=True).click()
-        await expect(recent).to_have_text(["70 min · 1,89 °C/h"])
+        await expect(row).not_to_contain_text("Dernières chauffes")
+        model.observe(Reading(start + 71 * 60, 20.5, 22, False))
+        manager.learning.changed()
+        await expect(values).to_have_text(["1,86 °C/h"])
+        await expect(status).to_have_text("En apprentissage")
+        await expect(row.locator(":scope > .muted")).to_have_count(0)
+        await expect(card).not_to_contain_text("La prévision s’affine")
         await fits(panel, editing=False)
         await back.click()
         await expect(total).to_have_text("Apprentissage 0/3 pièces")
