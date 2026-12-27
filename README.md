@@ -70,7 +70,7 @@ Dans le profil, cocher une ou plusieurs situations sous **Utiliser ce profil**. 
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
-Dans un volet, **Valider** met à jour le brouillon. Fermer le volet sans valider abandonne la saisie en cours. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon.
+Dans un volet, **Valider** met à jour le brouillon. Fermer le volet sans valider abandonne la saisie en cours. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon. Les commandes de l’accueil sont alors désactivées. **Reprendre** permet de retrouver les modifications. En cas de conflit avec une autre modification, **Recharger** propose d’abandonner le brouillon pour récupérer la configuration à jour.
 
 Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Lui seul applique les changements de configuration en attente, y compris ceux des autres onglets. Depuis **Pièces**, la fiche reste ouverte après l’enregistrement. Pour abandonner tout le brouillon, choisir **⋮ → Annuler les modifications** dans la fiche.
 
@@ -97,7 +97,7 @@ Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, 
 
 Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ou la pastille bleue de la vanne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
-Dans **Réglages → Mesures**, choisir si besoin une sonde de température et une sonde d’humidité, puis valider et enregistrer. Laisser un champ vide pour détecter automatiquement le capteur de ce type sur l’appareil du thermostat. Cette détection exige un seul capteur correspondant. Les deux choix sont indépendants et ne changent aucune règle de chauffage.
+Dans **Réglages → Mesures**, choisir si besoin une sonde de température et une sonde d’humidité, puis valider et enregistrer. Laisser un champ vide pour détecter automatiquement le capteur de ce type sur l’appareil du thermostat. Cette détection exige un seul capteur correspondant. Les deux choix sont indépendants et ne changent aucune règle de chauffage. Un avertissement signale quand un changement de thermostat, de sonde de température ou de contacts d’ouverture remettra à zéro l’apprentissage de la pièce et le suivi de ses anticipations à l’enregistrement.
 
 Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et la ligne d’humidité disparaît.
 
@@ -174,11 +174,11 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Aucun cycle de test n’est lancé.
 
-Dans **Analyse**, choisissez une pièce pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Les sections **Chauffe**, **Refroidissement** et **Inertie après arrêt** sont repliées par défaut et s’ouvrent indépendamment. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
+Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Les sections **Chauffe**, **Refroidissement** et **Inertie après arrêt** sont repliées par défaut et s’ouvrent indépendamment. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
 
 Le statut **En attente**, **En apprentissage** ou **Opérationnel** dépend des mesures acquises. Si l’observation est suspendue, ouvrez une section pour en voir la raison. Lors d’un changement du mode maison, Climate Manager attend 60 secondes. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 
-**Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Dans **Pièces**, ouvrez **Informations** sur la fiche de la pièce pour consulter la vitesse du cycle en cours. Une sonde de pièce configurée remplace la mesure du thermostat.
+**Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Dans **Pièces**, ouvrez **Informations** sur la fiche de la pièce pour consulter la vitesse du cycle en cours. Une sonde de pièce configurée remplace la mesure du thermostat. Si sa mesure initiale était déjà plus ancienne que la durée écoulée jusqu’au premier relevé de chauffe, le calcul repart de ce relevé frais.
 
 | Mesure | Calcul |
 | --- | --- |
@@ -190,9 +190,9 @@ Chaque cycle fournit **une vitesse par tranche**, calculée sur son temps cumul�
 
 **Prévision.** Climate Manager additionne les durées des tranches restant à parcourir. Par exemple, 0,5 °C à 2 °C/h puis 0,5 °C à 1 °C/h demandent 15 + 30 = 45 minutes. Une tranche inconnue ou de vitesse nulle ou négative empêche de donner une heure d’arrivée. La prévision est recalculée à chaque nouveau relevé. La confiance dépend du nombre de cycles et de la dispersion des vitesses. Le statut **Opérationnel** indique que le dernier demi-degré est fiable. Un écart plus grand peut encore demander d’autres cycles.
 
-**Chauffe insuffisante.** Avec une référence fiable pour le prochain demi-degré, le contrôle attend la durée prévue plus 10 minutes, avec un minimum de 30 minutes. Une hausse inférieure à un tiers du demi-degré sur une mesure récente déclenche l’alerte. Elle ne modifie aucune consigne.
+**Chauffe insuffisante.** Avec une référence fiable pour le prochain demi-degré, le contrôle attend la durée prévue plus 10 minutes, avec un minimum de 30 minutes. Une hausse inférieure à un tiers du demi-degré sur une mesure récente déclenche l’alerte. Une fois le contrôle lancé, passer juste sous 0,5 °C d’écart ne suffit pas à l’annuler. Dans la liste **Analyse**, un triangle orange signale l’alerte sans changer le nombre de pièces opérationnelles. L’alerte ne modifie aucune consigne.
 
-**Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Au premier chargement et lors du passage au calcul par tranches, Climate Manager peut relire les sept derniers jours de l’historique Home Assistant. Les anciens cycles globaux sont remplacés par des mesures reconstituées lorsque les relevés le permettent. Les refroidissements et les arrêts compatibles sont conservés. Une réinitialisation efface uniquement les apprentissages et le suivi de l’anticipation de cette pièce, sans nouvelle relecture.
+**Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Au premier chargement et lors du passage au calcul par tranches, Climate Manager peut relire les sept derniers jours de l’historique Home Assistant. Les anciens cycles globaux sont remplacés par des mesures reconstituées lorsque les relevés le permettent. Les refroidissements et les arrêts compatibles sont conservés. Une erreur de relecture de Recorder déclenche une nouvelle tentative au prochain chargement. Si une chauffe déjà mesurée est encore active à la reprise dans les 45 minutes, elle continue de compter pour un seul cycle. La période sans observations est exclue du calcul. Une réinitialisation efface uniquement les apprentissages et le suivi de l’anticipation de cette pièce, sans nouvelle relecture.
 
 ### Baisse anticipée
 
@@ -206,6 +206,7 @@ Dans **Pièces**, ouvrir la pièce puis **Pilotage → Anticipation de la chauff
 
 Avec l’option active, l’heure d’une hausse au planning devient l’heure de confort souhaitée. Si la pièce met habituellement 45 min à atteindre 21 °C dans les conditions actuelles, Climate Manager demande 21 °C à 6 h 15 pour un créneau à 7 h. Le planning conserve ses heures et la vanne sa régulation.
 
+- Pour les hausses et les baisses, une variante conditionnée par le planning standard est vérifiée à l’heure du changement. Les états futurs des capteurs externes restent inconnus.
 - Chaque tranche traversée doit avoir une vitesse positive et au moins cinq cycles indépendants, avec un écart absolu médian au plus égal à 25 % de la vitesse médiane. Une prévision au-delà de 4 h reste informative. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Le mode **Nuit** de la maison suspend l’anticipation jusqu’à la sortie effective du mode. Un profil **Nuit** du planning permet d’anticiper la hausse suivante. Aucun réveil à renseigner.

@@ -539,6 +539,95 @@ async def test_only_advance_a_scheduled_drop_in_auto(conditions_hass):
         p.conditions.close()
 
 
+def seed_coasting(model):
+    for i in range(5):
+        model.history["peaks"].append(dict(time=i, lag=20, gain=0.5))
+        model.history["cooling"].append(dict(time=i, air=21, outdoor=1, rate=0.4))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("drop", "expires", "expected"),
+    [
+        pytest.param(False, True, 18, id="preheat-expired"),
+        pytest.param(False, False, 21, id="preheat-valid"),
+        pytest.param(True, True, 21, id="prestop-expired"),
+        pytest.param(True, False, 18, id="prestop-valid"),
+    ],
+)
+async def test_anticipation_checks_the_variant_at_the_deadline(
+    conditions_hass, drop, expires, expected
+):
+    """The variant depends only on the fully predictable standard schedule."""
+    config = settings()
+    config["mode_entity"] = ""
+    room = config["rooms"][0]
+    room.update(contacts=[], preheat=not drop, prestop=drop)
+    fallback = "home" if drop else "idle"
+    variant = (
+        dict(start=0, end=420, target="home")
+        if drop
+        else dict(start=420, end=480, target="home")
+    )
+    room["plans"][0]["week"][0] = [
+        dict(start=0, end=420, target="night"),
+        dict(start=420, end=480, target=fallback if expires else "night"),
+    ]
+    room["plans"].append(
+        {
+            "name": "Spécial",
+            "conditions": [
+                {
+                    "condition": "state",
+                    "entity_id": "schedule.internal",
+                    "attribute": "target",
+                    "state": "night",
+                }
+            ],
+            "week": [[variant]] + [[] for _ in range(6)],
+        }
+    )
+    validate(config)
+    planner = Planner(config, room)
+    await planner.prepare(conditions_hass)
+    model = RoomModel()
+    for i in range(5):
+        rise(model, i, 45)
+    seed_coasting(model)
+    comfort = Comfort()
+
+    def predict(room, stamp, due, target, vacation, limit):
+        return comfort.plan(
+            stamp,
+            due,
+            target,
+            vacation,
+            limit,
+            lambda: model.predict(Reading(stamp, 19, target, False)),
+        )
+
+    def stop(room, stamp, change, target, following):
+        return model.can_coast(
+            Reading(stamp, 20.9, target, True, 1), change.timestamp() - stamp
+        )
+
+    def at(instant):
+        return planner.evaluate(
+            instant, conditions_hass.states.get, predict=predict, stop=stop
+        )[0]
+
+    try:
+        before = at(DUE - timedelta(minutes=15 if drop else 30))
+        assert before["plan"] == "Spécial"
+        assert planner.explain()["variants"] == [-1]
+        after = at(DUE)
+        assert after["plan"] == ("Standard" if expires else "Spécial")
+        assert after["target"] == expected
+        assert before["target"] == after["target"]
+    finally:
+        planner.conditions.close()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("probe", ["sensor.wall", ""])
 async def test_live_prestop_holds_after_echo_and_restores_comfort(
@@ -546,7 +635,8 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(
 ):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
-    r = setup_rooms(hass)[0]
+    r, other = setup_rooms(hass)[:2]
+    other["rules"] = []
     key, climate = r["id"], r["climate"]
     r.update(prestop=True, rules=[], temperature_sensor=probe)
     now = dt_util.now()
@@ -580,7 +670,11 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(
     hass.states.async_set("sensor.garden", "1")
     await manager.replace(
         0,
-        {**manager.config, "outdoor_temperature_sensor": "sensor.garden", "rooms": [r]},
+        {
+            **manager.config,
+            "outdoor_temperature_sensor": "sensor.garden",
+            "rooms": [r, other],
+        },
     )
     await hass.async_block_till_done()
     orders = []
@@ -591,15 +685,19 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(
     hass.services.async_register("climate", "set_temperature", record)
     model = manager.learning.models[key]
     assert manager.ctrl.status[key]["source"] == "schedule"
-    for i in range(5):
-        model.history["peaks"].append(dict(time=i, lag=20, gain=0.5))
-        model.history["cooling"].append(dict(time=i, air=21, outdoor=1, rate=0.4))
+    seed_coasting(model)
     await manager.ctrl.async_recalculate()
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["source"] == "prestop" and orders == [18]
     await manager.ctrl.async_recalculate()
     hass.states.async_set(
         climate, "heat", dict(attrs, temperature=18, hvac_action="idle")
+    )
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["source"] == "prestop" and orders == [18]
+    # Replacing listeners for an unrelated edit must preserve the early drop.
+    await manager.replace(
+        manager.revision, {**manager.config, "rooms": [r, {**other, "name": "Chambre"}]}
     )
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["source"] == "prestop" and orders == [18]

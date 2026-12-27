@@ -1,6 +1,7 @@
 """Thermal learning against timed observations, real HA events and Recorder."""
 
 import json
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from math import ceil
 
@@ -12,6 +13,7 @@ from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from test_integration import request
 
+from custom_components.climate_manager import learning
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.const import OUTDOOR
 from custom_components.climate_manager.controller import DEVICE_WAIT, MODE_WAIT
@@ -786,3 +788,173 @@ async def test_seed_from_recorder_once(climate_server, upgrade):
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.learning.replay is None
     assert entry.runtime_data.learning.summary()["room_0"]["count"] == 2
+
+
+def probe_sample(model, stamp, air, reported, heating):
+    room = {
+        "climate": "climate.room",
+        "temperature_sensor": "sensor.wall",
+        "contacts": [],
+    }
+    states = {
+        "climate.room": State(
+            "climate.room",
+            "heat",
+            {"hvac_action": "heating" if heating else "idle", "temperature": 20},
+            last_reported=datetime.fromtimestamp(stamp, UTC),
+        ),
+        "sensor.wall": State(
+            "sensor.wall",
+            str(air),
+            {"unit_of_measurement": "°C"},
+            last_reported=datetime.fromtimestamp(reported, UTC),
+        ),
+    }
+    _observe(
+        model,
+        room,
+        {},
+        states.get,
+        stamp,
+        {"target": 20, "actual": 20, "manual": False, "enabled": True},
+        live=True,
+    )
+
+
+def test_old_probe_value_does_not_make_a_five_second_forecast_reliable():
+    model = RoomModel()
+    for day in range(1, 6):
+        start = day * DAY
+        probe_sample(model, start, 19.5, start - 30 * MINUTE, True)
+        probe_sample(model, start + 5, 20, start + 5, False)
+    assert model.predict(Reading(7 * DAY, 19.5, 20, False)) is None
+
+
+def test_fresh_wall_probe_keeps_real_short_cycles():
+    model = RoomModel()
+    probe_sample(model, DAY, 18, DAY, True)
+    probe_sample(model, DAY + 12 * MINUTE, 19, DAY + 12 * MINUTE, False)
+    assert model.summary()["speed"] == 5
+
+
+def test_stale_wall_probe_restarts_the_window_at_the_fresh_sample():
+    model = RoomModel()
+    probe_sample(model, DAY, 18, DAY - 30 * MINUTE, True)
+    probe_sample(model, DAY + 5, 18.5, DAY + 5, True)
+    assert not model.summary()["count"]
+    probe_sample(model, DAY + 5 + 12 * MINUTE, 19.5, DAY + 5 + 12 * MINUTE, False)
+    assert model.summary()["speed"] == 5
+
+
+def test_compact_summary_matches_detail_for_each_learning_state():
+    model = RoomModel()
+    fields = {"count", "ready", "pause_reason", "external_gain", "slow_heating"}
+    for day in range(7):
+        if day:
+            rise(model, day)
+        if day == 6:
+            model.interrupt("Pilotage manuel")
+        full = model.summary()
+        assert model.summary(compact=True) == {k: full[k] for k in fields}
+
+
+def test_resume_excludes_the_offline_gap_and_stops_at_idle():
+    model = RoomModel()
+    model.observe(Reading(0, 19, 20, True))
+    model.observe(Reading(15 * MINUTE, 19.5, 20, True))
+    resumed = RoomModel(json.loads(json.dumps(model.history)))
+    resumed.observe(Reading(20 * MINUTE, 19.5, 20, True))
+    resumed.observe(Reading(35 * MINUTE, 20, 20, False))
+    (row,) = resumed.summary()["recent"]
+    assert row["minutes"] == 30
+    assert row["rates"] == {"0.5": 2, "1.0": 2}
+    assert "durations" not in row
+    after_idle = RoomModel(resumed.history)
+    after_idle.observe(Reading(36 * MINUTE, 19.5, 20, True))
+    after_idle.observe(Reading(51 * MINUTE, 20, 20, False))
+    assert after_idle.summary()["count"] == 2
+
+
+def test_replay_does_not_duplicate_live_cycles():
+    past, live = RoomModel(), RoomModel()
+    rise(past, 1)
+    rise(past, 2)
+    rise(live, 2)
+    rise(live, 3)
+    live.prepend(past, heating_only=False)
+    assert [row["started"] for row in live.history["heating"]] == [
+        DAY,
+        2 * DAY,
+        3 * DAY,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("air", "slow"), [(19.5, True), (19.6, True), (19.7, False), (20, False)]
+)
+def test_slow_heat_keeps_its_initial_reference(air, slow):
+    model = RoomModel()
+    for i in range(5):
+        rise(model, i, 45)
+    t = 7 * DAY
+    model.observe(Reading(t, 19.5, 20, True))
+    assert model.check[0] == t + 30 * MINUTE
+    model.observe(Reading(t + 15 * MINUTE, air, 20, True))
+    model.observe(Reading(t + 31 * MINUTE, air, 20, True))
+    assert bool(model.slow_heating) == slow
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_one_heat_run_cannot_unlock_preheat_by_restoring_history(restore):
+    """Simulate a single continuous 75-minute rise, with optional model reloads."""
+    model = RoomModel()
+    for i in range(5):
+        start = DAY + i * 15 * MINUTE
+        model.observe(Reading(start, round(19.5 + i * 0.1, 1), 20, True))
+        model.observe(Reading(start + 15 * MINUTE, round(19.6 + i * 0.1, 1), 20, True))
+        if restore and i < 4:
+            model = RoomModel(deepcopy(model.history))
+    summary = model.summary()
+    assert summary["count"] == 1 and not summary["ready"]
+    assert summary["recent"][0]["minutes"] == 75
+    assert summary["speed"] == 0.4
+    assert model.predict(Reading(2 * DAY, 19.5, 20, False)) is None
+
+
+@pytest.mark.asyncio
+async def test_transient_recorder_failure_allows_a_retry(climate_server, monkeypatch):
+    """An initial Recorder exception should not mark the backfill as complete."""
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    await manager.replace(0, {**manager.config, "rooms": setup_rooms(hass)[:1]})
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await learning_store(hass, entry.entry_id).async_remove()
+    original = learning._replay_day
+    calls = []
+
+    def fail_once(*args):
+        calls.append(args[-2])
+        if len(calls) == 1:
+            raise RuntimeError("Simulated transient Recorder failure")
+        return original(*args)
+
+    monkeypatch.setattr(learning, "_replay_day", fail_once)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    observer = entry.runtime_data.learning
+    assert observer.replay
+    await observer.replay
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert observer.data()["room_0"]["backfill"] == "all"
+    rise(observer.models["room_0"], 1)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    replay = entry.runtime_data.learning.replay
+    if replay:
+        await replay
+    await hass.async_block_till_done()
+    assert len(calls) == 8
+    assert not entry.runtime_data.learning.backfill
+    assert entry.runtime_data.learning.summary()["room_0"]["count"] == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.learning.replay is None

@@ -20,8 +20,8 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .conditions import number
-from .const import DOMAIN
-from .engine import CHECKS, CONTACT_WAIT, MISSING, Planner, control
+from .const import DOMAIN, OUTDOOR
+from .engine import CHECKS, MISSING, Planner, control
 from .strategy import Command, Decision, setpoint
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,7 +114,22 @@ class Controller:
 
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
+        same_context = all(
+            self.config.get(k) == previous.config.get(k)
+            for k in ("mode_entity", "return_entity", OUTDOOR)
+        )
         for key in kept:
+            planner, old = self.planners[key], previous.planners[key]
+            if same_context and planner.room == {
+                **old.room,
+                "name": planner.room["name"],
+            }:
+                planner.rule_delays = old.rule_delays.copy()
+                planner.last_stop = old.last_stop
+                if key in previous.status:
+                    self.status[key] = previous.status[key]
+                if key in previous._last_inputs:
+                    self._last_inputs[key] = previous._last_inputs[key]
             if key in previous._ready_at:
                 self._ready_at[key] = previous._ready_at[key]
             if (
@@ -400,8 +415,12 @@ class Controller:
         if mode and not changed and status["target"] != "off":
             ready = max(ready or 0, mode[1])
         if ready and not status["error"]:
-            reason = DEVICE_WAIT if key in self._ready_at else MODE_WAIT
-            status.update(error=reason, wait_until=ready)
+            device = key in self._ready_at
+            status.update(
+                wait_reason="device" if device else "mode",
+                error=DEVICE_WAIT if device else MODE_WAIT,
+                wait_until=ready,
+            )
         return changed, deadline
 
     async def _refresh(self, key):
@@ -498,6 +517,7 @@ class Controller:
             if not self._active:
                 return
             if key in self._blocked:
+                status.pop("wait_reason", None)
                 status["error"] = (
                     "Journal inaccessible. Vérifiez le stockage puis réactivez Auto."
                 )
@@ -520,8 +540,7 @@ class Controller:
                 pending="sent" in memory
                 and actual != memory["order"]
                 and stamp < memory["sent"] + CHECKS[-1],
-                fault=status["error"]
-                not in (None, CONTACT_WAIT, MODE_WAIT, DEVICE_WAIT),
+                fault=status["error"] is not None and "wait_reason" not in status,
             )
             if not self.enabled or status["manual"] or status["error"]:
                 status.pop("preheat", None)
@@ -533,6 +552,8 @@ class Controller:
                 status["wait_until"] = None
                 status["contact"] = None
                 status["window"] = None
+            if status["source"] == "prestop":
+                planner.last_stop = status["next"]
             for field in ("profile", "next_profile"):
                 profile = planner.room["profiles"].get(status[field])
                 status[field + "_name"] = profile["name"] if profile else None

@@ -30,6 +30,8 @@ from .thermal import MAX_GAP, Reading, RoomModel
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
 ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
+# Older Recorder events only contain the display text.
+LEGACY_WAITS = {DEVICE_WAIT: "device", MODE_WAIT: "mode"}
 
 
 def learning_store(hass, entry_id):
@@ -100,9 +102,10 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     if decision.get("contact"):
         return model.interrupt(decision["contact"])
     error = decision.get("error")
-    if error == DEVICE_WAIT:
+    wait = decision.get("wait_reason") or LEGACY_WAITS.get(error)
+    if wait == "device":
         return model.interrupt("Stabilisation du thermostat")
-    if decision.get("fault") or (error and error != MODE_WAIT):
+    if decision.get("fault") or (error and wait != "mode"):
         return model.interrupt(error or "Défaut de pilotage")
 
     for entity in room["contacts"]:
@@ -117,12 +120,16 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     actual = _degrees(climate.attributes.get("temperature"))
     if target is None or actual is None:
         return model.interrupt("Consigne indisponible")
-    mode_transition = error == MODE_WAIT or model.pause_reason == MODE_WAIT
+    mode_transition = wait == "mode" or model.mode_wait
     if decision.get("pending") or actual != target or decision.get("actual") != target:
         # Never integrate the acknowledgement delay or split a continued run.
+        # HA can deliver the valve's combined setpoint/idle echo before the
+        # controller has cleared its pending flag.
+        activity = _activity(climate)
+        echo = decision.get("pending") and actual == target and activity is False
         return model.interrupt(
             error or "Confirmation de la consigne en attente",
-            pending=not mode_transition and _activity(climate) is True,
+            pending=not mode_transition and (activity is True or echo),
         )
     point, reason = _reading(room, config, get, stamp, target, live)
     if point is None:
@@ -140,7 +147,8 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
             and stamp - previous.time <= MAX_GAP
         ):
             model.interrupt(error)
-        if error == MODE_WAIT:
+        if wait == "mode":
+            model.mode_wait = True
             model.pause_reason = MODE_WAIT
             return False
     return model.observe(point)
@@ -239,13 +247,13 @@ class Learning:
         self.models = {}
         self.comfort = {}
         self.plans = {}
-        self.last_stop = {}
         self.rooms = {}
         self.listeners = []
         self.watch = None
         self.replay = None
         self.loading = set()
-        self.upgrading = set()
+        # Persist the scope until a successful replay, including across shutdowns.
+        self.backfill = {}
         self.config = None
 
     async def start(self):
@@ -277,7 +285,6 @@ class Learning:
             if source:
                 specs[key] = (self.rooms[key], source)
         if not specs or DATA_INSTANCE not in hass.data:
-            self.upgrading.clear()
             self.loading.clear()
             self.changed()
             return
@@ -307,13 +314,12 @@ class Learning:
             for key, model in models.items():
                 current = self.models.get(key)
                 if current is originals[key]:
-                    current.prepend(model, heating_only=key in self.upgrading)
+                    current.prepend(model, heating_only=self.backfill[key] == "heating")
+                    self.backfill.pop(key)
         except Exception:
             _LOGGER.exception(
                 "Historique thermique indisponible, poursuite en temps réel"
             )
-        # A cancelled replay should be tried again on the next startup.
-        self.upgrading.clear()
         self.loading.clear()
         self.changed()
 
@@ -333,27 +339,31 @@ class Learning:
                 comfort[key] = self.comfort[key]
             else:
                 self.loading.discard(key)
-                self.upgrading.discard(key)
+                self.backfill.pop(key, None)
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
                     history = saved.get("history")
                     models[key] = RoomModel(history)
                     if isinstance(history, dict) and "heating" not in history:
-                        self.upgrading.add(key)
-                        self.loading.add(key)
+                        self.backfill[key] = "heating"
+                    elif saved.get("backfill") in ("all", "heating"):
+                        self.backfill[key] = saved["backfill"]
                     comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
                     comfort[key] = Comfort()
                     if stored is not None and saved is None:
-                        self.loading.add(key)
+                        self.backfill[key] = "all"
+                if key in self.backfill:
+                    self.loading.add(key)
             for entity in _watched(room):
                 watched[entity].add(key)
         self.config, self.rooms, self.models = config, rooms, models
         self.comfort = comfort
         self.plans.clear()
-        self.last_stop.clear()
         self.loading.intersection_update(rooms)
+        for key in self.backfill.keys() - rooms.keys():
+            del self.backfill[key]
         if watched:
 
             @callback
@@ -431,7 +441,7 @@ class Learning:
             ):
                 return False
         elif (
-            self.last_stop.get(key) == change.isoformat()
+            self.manager.ctrl.planners[key].last_stop == change.isoformat()
             or previous.get("pending")
             or previous.get("target") != target
             or _degrees(get(room["climate"]).attributes.get("temperature")) != target
@@ -480,12 +490,7 @@ class Learning:
                 refresh and model.heating is not None
             )
             status = ctrl.status.get(key, {})
-            if status.get("source") == "prestop":
-                # Once comfort is restored, never alternate setpoints for this slot.
-                self.last_stop[key] = status["next"]
-            if self.comfort[key].rows and not (
-                model.pause_reason == MODE_WAIT and model.previous
-            ):
+            if self.comfort[key].rows and not (model.mode_wait and model.previous):
                 dirty |= self.comfort[key].observe(stamp, status, model.previous)
             if self.plans.get(key) != status.get("preheat"):
                 self.plans[key] = status.get("preheat")
@@ -500,37 +505,34 @@ class Learning:
             key: {
                 "identity": _identity(self.rooms[key]),
                 "comfort": self.comfort[key].data(),
-                # If shutdown interrupts the upgrade, keep the old series and
-                # leave heating absent so Recorder can replay it on restart.
-                "history": {
-                    k: list(rows)
-                    for k, rows in model.history.items()
-                    if k != "heating" or key not in self.upgrading
-                },
+                "backfill": self.backfill.get(key),
+                "history": {k: list(rows) for k, rows in model.history.items()},
             }
             for key, model in self.models.items()
-            if key not in self.loading or key in self.upgrading
         }
 
     def changed(self):
         self.store.async_delay_save(self.data, 30)
         async_dispatcher_send(self.hass, SIGNAL)
 
-    def summary(self, room_id=None):
-        return {
-            key: {
-                **model.summary(),
-                "loading": key in self.loading,
-                "preheat": {
-                    **self.comfort[key].summary(),
-                    "plan": self.plans.get(key),
-                }
-                if self.rooms[key].get("preheat") or self.comfort[key].rows
-                else None,
-            }
-            for key, model in self.models.items()
-            if room_id is None or key == room_id
-        }
+    def summary(self, room_id=None, *, compact=False):
+        result = {}
+        for key, model in self.models.items():
+            if room_id is not None and room_id != key:
+                continue
+            data = model.summary(compact=compact)
+            data["loading"] = key in self.loading
+            if not compact:
+                data["preheat"] = (
+                    {
+                        **self.comfort[key].summary(),
+                        "plan": self.plans.get(key),
+                    }
+                    if self.rooms[key].get("preheat") or self.comfort[key].rows
+                    else None
+                )
+            result[key] = data
+        return result
 
     async def reset(self, key):
         if key not in self.models:
@@ -538,7 +540,7 @@ class Learning:
         self.models[key] = RoomModel()
         self.comfort[key] = Comfort()
         self.loading.discard(key)
-        self.upgrading.discard(key)
+        self.backfill.pop(key, None)
         if self.rooms[key].get("preheat") or self.rooms[key].get("prestop"):
             await self.manager.ctrl.async_recalculate(key)
         self.sample([key], dt_util.utcnow().timestamp())

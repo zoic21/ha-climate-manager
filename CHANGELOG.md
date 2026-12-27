@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.2.0-dev.17
+
+- Modifier une autre pièce conserve les délais des règles et les baisses anticipées en cours. Les anticipations tiennent compte de la variante applicable à l’heure prévue quand elle dépend du planning de la pièce.
+- L’apprentissage écarte les hausses attribuées à une ancienne mesure de sonde. Une chauffe courte reste mesurable dès +0,5 °C. Une reprise après redémarrage ne multiplie plus le nombre de cycles mesurés.
+- L’inertie reste mesurable quand la vanne confirme ensemble la baisse et l’arrêt. Une très faible hausse ne désactive plus trop tôt la détection de chauffe insuffisante. Si Recorder échoue, la relecture reprend au prochain chargement.
+- **Analyse** charge un résumé allégé pour la liste, signale une chauffe insuffisante avec un triangle orange et réserve les prévisions à aujourd’hui.
+- **Pièces** prévient avant la remise à zéro de l’apprentissage. Depuis l’accueil, **Reprendre** rouvre le brouillon. Les indicateurs Auto et Manuel suivent les changements externes. En cas de conflit, **Recharger** reste accessible sur mobile et ordinateur.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les données existantes sont conservées.
+
 ## 1.2.0-dev.16
 
 - Dans **Analyse → Apprentissage thermique**, les trois sections affichent leur nom et la valeur disponible sur une seule ligne. Les nombres de cycles et de mesures restent visibles par tranche dans les détails de chauffe et de refroidissement.

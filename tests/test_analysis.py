@@ -179,6 +179,13 @@ async def test_history(climate_server, monkeypatch, engine, width):
         rows = panel.locator(".heat-view .comparison-row")
         await expect(rows).to_have_count(len(rooms))
         await expect(rows.first.locator(".heat-track span").first).to_be_attached()
+        await expect(panel.locator(".heat-row .learning-status").first).to_be_visible()
+        assert any(
+            isinstance(msg, dict)
+            and msg.get("type") == "climate_manager/learning"
+            and msg.get("compact") is True
+            for msg in frames
+        )
         await fits(panel, editing=False)
         assert len(streams()) == 1
         assert urljoin(url + module, "analysis.js") in scripts
@@ -191,10 +198,12 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
         await rows.first.locator(".heat-track").click()
         await panel.locator("ha-chart-base").wait_for()
+        await expect(panel.locator(".thermal")).to_be_visible()
         begin = perf_counter()
         await panel.get_by_role("button", name="Jour précédent").click()
         chart = panel.locator("ha-chart-base")
         await panel.get_by_role("button", name="Chauffe · 1 h 00").wait_for()
+        await expect(panel.locator(".thermal")).to_have_count(0)
         await chart.locator("canvas").first.wait_for()
         assert await chart.locator("canvas").first.evaluate(
             "c => c.width >= c.clientWidth * 2 && c.height >= c.clientHeight * 2"

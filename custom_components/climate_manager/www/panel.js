@@ -37,6 +37,11 @@ const pilotState = (status) => {
   if (!status.enabled) return sources.disabled;
   return status.manual ? "Pilotage manuel" : "Pilotage actif";
 };
+// Same identity as learning._identity. Display names and contact order are cosmetic.
+const learningKey = (room) => JSON.stringify([
+  room.climate, room.temperature_sensor || "", [...(room.contacts || [])].sort(),
+]);
+const resetWarning = "L’apprentissage de cette pièce repartira de zéro à l’enregistrement.";
 const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0 });
 const climateRange = { min: 10, max: 25, step: 0.5 };
 const profile = (room, key) =>
@@ -478,6 +483,11 @@ h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{fon
 ha-card,article,.conditions{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
 ha-card{padding:20px}article{padding:14px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px)}
 main>ha-card,main>.row,main>.grid,main>ha-alert{margin-bottom:16px}
+main>ha-alert{display:block}
+.notice-action{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+.notice-action ha-button{flex:none}
+.notice-action ha-button::part(label){white-space:nowrap}
+.learning-form{display:grid;gap:10px}
 ha-button{max-width:100%;align-self:center;--mdc-icon-size:18px}
 ha-button::part(base){height:auto;min-height:44px;padding:8px 14px;box-sizing:border-box;gap:7px}
 ha-button::part(label){min-width:0;white-space:normal;line-height:1.3;overflow-wrap:anywhere}
@@ -571,7 +581,6 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .timeline{position:relative;margin:2px 0;overflow:visible}
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
-main>ha-alert.wait{display:block}
 .wait:not(.window-pill){color:var(--primary-text-color);--mdc-icon-size:18px}
 .next.wait>ha-icon,.next.wait>time{flex:none}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -806,7 +815,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.jsonEditors = new WeakSet();
     this.readings = new Map();
     this.adjustments = new Map();
-    this.dirtyTabs = new Set();
+    this.dirtyTabs = new Map();
   }
   get dirty() {
     return this.dirtyTabs.size > 0;
@@ -892,10 +901,10 @@ class ClimateManagerPanel extends HTMLElement {
           if (this.revision !== update.revision) {
             if (!this.dirty && !this.detail && !this.shadowRoot.querySelector("ha-dialog"))
               return this.reload();
-            this.message("Configuration modifiée ailleurs. Rechargez la dernière version.");
-            const reload = button("Recharger", () => this.reload(), "mdi:reload");
-            reload.slot = "action";
-            this.notice.append(reload);
+            if (!this.conflict) {
+              this.conflict = true;
+              this.message("Configuration modifiée ailleurs. Rechargez la dernière version.");
+            }
             return;
           }
           const plansChanged = this.tab === 2 && !this.focusRoom &&
@@ -903,7 +912,8 @@ class ClimateManagerPanel extends HTMLElement {
           this.status = update.status;
           this.startupUntil = update.startup_until;
           this.info?.update();
-          if (!this.dirty && !this.detail && (this.tab === 0 || plansChanged)) this.render();
+          this.updateHeading?.();
+          if (!this.detail && (this.tab === 0 || (!this.dirty && plansChanged))) this.render();
         },
         { type: "climate_manager/subscribe" },
       );
@@ -943,6 +953,8 @@ class ClimateManagerPanel extends HTMLElement {
       this.initialRoom = null;
     }
     this.detail = null;
+    if (this.conflict) this.notice.replaceChildren();
+    this.conflict = false;
     this.revision = data.revision;
     this.saved = data.config;
     this.analysisInfo = data.analysis;
@@ -953,7 +965,10 @@ class ClimateManagerPanel extends HTMLElement {
     this.errors.clear();
   }
   message(text) {
-    this.notice.textContent = text;
+    this.notice.replaceChildren(this.conflict
+      ? el("div", "notice-action", el("span", "", text),
+          button("Recharger", () => this.reload(), "mdi:reload"))
+      : text);
     this.notice.hidden = false;
     this.notice.scrollIntoView({ block: "nearest" });
   }
@@ -965,7 +980,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.drawer?.protect();
       return;
     }
-    this.dirtyTabs.add(this.tab);
+    this.dirtyTabs.set(this.tab, this.focusRoom ? this.config.rooms[this.index]?.id : null);
     this.save.hidden = false;
   }
   edit(fn) {
@@ -1005,6 +1020,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   commit() {
     if (this.detail || !this.dirtyTabs.has(this.tab) || !this.valid()) return;
+    if (this.conflict) return this.notice.scrollIntoView({ block: "nearest" });
     this.request(async () => {
       this.load(await this.call("save", { revision: this.revision, config: this.config }));
       // load() retains the room by ID. Let render() keep its scroll position.
@@ -1069,7 +1085,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (!this.main?.isConnected) this.layout();
     this.nav.route = { prefix: "", path: tabs[this.tab].path };
     this.syncPath(push);
-    this.notice.hidden = true;
+    this.notice.hidden = !this.conflict;
     this.updateSave();
     // A drawer and the room behind it share the same live, saved configuration.
     const savedRoom = this.tab === 1 && this.focusRoom
@@ -1094,8 +1110,18 @@ class ClimateManagerPanel extends HTMLElement {
     }
     this.drawer?.remove();
     this.drawer = null;
+    this.updateHeading = null;
     const lastScroll = this.page.scrollTop;
     this.main.replaceChildren(this.notice);
+    if (!this.detail && this.dirtyTabs.has(this.tab)) {
+      const resets = rooms.filter((r) => this.resetsLearning(r));
+      if (resets.length) this.main.append(alertBox(
+        resets.length === 1 && this.focusRoom && resets[0] === room
+          ? resetWarning
+          : "L’apprentissage repartira de zéro à l’enregistrement pour " + resets.map((r) => r.name).join(", ") + ".",
+        "warning",
+      ));
+    }
     if (this.detail)
       this.main.append(
         el(
@@ -1278,10 +1304,14 @@ class ClimateManagerPanel extends HTMLElement {
       if (this.startupUntil) banner.append(countdown(this.startupUntil));
       this.main.append(banner);
     }
-    if (this.dirty)
-      this.main.append(
-        note("Les décisions affichées correspondent à la dernière configuration enregistrée."),
-      );
+    if (this.dirty) {
+      const [[tab, id]] = this.dirtyTabs;
+      const index = this.config.rooms.findIndex((r) => r.id === id);
+      this.main.append(alertBox(el("div", "notice-action",
+        el("span", "", "Modifications en attente dans " + tabs[tab].name + ". Commandes de l’accueil désactivées."),
+        button("Reprendre", () => this.navigate(tab, index < 0 ? null : index), "mdi:arrow-right"),
+      ), "info"));
+    }
     const today = this.today();
     this.main.append(grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today))));
     if (!this.dirty || this.startupUntil) this.startClock(today);
@@ -1629,7 +1659,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.errors.clear();
       this.drawer.remove();
       this.drawer = null;
-      this.notice.hidden = true;
+      this.notice.hidden = !this.conflict;
       this.main.prepend(this.notice);
       this.updateSave();
       action();
@@ -1837,13 +1867,31 @@ class ClimateManagerPanel extends HTMLElement {
     });
     return el("div", "stepper", el("span", "", label), control);
   }
+  resetsLearning(room) {
+    const saved = this.saved.rooms.find((r) => r.id === room.id);
+    return saved && learningKey(saved) !== learningKey(room);
+  }
+  learningForm(room, fields, data, set) {
+    const warning = alertBox(resetWarning, "warning");
+    const update = (values) => {
+      const draft = { ...room };
+      for (const { name } of fields) draft[name] = values[name];
+      warning.hidden = !this.resetsLearning(draft);
+    };
+    update(data);
+    const form = this.form(fields, data, (values) => {
+      set(values);
+      update(values);
+    });
+    return el("div", "learning-form", form, warning);
+  }
   pilot(r, creating = false) {
     const data = { name: r.name, climate: r.climate };
     let stop = !!r.prestop, enabled = !!r.preheat, maximum = r.preheat_max ?? 2, advance = r.advance;
     this.openDetail(
       creating ? "Ajouter une pièce" : "Pilotage",
       () => [
-        this.form(
+        this.learningForm(r,
           [
             { name: "name", label: "Nom de la pièce", required: true, selector: { text: {} } },
             { ...entityField("climate", "Thermostat", "climate"), required: true },
@@ -1917,7 +1965,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.openDetail(
       "Mesures",
       () => [
-        this.form(fields, { ...draft }, (data) => { draft = data; }),
+        this.learningForm(r, fields, { ...draft }, (data) => { draft = data; }),
         note("Laissez vide pour détecter une sonde unique sur l’appareil du thermostat."),
       ],
       () => {
@@ -1943,7 +1991,7 @@ class ClimateManagerPanel extends HTMLElement {
         });
         minutes.hidden = !contacts.length;
         return [
-          this.form(
+          this.learningForm(r,
             [entityField("contacts", "Contacts d’ouverture", "binary_sensor", true)],
             { contacts },
             (data) => {
@@ -2321,25 +2369,29 @@ class ClimateManagerPanel extends HTMLElement {
     );
     plan.accessibleLabel = "Planning";
     plan.classList.add("plan-button");
-    const status = this.status[r.id];
     const pending = this.dirtyTabs.has(1) &&
       JSON.stringify(this.saved.rooms.find((room) => room.id === r.id)) !== JSON.stringify(r);
+    const subtitle = el("small");
+    const heading = this.roomHeading(r, this.roomChoices(), null, subtitle);
+    const mark = heading.querySelector(".room-symbol");
+    this.updateHeading = () => {
+      const status = this.status[r.id];
+      subtitle.classList.toggle("paused", pending || status?.enabled === false || !!status?.manual);
+      subtitle.textContent = pending ? "Modifications non enregistrées" : pilotState(status);
+      mark.style.setProperty("--room-color", temperatureColor(r.strategy, status?.target));
+    };
+    this.updateHeading();
     return el(
       "ha-card",
       "sheet-top room-settings",
-      this.roomHeading(
-        r,
-        this.roomChoices(),
-        temperatureColor(r.strategy, status?.target),
-        el("small", pending || status?.enabled === false ? "paused" : "",
-          pending ? "Modifications non enregistrées" : pilotState(status)),
-      ),
+      heading,
       el("div", "sheet-actions", plan, options),
     );
   }
   watchLearning(signal, roomId, receive, failed) {
     const request = { type: "climate_manager/learning" };
     if (roomId) request.room_id = roomId;
+    else request.compact = true;
     this.ha.connection.subscribeMessage((results) => {
       if (!signal.aborted) receive(results);
     }, request).then((stop) => {

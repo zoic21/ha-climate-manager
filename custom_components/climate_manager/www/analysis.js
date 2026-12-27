@@ -1,5 +1,9 @@
 // Loaded only in the Analysis tab. Recorder owns both retention and live updates.
 const DAY = 86400000;
+// Stable Recorder values. Non-negative values identify a failed condition.
+const outcome = {
+  match: -1, unavailable: -2, noSlot: -3, activating: -4, deactivating: -5, held: -6,
+};
 const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
 const numeric = (value) =>
@@ -111,6 +115,7 @@ const css = `
 .thermal-pause{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:14px;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
 .thermal-pause ha-icon{flex:none;--mdc-icon-size:18px}
 .learning-status.collecting{color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
+.heat-view .learning-status.warning{color:var(--orange-color,#ff9800)}
 .heat-view .totals{display:flex;justify-content:end;align-items:center;gap:8px;white-space:nowrap}
 .heat-view .totals strong{font-weight:500}
 .heat-view .totals small{text-align:right;min-width:42px}
@@ -144,9 +149,9 @@ const css = `
 .room-analysis{display:grid;align-items:start;gap:12px}
 .room-analysis .thermal{container-type:inline-size;gap:8px;font-variant-numeric:tabular-nums}
 @container(min-width:940px){
- .room-analysis{grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:auto auto 1fr;row-gap:0}
+ .room-analysis.live{grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:auto auto 1fr;row-gap:0}
  .room-analysis .thermal{grid-column:2;grid-row:1/-1;padding:16px}
- .room-analysis .analysis-body{margin-top:12px}
+ .room-analysis.live .analysis-body{margin-top:12px}
 }
 .thermal-header,.thermal-eta,.thermal-section>summary{display:flex;align-items:center;gap:10px}
 .thermal-header{justify-content:space-between;flex-wrap:wrap;gap:6px;padding-bottom:6px}
@@ -588,14 +593,15 @@ function showHeating(panel, host, signal, ui) {
       else if (data.ready) ready++;
       const { text, glyph, state, hint } = learningStatus(data);
       const { status, tip, room } = item;
-      item.learning = text;
+      const warning = !!data?.slow_heating;
+      item.learning = warning ? "Chauffe insuffisante" : text;
       updateLabel(item);
-      status.className = "learning-status " + state;
-      status.label = "Apprentissage · " + room.name + " · " + text;
-      status.querySelector("ha-icon").icon = glyph;
+      status.className = "learning-status " + (warning ? "warning" : state);
+      status.label = "Apprentissage · " + room.name + " · " + item.learning;
+      status.querySelector("ha-icon").icon = warning ? "mdi:alert" : glyph;
       status.hidden = false;
-      const info = data?.slow_heating ? "Chauffe insuffisante" : observationNote(data) || hint;
-      tip.replaceChildren(el("strong", "", text), ...(info ? [el("span", "", info)] : []));
+      const info = warning ? "Apprentissage · " + text : observationNote(data) || hint;
+      tip.replaceChildren(el("strong", "", item.learning), ...(info ? [el("span", "", info)] : []));
     }
     total.classList.toggle("ready", !missing && !loading && ready > 0);
     total.textContent = missing ? "Indisponible" : loading ? "Chargement…"
@@ -722,7 +728,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const notice = el("div");
   const layout = el("div", "room-analysis", el("ha-card", "history", top, notice, graph));
   host.replaceChildren(el("style", "", css), layout);
-  showLearning(panel, layout, signal, ui, room);
+  if (live) {
+    layout.classList.add("live");
+    showLearning(panel, layout, signal, ui, room);
+  }
   layout.append(body);
   const info = panel.analysisInfo[room.id];
   const decision =
@@ -1113,11 +1122,11 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const group = el("div", "checks", el("h3", "", title));
     items.forEach((item, j) => {
       const code = codes[j],
-        match = code === -1 || code === -5 || code === -6;
+        match = code === outcome.match || code === outcome.deactivating || code === outcome.held;
       const applied = match && (variant || s.source === "rule");
-      const label = code === -4 ? "Activation en attente"
-        : code === -6 ? "Maintenue"
-        : code === -5 ? "Désactivation en attente"
+      const label = code === outcome.activating ? "Activation en attente"
+        : code === outcome.held ? "Maintenue"
+        : code === outcome.deactivating ? "Désactivation en attente"
         : applied
         ? variant
           ? "Retenue"
@@ -1126,23 +1135,23 @@ export function showAnalysis(panel, room, host, signal, ui) {
           ? "Minimum atteint"
           : code == null
             ? "Non évaluée"
-            : code === -3
+            : code === outcome.noSlot
               ? "Hors créneau"
-              : code === -2
+              : code === outcome.unavailable
                 ? "Indisponible"
                 : "Non retenue";
       const data = el("div", "rule-info");
-      if (code === -4)
+      if (code === outcome.activating)
         data.append(note("Conditions remplies. Activation après " + item.activation + " min en continu."));
-      else if (code === -6)
+      else if (code === outcome.held)
         data.append(note("Condition indisponible. Maintien limité à " + item.deactivation + " min."));
-      else if (code === -5)
+      else if (code === outcome.deactivating)
         data.append(note("Conditions non remplies. Règle maintenue jusqu’à " + item.deactivation + " min en continu."));
-      else if (code === -3)
+      else if (code === outcome.noSlot)
         data.append(
           note("Aucun créneau explicite. Le profil de repli ne valide pas cette condition."),
         );
-      else if (code === -2) data.append(note("Entrée indisponible ou condition en erreur."));
+      else if (code === outcome.unavailable) data.append(note("Entrée indisponible ou condition en erreur."));
       else if (code == null) data.append(note("Évaluation arrêtée à la première correspondance."));
       else {
         const conditions = [item.conditions].flat().filter((c) => c.enabled !== false);

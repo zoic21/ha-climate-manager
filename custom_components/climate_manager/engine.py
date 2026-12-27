@@ -10,7 +10,17 @@ from hashlib import sha256
 from homeassistant.helpers.json import json_bytes
 from homeassistant.util.hass_dict import HassKey
 
-from .conditions import MISSING, Conditions, number
+from .conditions import (
+    ACTIVATING,
+    DEACTIVATING,
+    HELD_UNAVAILABLE,
+    MATCH,
+    MISSING,
+    NO_SLOT,
+    UNAVAILABLE,
+    Conditions,
+    number,
+)
 from .const import DOMAIN
 from .strategy import STRATEGIES, Command, Decision, resolve
 
@@ -96,7 +106,7 @@ def _outcomes(items):
     codes = []
     for _, test in items:
         codes.append(test.outcome)
-        if test.outcome == -1:
+        if test.outcome == MATCH:
             break
     return codes
 
@@ -112,6 +122,7 @@ class Planner:
         self.conditions = Conditions()
         self.rule_codes = []
         self.rule_delays = {}
+        self.last_stop = None
 
     async def prepare(self, hass):
         room = self.room
@@ -119,6 +130,7 @@ class Planner:
         # different delays for the same sensor.
         self.contacts = hass.data.setdefault(_CONTACTS, defaultdict(Contact))
         await self.conditions.prepare(hass, room)
+        self.uses_standard = any(test.slot for _, test in self.conditions.variants)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
         # A trace references positions in this exact set of rules, even across
         # unrelated configuration edits. Never publish templates or input states.
@@ -202,6 +214,7 @@ class Planner:
             direction = "Ouverture" if opening else "Fermeture"
             status.update(
                 error=CONTACT_WAIT,
+                wait_reason="contact",
                 wait_until=until,
                 contact=f"{direction} · {name}",
                 window={"name": name, "open": bool(opening)},
@@ -219,7 +232,7 @@ class Planner:
             check = copy(test) if preview else test
             matched = check.matches(get_state, slot)
             code = check.outcome
-            if code == -3:
+            if code == NO_SLOT:
                 # The required schedule slot has ended.
                 codes.append(code)
                 continue
@@ -235,7 +248,12 @@ class Planner:
                         active, due = matched, None
                     elif not preview:
                         deadlines.append(due)
-                        code = -4 if matched else (-6 if code == -2 else -5)
+                        if matched:
+                            code = ACTIVATING
+                        elif code == UNAVAILABLE:
+                            code = HELD_UNAVAILABLE
+                        else:
+                            code = DEACTIVATING
                 delays[index] = active, due
                 matched = active
             codes.append(code)
@@ -246,6 +264,33 @@ class Planner:
             # Drop timers for rules hidden by a higher priority match.
             self.rule_codes, self.rule_delays = codes, delays
         return selected
+
+    def _plan(self, at, get_state, *, preview=False):
+        """Resolve a variant without changing the live trace when previewing."""
+        plan = self.room["plans"][0]["name"]
+        standard = self.weeks[plan].current_next(at)
+        for variant, test in self.conditions.variants:
+            check = copy(test) if preview else test
+            if check.matches(get_state, standard[0]):
+                plan = variant["name"]
+                return plan, self.weeks[plan].current_next(at), standard
+        return plan, standard, standard
+
+    def _schedule(self, now, get_state, deadlines):
+        plan, slots, standard = self._plan(now, get_state)
+        self.standard, boundary, _ = standard
+        slot, change, following = slots
+        if boundary:
+            deadlines.append(boundary.timestamp())
+        if change:
+            deadlines.append(change.timestamp())
+        # A standard boundary can switch variants even if their own slots
+        # are constant. Preview only this predictable transition.
+        if self.uses_standard and boundary and (not change or boundary <= change):
+            future, next_slots, _ = self._plan(boundary, get_state, preview=True)
+            if future != plan:
+                change, following = boundary, next_slots[0]
+        return plan, slot, change, following
 
     def _preheat(
         self,
@@ -282,8 +327,10 @@ class Planner:
         current = decision
         if vacation:
             # Use the slot at arrival. Fixed advance is only a fallback.
-            week = self.weeks[status["plan"]]
-            following = week.current_next(datetime.fromtimestamp(due, now.tzinfo))[0]
+            _, arrival, _ = self._plan(
+                datetime.fromtimestamp(due, now.tzinfo), get_state, preview=True
+            )
+            following = arrival[0]
             base = self.scheduled(room["assignments"]["vacation"])
             current = self.strategy.decide(
                 room["profiles"], "vacation", *base, match, None
@@ -337,18 +384,7 @@ class Planner:
         if self.conditions.poll:
             deadlines.append((int(stamp) // 60 + 1) * 60)
 
-        plan = room["plans"][0]
-        slot, change, following = self.weeks[plan["name"]].current_next(now)
-        self.standard = slot
-        if change:
-            deadlines.append(change.timestamp())
-        for variant, test in self.conditions.variants:
-            if test.matches(get_state, slot):
-                plan = variant
-                slot, change, following = self.weeks[plan["name"]].current_next(now)
-                if change:
-                    deadlines.append(change.timestamp())
-                break
+        plan, slot, change, following = self._schedule(now, get_state, deadlines)
 
         next_profile, next_target = (
             self.scheduled(following) if change else (None, None)
@@ -358,7 +394,7 @@ class Planner:
         self.base = None
         self.closed = False
         status = {
-            "plan": plan["name"],
+            "plan": plan,
             "next": change.isoformat() if change else None,
             "next_profile": next_profile,
             "next_target": next_target,

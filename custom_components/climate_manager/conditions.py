@@ -25,6 +25,13 @@ from homeassistant.util import dt as dt_util
 
 INTERNAL = "schedule.internal"
 MISSING = (None, "unknown", "unavailable")
+# Wire values shared with Recorder and the panel. Non-negative values are indices.
+MATCH = -1
+UNAVAILABLE = -2
+NO_SLOT = -3
+ACTIVATING = -4
+DEACTIVATING = -5
+HELD_UNAVAILABLE = -6
 GROUPS = {
     "and": condition.AndConditionChecker,
     "or": condition.OrConditionChecker,
@@ -170,28 +177,28 @@ class _Rule:
         self.previous = None
         self.result = False
         # Index of the first failed top-level predicate. Do not run skipped checks.
-        self.outcome = -2
+        self.outcome = UNAVAILABLE
 
     def _evaluate(self, variables):
         for index, check in self.checks:
             if not check(variables=variables):
                 self.outcome = index
                 return False
-        self.outcome = -1
+        self.outcome = MATCH
         return True
 
     def _traced(self, variables):
         trace_clear()
         return self._evaluate(variables)
 
-    def _unavailable(self, reason=-2):
+    def _unavailable(self, reason=UNAVAILABLE):
         self.outcome = reason
         self.previous = None
         return False
 
     def matches(self, get, slot):
         if self.target and slot is None:
-            return self._unavailable(-3)
+            return self._unavailable(NO_SLOT)
         states = []
         try:
             for key, attr, numeric in self.inputs:

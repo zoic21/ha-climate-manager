@@ -16,7 +16,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 |---|---|---|
 | `climate_manager/get` | Aucun | Lire la vue d’ensemble ou, pour un administrateur, la configuration, la révision et les décisions. |
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
-| `climate_manager/learning` | `room_id` (chaîne, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
+| `climate_manager/learning` | `room_id` (chaîne, facultatif), `compact` (booléen, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
@@ -56,6 +56,8 @@ await stop();
 ### Suivre l’apprentissage thermique
 
 L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `room_id` limite le résultat à une pièce. L’objet est vide pour une pièce inconnue. Sans filtre, les clés sont les identifiants de toutes les pièces. Les températures sont en °C, les vitesses en °C/h, les durées en minutes et les dates en secondes Unix. Une valeur inconnue vaut `null`.
+
+Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `ready`, `count`, `pause_reason`, `external_gain` et `slow_heating`. Leur sens est identique dans les deux formats.
 
 | Champs par pièce | Signification |
 | --- | --- |
@@ -235,6 +237,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
 | `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
+| `wait_reason` | Champ facultatif identifiant une attente liée au mode maison (`mode`), au thermostat (`device`) ou aux ouvrants (`contact`). Les anciennes décisions restent lisibles. |
 | `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
 | `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
 | `window` | Ouvrant concerné par `contact`, sous la forme `{"name":"Baie du séjour","open":true}`, ou `null`. Le booléen `open` indique l’état lu. Si `source` vaut `window`, l’ouverture est confirmée et un éventuel `wait_until` concerne la stabilisation du thermostat. |

@@ -504,17 +504,22 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         await panel.get_by_role("button", name="Mesures").click()
         pickers = panel.locator(".drawer ha-entity-picker")
         await expect(pickers).to_have_count(2)
+        warning = panel.get_by_text("repartira de zéro", exact=False)
+        await expect(warning).to_be_hidden()
         for i, label, entity in [
-            (0, "Sonde murale", "sensor.wall"),
             (1, "Hygromètre mural", "sensor.wet"),
+            (0, "Sonde murale", "sensor.wall"),
         ]:
             await pickers.nth(i).click()
             await page.get_by_text(label, exact=True).last.click()
             await expect(pickers.nth(i)).to_have_js_property("value", entity)
+            await expect(warning).to_be_visible(visible=i == 0)
         await fits(panel)
         await panel.get_by_role("button", name="Valider", exact=True).click()
+        await expect(warning).to_be_visible()
         await panel.get_by_role("button", name="Enregistrer", exact=True).click()
         await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
+        await expect(warning).to_be_hidden()
         await expect(panel.locator(".room-settings")).to_be_visible()
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(measured).to_have_text("20,5 °C")
@@ -1264,8 +1269,13 @@ async def test_create_edit_and_compare(
             await page.mouse.up()
             assert await drawer.evaluate("el => el.clientWidth") == before_width
             assert await sheet_position() == original
-        await entity(panel.locator("ha-entities-picker"), "Fenêtre")
-        await panel.get_by_text("Fenêtre", exact=True).first.wait_for()
+        contacts = drawer.locator("ha-entities-picker")
+        await entity(contacts, "Fenêtre")
+        # The closing HA picker can retain a hidden copy of the search option.
+        await expect(drawer.locator("ha-input")).to_be_visible()
+        await expect(
+            contacts.get_by_text("Fenêtre", exact=True).filter(visible=True).first
+        ).to_be_visible()
         await fits(panel)
         await click("Valider")
         assert await sheet_position() == original
@@ -1639,9 +1649,17 @@ async def test_create_edit_and_compare(
         await section("Pilotage")
         await room_name.fill("Nouveau")
         await click("Valider")
+        await expect(panel.get_by_text("repartira de zéro", exact=False)).to_be_hidden()
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(card.get_by_role("switch")).to_be_disabled()
         await expect(button("Enregistrer")).to_be_hidden()
+        await expect(
+            panel.get_by_text("Modifications en attente dans Pièces", exact=False)
+        ).to_be_visible()
+        await click("Reprendre")
+        await expect(panel.locator(".room-settings")).to_contain_text("Nouveau")
+        await expect(button("Enregistrer")).to_be_visible()
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await click("Réglages")
         await expect(button("Enregistrer")).to_be_visible()
         await section("Pilotage")
@@ -1651,6 +1669,7 @@ async def test_create_edit_and_compare(
             "Configuration modifiée ailleurs", exact=False
         ).wait_for()
         await expect(room_name).to_have_value("Nouveau")
+        assert (await button("Recharger").bounding_box())["height"] < 65
         await click("Recharger")
         await dialog.get_by_role("button", name="Abandonner").click()
         await panel.get_by_text("Configurer le chauffage").wait_for()
@@ -1794,6 +1813,22 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         card = panel.locator(".thermal")
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
         await expect(states).to_have_text(["Opérationnel", "En attente", "En attente"])
+        model.slow_heating = "slow"
+        manager.learning.changed()
+        await expect(icons.first.locator("ha-icon")).to_have_js_property(
+            "icon", "mdi:alert"
+        )
+        await expect(
+            icons.first.get_by_role(
+                "button", name="Apprentissage · Séjour · Chauffe insuffisante"
+            )
+        ).to_be_visible()
+        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        model.slow_heating = None
+        manager.learning.changed()
+        await expect(icons.first.locator("ha-icon")).to_have_js_property(
+            "icon", "mdi:check-circle-outline"
+        )
         await expect(card).to_have_count(0)
         await expect(
             comparison.get_by_role("button", name=re.compile("^Séjour · Opérationnel"))
@@ -2199,6 +2234,10 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         await drawer.get_by_role("button", name="Fermer").click()
         await expect(panel.get_by_role("button", name="Enregistrer")).to_be_hidden()
         await expect(info).to_contain_text("Observation en pause")
+        await manager.ctrl.async_mode(key, True)
+        await expect(panel.locator(".room-settings small")).to_have_text(
+            "Pilotage manuel"
+        )
         await info.click()
         sent = [msg for msg in frames if isinstance(msg, dict)]
         streams = [msg for msg in sent if msg["type"] == "climate_manager/learning"]

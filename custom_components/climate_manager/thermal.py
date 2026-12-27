@@ -75,10 +75,13 @@ def _cooling_gap(air, outdoor):
     return 5 * ceil(round(air - outdoor, 3) / 5)
 
 
-def _rates(rows, heating):
+def _rates(rows, heating, *, final_only=False):
     samples = defaultdict(list)
     for row in rows:
-        if heating:
+        if final_only:
+            if (rate := row["rates"].get("0.5")) is not None:
+                samples[0.5].append((row["time"], rate))
+        elif heating:
             for upper, speed in row["rates"].items():
                 samples[float(upper)].append((row["time"], speed))
         elif row.get("air") is not None and (
@@ -119,15 +122,38 @@ class Heating:
     """One vote per uninterrupted heating cycle in each band it traverses."""
 
     start: Reading
+    cycle: float = field(init=False)
     window_time: float = field(init=False)
     window_air: float = field(init=False)
+    sample_age: float = field(init=False)
     totals: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        self.cycle = self.start.time
         self.reset_window(self.start)
+
+    def resume(self, row):
+        """Recover one vote per band. The unobserved gap contributes no heat or time."""
+        durations = row.get("durations")
+        if (
+            not isinstance(durations, dict)
+            or not 0 <= self.start.time - row["time"] <= MAX_GAP
+        ):
+            return
+        if durations.keys() != row["rates"].keys() or not all(
+            type(s) in (int, float) and isfinite(s) and s > 0
+            for s in durations.values()
+        ):
+            return
+        self.cycle = row["started"]
+        self.totals = {
+            float(k): (row["rates"][k] * seconds / HOUR, seconds)
+            for k, seconds in durations.items()
+        }
 
     def reset_window(self, point):
         self.window_time, self.window_air = point.time, point.air
+        self.sample_age = point.time - point.observed
 
     def _add(self, target, air, duration):
         gap = round(target - self.window_air, 9)
@@ -157,6 +183,14 @@ class Heating:
         before = max(previous.observed, self.window_time)
         if end <= self.window_time or end < previous.observed:
             return None
+        # If most of the measurement interval predates heating, its gain
+        # cannot be attributed to this run. Start at the first new report.
+        if self.sample_age > end - self.window_time:
+            if not self.totals:
+                self.start = point
+            self.reset_window(point)
+            return None
+        self.sample_age = 0
         if end - before > MAX_GAP:
             self.reset_window(point)
             return None
@@ -182,7 +216,7 @@ class Heating:
         gain = sum(d for d, _ in self.totals.values())
         seconds = sum(s for _, s in self.totals.values())
         return dict(
-            started=self.start.time,
+            started=self.cycle,
             time=self.window_time,
             gain=round(gain, 3),
             minutes=round(seconds / MINUTE, 2),
@@ -197,7 +231,7 @@ class Heating:
             minutes=elapsed / MINUTE,
             gain=gain,
             speed=round(gain * HOUR / elapsed, 2)
-            if self.totals and elapsed > 0
+            if self.totals and elapsed > 0 and self.window_time > self.start.time
             else None,
         )
 
@@ -290,7 +324,8 @@ def _restore(rows, series):
                 )
             ):
                 continue
-        valid.append(row)
+        # A live model closes its own last row. Never mutate the saved snapshot.
+        valid.append(row.copy())
     return valid
 
 
@@ -305,11 +340,17 @@ class RoomModel:
     def __init__(self, history=None):
         saved = history if isinstance(history, dict) else {}
         self.history = {key: _restore(saved.get(key), key) for key in SERIES}
+        self._restored = bool(self.history["heating"])
         self.interrupt()
 
     def interrupt(self, reason=None, *, pending=False):
         """Stop the live observation without changing the saved measurements."""
         self.pause_reason = reason
+        self.mode_wait = False
+        if pending and self.previous and self.previous.heating:
+            self.pending_heat = self.previous
+        elif not pending:
+            self.pending_heat = None
         self.previous = self.rest = self.check = self.slow_heating = None
         if not pending:
             self.heating = None
@@ -328,9 +369,12 @@ class RoomModel:
             past.observe(self.previous)
             self.heating = past.heating
         for series in ("heating",) if heating_only else SERIES:
-            self.history[series] = (past.history[series] + self.history[series])[
-                -MAX_RECORDS:
-            ]
+            earlier, live = past.history[series], self.history[series]
+            if live:
+                # A retry can cover time already learned during the first boot.
+                cutoff = live[0].get("started", live[0]["time"])
+                earlier = [row for row in earlier if row["time"] < cutoff]
+            self.history[series] = (earlier + live)[-MAX_RECORDS:]
 
     def _record(self, series, row):
         rows = self.history[series]
@@ -381,18 +425,20 @@ class RoomModel:
     def _check_heat(self, previous, point):
         """Freeze a reference at the start, before learning from this request."""
         self.slow_heating = None
-        if not point.heating or point.gap < 0.5:
+        if not point.heating:
             self.check = None
             return
-        if (
-            not previous
-            or not previous.heating
-            or previous.target != point.target
-            or previous.gap < 0.5
-        ):
+        starting = (
+            not previous or not previous.heating or previous.target != point.target
+        )
+        if starting:
             self.check = None
+        # The half degree is required to arm, not to keep a running check.
+        if self.check and point.air >= self.check[1]:
+            self.check = None
+        if not self.check and point.gap >= 0.5 and (starting or previous.gap < 0.5):
             rows = self.history["heating"]
-            if rows and rows[-1]["started"] == self.heating.start.time:
+            if rows and rows[-1]["started"] == self.heating.cycle:
                 rows = rows[:-1]
             forecast = _forecast(
                 _rates(rows, True), point.gap, round(point.gap - 0.5, 3)
@@ -412,13 +458,19 @@ class RoomModel:
             self.interrupt()
             previous = None
         self.pause_reason = None
+        self.mode_wait = False
         if point.heating is None:
             self.interrupt("Activité du thermostat inconnue")
             self.previous = point
             return False
         changed = False
+        rows = self.history["heating"]
         if previous and self.heating:
             if row := self.heating.measure(previous, point):
+                if point.heating:
+                    row["durations"] = {
+                        str(k): s for k, (_, s) in self.heating.totals.items()
+                    }
                 self._record("heating", row)
                 changed = True
         if self.rest and (observation := self.rest.observe(point)):
@@ -428,23 +480,45 @@ class RoomModel:
             self.rest = None
             if not self.heating:
                 self.heating = Heating(point)
+                if self._restored and rows:
+                    self.heating.resume(rows[-1])
             elif not previous or point.target != previous.target:
                 self.heating.reset_window(point)
         else:
             self.heating = None
+            if rows and rows[-1].pop("durations", None):
+                changed = True
             if not self.rest:
+                # A valve can acknowledge the new target and idle together.
+                # Never add the acknowledgement interval to the measured rise.
+                last = previous or self.pending_heat
                 self.rest = Rest(
-                    point, previous.target if previous and previous.heating else None
+                    point,
+                    last.target
+                    if last and last.heating and point.time - last.time <= MAX_GAP
+                    else None,
                 )
+        self.pending_heat = None
+        self._restored = False
         self._check_heat(previous, point)
         self.previous = point
         return changed
 
-    def summary(self):
+    def summary(self, *, compact=False):
         rows = self.history["heating"]
+        heating_table = _rates(rows, True, final_only=compact)
+        # Every usable path must at least cover the final half degree.
+        status = {
+            "count": len(rows),
+            "ready": 0.5 in heating_table and heating_table[0.5]["confidence"] != "low",
+            "external_gain": bool(self.rest and self.rest.external_gain),
+            "pause_reason": self.pause_reason,
+            "slow_heating": self.slow_heating,
+        }
+        if compact:
+            return status
         peaks = self.history["peaks"]
         cooling = self.history["cooling"]
-        heating_table = _rates(rows, True)
         cooling_table = _rates(cooling, False)
         point = self.previous if not self.pause_reason else None
         current = (
@@ -459,26 +533,23 @@ class RoomModel:
             cooling_table.get(_cooling_gap(point.air, point.outdoor)) if point else None
         )
         return {
-            "count": len(rows),
+            **status,
             "speed": _median(rows, "speed"),
             "heating": list(heating_table.values()),
             "cooling_by_gap": list(cooling_table.values()),
             "cooling": _median(cooling, "rate"),
             "cooling_now": round(band["rate"], 2) if band else None,
             "rests": len(cooling),
-            "external_gain": bool(self.rest and self.rest.external_gain),
             "peaks": len(peaks),
             "gain": _median(peaks, "gain"),
             "lag": _median(peaks, "lag"),
             "overshoot": _median(peaks, "overshoot"),
-            "slow_heating": self.slow_heating,
             "current": current,
-            # Every usable path must at least cover the final half degree.
-            "ready": 0.5 in heating_table and heating_table[0.5]["confidence"] != "low",
             "started": self.heating.start.time if self.heating and point else None,
             "live_heat": self.heating.live(point) if self.heating and point else None,
             "observing": point is not None,
-            "pause_reason": self.pause_reason,
             "activity_known": bool(point and point.heating is not None),
-            "recent": rows[-6:],
+            "recent": [
+                {k: v for k, v in row.items() if k != "durations"} for row in rows[-6:]
+            ],
         }

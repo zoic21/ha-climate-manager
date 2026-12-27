@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
+from benchmark_conditions import setup_rooms
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.util import dt as dt_util
@@ -17,6 +18,7 @@ from custom_components.climate_manager import manager as manager_module
 from custom_components.climate_manager.config_yaml import export_yaml, preview
 from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.manager import Manager
+from custom_components.climate_manager.thermal import MINUTE, Reading
 from custom_components.climate_manager.validation import validate
 
 
@@ -525,3 +527,104 @@ async def test_drying_survives_valve_and_humidity_outage(rig, config, monkeypatc
     assert controller.status["office"]["target"] == 18.5
     assert orders(journal) == ["set_temperature"]
     assert journal[-1][1]["temperature"] == 18.5
+
+
+def two_rooms(hass, manager):
+    rooms = setup_rooms(hass)[:2]
+    for room in rooms:
+        room["rules"] = []
+    orders = []
+
+    async def record(call):
+        orders.append((call.data["entity_id"], call.data["temperature"]))
+
+    hass.services.async_register("climate", "set_temperature", record)
+    return {**manager.config, "rooms": rooms}, orders
+
+
+async def rename_other_room(hass, manager):
+    config = deepcopy(manager.config)
+    config["rooms"][1]["name"] = "Chambre"
+    await manager.replace(manager.revision, config)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.asyncio
+async def test_unrelated_save_preserves_the_deactivation_deadline(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    config, orders = two_rooms(hass, manager)
+    room = config["rooms"][0]
+    valve, key = room["climate"], room["id"]
+    room["rules"] = [
+        {
+            "nom": "Séchage",
+            "temperature": 20,
+            "minimum": True,
+            "deactivation": 10,
+            "conditions": [
+                {
+                    "condition": "numeric_state",
+                    "entity_id": "sensor.humidity_0",
+                    "above": 57,
+                }
+            ],
+        }
+    ]
+    hass.states.async_set("sensor.humidity_0", "65")
+    hass.states.async_set(
+        valve, "heat", dict(hass.states.get(valve).attributes, temperature=20)
+    )
+    await manager.replace(0, config)
+    await hass.async_block_till_done()
+    lost = dt_util.now()
+    hass.states.async_set("sensor.humidity_0", "unavailable")
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["target"] == 20
+    assert not orders
+    await rename_other_room(hass, manager)
+    assert orders == []
+    assert manager.ctrl.status[key]["target"] == 20
+    # Evaluate either side of the original deadline without sleeping.
+    planner = manager.ctrl.planners[key]
+    for seconds, expected in ((599, 20), (601, 18)):
+        at = lost + timedelta(seconds=seconds)
+        assert planner.evaluate(at, hass.states.get)[0]["target"] == expected
+
+
+@pytest.mark.asyncio
+async def test_joint_idle_and_setpoint_echo_keeps_inertia(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    config, orders = two_rooms(hass, manager)
+    room = config["rooms"][0]
+    valve, key = room["climate"], room["id"]
+    room["profiles"]["idle"]["temperature"] = 21
+    attrs = dict(
+        hass.states.get(valve).attributes,
+        temperature=21,
+        current_temperature=20.9,
+        hvac_action="heating",
+    )
+    hass.states.async_set(valve, "heat", attrs)
+    await manager.replace(0, config)
+    await hass.async_block_till_done()
+    model = manager.learning.models[key]
+    assert model.heating
+    await manager.set_temperature(key, "idle", 18)
+    await hass.async_block_till_done()
+    assert orders == [(valve, 18)]
+    assert manager.ctrl.status[key]["pending"]
+    hass.states.async_set(
+        valve, "heat", dict(attrs, temperature=18, hvac_action="idle")
+    )
+    await hass.async_block_till_done()
+    assert manager.ctrl.status[key]["actual"] == 18
+    assert not manager.ctrl.status[key]["pending"]
+    # Continue with timestamped readings, without a real thirty-minute wait.
+    t = model.rest.start.time
+    model.observe(Reading(t + 10 * MINUTE, 21.2, 18, False))
+    model.observe(Reading(t + 31 * MINUTE, 21.1, 18, False))
+    assert model.summary()["gain"] == pytest.approx(0.3)
+    assert model.summary()["lag"] == 10
+    assert model.summary()["overshoot"] is None

@@ -85,6 +85,8 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "fault",
                     )
                 }
+                if "wait_reason" in status:
+                    attrs["wait_reason"] = status["wait_reason"]
                 if status.get("preheat") and status["source"] == "preheat":
                     attrs["preheat"] = status["preheat"]
                 elif status["source"] == "prestop":

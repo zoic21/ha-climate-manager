@@ -142,7 +142,11 @@ def register(hass):
 
 
 @ws.websocket_command(
-    {probatio.Required("type"): f"{DOMAIN}/learning", probatio.Optional("room_id"): str}
+    {
+        probatio.Required("type"): f"{DOMAIN}/learning",
+        probatio.Optional("room_id"): str,
+        probatio.Optional("compact"): bool,
+    }
 )
 @ws.require_admin
 @callback
@@ -153,7 +157,10 @@ def subscribe_learning(hass, connection, msg):
     def update():
         if connection.user.is_admin and (manager := hass.data.get(DOMAIN)):
             connection.send_event(
-                msg["id"], manager.learning.summary(msg.get("room_id"))
+                msg["id"],
+                manager.learning.summary(
+                    msg.get("room_id"), compact=msg.get("compact", False)
+                ),
             )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL, update)
