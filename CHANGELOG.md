@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.2.0-dev.19
+
+- Climate Manager distingue la montée en température du maintien près de la consigne. Après 30 minutes à consigne fixe, si les relevés restent à 0,2 °C ou moins de la cible et varient de 0,1 °C au maximum, le calcul retire le plateau depuis son début. La montée précédente reste acquise.
+- **Analyse** et **Pièces → Informations** indiquent **Maintien en température** à la place du temps restant. Le maintien seul ne compte pas comme un cycle de chauffe. Loin de la consigne, les stagnations et les baisses continuent de compter.
+- Les seuils de mesure des montées, les protections de l’anticipation et la détection de chauffe insuffisante restent inchangés.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Le calcul s’applique aux nouvelles mesures. Les cycles déjà enregistrés sont conservés sans recalcul.
+
 ## 1.2.0-dev.18
 
 - **Analyse** et **Pièces** affichent **Apprentissage terminé** dès cinq cycles distincts dans la tranche de 0 à 0,5 °C sous la consigne. Une baisse de confiance ne fait plus reculer le compteur des pièces.

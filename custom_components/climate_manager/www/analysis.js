@@ -461,6 +461,7 @@ function showLearning(panel, host, signal, ui, room) {
     const forecast = data.current;
     const observation = observationNote(data);
     let message = hint && !observation && (data.learned || !data.live_heat) ? note(hint) : null;
+    if (data.holding) message = note("Maintien en température");
     if (forecast) {
       message = el("div", "thermal-eta", icon("mdi:clock-outline"),
         el("span", "", "Température cible atteinte vers", el("small", "", "Confiance " + ui.confidence[forecast.confidence])),

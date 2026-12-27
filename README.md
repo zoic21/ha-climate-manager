@@ -184,11 +184,15 @@ Si l’observation est suspendue, ouvrez une section pour en voir la raison. Lor
 
 | Mesure | Calcul |
 | --- | --- |
-| Chauffe | Chaque mesure couvre la période depuis la précédente jusqu’à une hausse de 0,5 °C ou 15 minutes. Le temps et la variation sont répartis entre les tranches de 0,5 °C d’écart consigne–pièce, au prorata des degrés traversés. Les plateaux et les baisses comptent aussi. |
+| Chauffe | Chaque mesure couvre la période depuis la précédente jusqu’à une hausse de 0,5 °C ou 15 minutes. Le temps et la variation sont répartis entre les tranches de 0,5 °C d’écart consigne–pièce, au prorata des degrés traversés. Les stagnations et les baisses comptent aussi, sauf pendant un maintien confirmé. |
 | Inertie | Hausse et délai jusqu’au pic observé dans les 30 minutes après l’arrêt. Le dépassement suppose que la consigne soit restée identique au moment de l’arrêt. |
 | Refroidissement | Après 30 minutes au repos, perte rapportée à la durée réelle sur des intervalles d’au moins une heure. Avec la sonde extérieure facultative, les mesures sont regroupées par tranche de 5 °C d’écart intérieur–extérieur positif. |
 
 Chaque cycle fournit **une vitesse par tranche**, calculée sur son temps cumulé dans la tranche. Plusieurs relevés pendant une même chauffe affinent cette valeur. À l’arrêt, le dernier relevé complète un cycle déjà validé, même si le dernier intervalle est court. Les tableaux donnent la médiane des observations, avec un poids divisé par deux tous les 30 jours. Une hausse au repos est écartée du refroidissement. Pendant la chauffe, un apport solaire occasionnel pèse peu sur la médiane, mais des apports réguliers peuvent accélérer la vitesse apprise.
+
+**Maintien en température.** Si le thermostat chauffe toujours à consigne fixe, Climate Manager vérifie que tous les relevés restent à 0,2 °C ou moins de la cible pendant au moins 30 minutes. L’écart entre le minimum et le maximum doit rester inférieur ou égal à 0,1 °C. Une fois le maintien confirmé, le calcul retire la durée et les variations du plateau depuis son début. Par exemple, pour une consigne de 19 °C, une montée de 18,6 à 18,9 °C en 15 minutes conserve sa vitesse de **1,2 °C/h**, même si la pièce reste ensuite à 18,9 °C pendant deux heures.
+
+Pendant le maintien, **Analyse** et **Pièces → Informations** remplacent la prévision par **Maintien en température**. La durée de chauffe affichée sur le graphique continue de suivre l’activité réelle du thermostat. Si la chauffe commence déjà près de la cible, la première mesure reste en attente tant qu’un maintien est possible. Un maintien seul ne crée aucun cycle. Une reprise sans arrêt de la vanne complète le même cycle.
 
 **Prévision.** Climate Manager additionne les durées des tranches restant à parcourir. Par exemple, 0,5 °C à 2 °C/h puis 0,5 °C à 1 °C/h demandent 15 + 30 = 45 minutes. Une tranche inconnue ou de vitesse nulle ou négative empêche de donner une heure d’arrivée. La prévision est recalculée à chaque nouveau relevé. La confiance dépend du nombre de cycles et de la dispersion des vitesses. Une pièce peut donc afficher **Apprentissage terminé** et **Confiance faible**. Dans ce cas, l’heure estimée reste indicative et ne déclenche aucune chauffe anticipée.
 

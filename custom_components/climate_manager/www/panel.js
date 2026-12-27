@@ -363,6 +363,11 @@ function roomProgress(data, status, air, device, now, time) {
     description: "Vérifiez le circuit de chauffage et la vanne de cette pièce.",
   };
 
+  if (data.holding) return {
+    glyph: "thermometer", label: "Maintien en température", title: temp(air),
+    description: "Cette période est exclue du calcul de la vitesse de chauffe.",
+  };
+
   if (data.started != null) {
     if (air >= target) return {
       glyph: "check-circle-outline", label: "Consigne atteinte", title: temp(target),

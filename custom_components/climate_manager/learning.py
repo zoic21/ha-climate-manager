@@ -231,6 +231,7 @@ def _live_state(model):
             point.target,
             point.outdoor,
             point.heating,
+            bool(model.heating and model.heating.holding),
             model.slow_heating,
             bool(model.rest and model.rest.external_gain),
         )

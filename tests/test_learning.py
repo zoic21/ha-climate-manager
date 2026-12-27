@@ -179,6 +179,93 @@ def test_irregular_sampling_crosses_several_bands_and_interpolates():
     assert len({round(b["rate"], 6) for b in data["heating"]}) == 1
 
 
+@pytest.mark.parametrize("step", [5, 15])
+def test_plateau_keeps_the_rise_and_does_not_inflate_preheat(step):
+    model = RoomModel()
+    for day in range(5):
+        start = day * DAY
+        for minute in range(0, 121, step):
+            air = min(18.9, 18.6 + minute * 0.02)
+            model.observe(Reading(start + minute * MINUTE, air, 19, minute < 120))
+            if minute == 30:
+                assert not model.summary()["holding"]
+            if minute == 45:
+                data = model.summary()
+                assert data["holding"] and data["current"] is data["live_heat"] is None
+                assert data["recent"][-1]["minutes"] == 15
+        data = model.summary()
+        assert not data["holding"] and data["count"] == day + 1
+        assert data["speed"] == data["heating"][0]["rate"] == 1.2
+        assert data["recent"][-1]["gain"] == 0.3
+        assert data["learned"] == (day == 4)
+    assert model.predict(Reading(6 * DAY, 18.9, 19, False)) == 5
+
+
+@pytest.mark.parametrize(
+    ("temperatures", "holding"),
+    [
+        ((18.8, 18.9, 18.8), True),
+        ((19.1, 19.2, 19.1), True),
+        ((18.79, 18.8, 18.8), False),
+        ((18.8, 18.91, 18.8), False),
+        ((18.9, 18.8, 19.0), False),
+    ],
+)
+def test_maintenance_requires_the_whole_range_to_be_stable(temperatures, holding):
+    model = RoomModel()
+    for minute, air in zip((0, 10, 30), temperatures, strict=True):
+        model.observe(Reading(minute * MINUTE, air, 19, True))
+    assert model.summary()["holding"] is holding
+    if holding:
+        assert not model.history["heating"]
+        model.observe(Reading(35 * MINUTE, temperatures[-1], 19, False))
+        assert not model.history["heating"]
+    else:
+        assert model.summary()["recent"][0]["minutes"] == 30
+
+
+def test_maintenance_requires_fresh_readings_and_a_constant_target():
+    model = RoomModel()
+    model.observe(Reading(0, 18.9, 19, True))
+    model.observe(Reading(15 * MINUTE, 18.9, 19.1, True))
+    model.observe(Reading(30 * MINUTE, 18.9, 19.1, True))
+    model.observe(Reading(45 * MINUTE, 18.9, 19.1, True, air_time=30 * MINUTE))
+    assert not model.summary()["holding"]
+    model.observe(Reading(46 * MINUTE, 18.9, 19.1, True))
+    assert model.summary()["holding"]
+    assert model.summary()["recent"][0]["minutes"] == 15
+    model.observe(Reading(47 * MINUTE, 18.9, 20, True))
+    assert not model.summary()["holding"]
+    model.observe(Reading(53 * MINUTE, 19.4, 20, False))
+    (row,) = model.history["heating"]
+    assert row["minutes"] == 21 and row["gain"] == 0.5
+
+
+def test_short_near_target_cycle_uses_the_probe_time_even_if_stop_arrives_late():
+    model = RoomModel()
+    model.observe(Reading(0, 18.8, 19, True))
+    model.observe(Reading(20 * MINUTE, 18.9, 19, True))
+    model.observe(Reading(31 * MINUTE, 18.9, 19, False, air_time=20 * MINUTE))
+    (row,) = model.history["heating"]
+    assert row["minutes"] == 20 and row["speed"] == 0.3
+
+
+def test_rise_between_boundaries_and_resumption_do_not_split_the_cycle():
+    model = RoomModel()
+    for minute, air in [(0, 18.3), (8, 18.8), (13, 18.95), (29, 18.95), (43, 18.95)]:
+        model.observe(Reading(minute * MINUTE, air, 19, True))
+    (row,) = model.history["heating"]
+    assert model.summary()["holding"]
+    assert row["speed"] == 3 and row["minutes"] == 13
+    assert row["rates"] == pytest.approx({"1.0": 3.75, "0.5": 0.45 * 60 / 9.8})
+    model.observe(Reading(50 * MINUTE, 18.4, 19, True))
+    assert not model.summary()["holding"]
+    model.observe(Reading(60 * MINUTE, 18.9, 19, False))
+    (row,) = model.history["heating"]
+    assert row["minutes"] == 23 and row["gain"] == 1.15
+    assert row["speed"] == 3
+
+
 def test_one_vote_per_cycle_including_plateaus_and_losses_over_four_hours():
     m = RoomModel()
     for t in range(0, 301, 15):

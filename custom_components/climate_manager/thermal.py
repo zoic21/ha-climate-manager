@@ -12,6 +12,9 @@ MAX_GAP = 45 * MINUTE
 SETTLING = 30 * MINUTE
 WINDOW = 15 * MINUTE
 MIN_GAIN = 0.5
+HOLD_TIME = 30 * MINUTE
+HOLD_GAP = 0.2
+HOLD_SPAN = 0.1
 CONFIRMATION = 5 * MINUTE
 MAX_RECORDS = 120
 MIN_MATCHES = 5
@@ -118,6 +121,25 @@ def _forecast(table, gap, low=0):
 
 
 @dataclass(slots=True)
+class Plateau:
+    """Keep the rise up to the first stable reading, without storing raw samples."""
+
+    since: float
+    low: float
+    high: float
+    before: dict
+    confirmed: bool = False
+
+    def extend(self, point):
+        self.low = min(self.low, point.air)
+        self.high = max(self.high, point.air)
+        if abs(point.gap) > HOLD_GAP or round(self.high - self.low, 9) > HOLD_SPAN:
+            return False
+        self.confirmed = point.observed - self.since >= HOLD_TIME
+        return True
+
+
+@dataclass(slots=True)
 class Heating:
     """One vote per uninterrupted heating cycle in each band it traverses."""
 
@@ -127,6 +149,7 @@ class Heating:
     window_air: float = field(init=False)
     sample_age: float = field(init=False)
     totals: dict = field(default_factory=dict)
+    plateau: Plateau | None = None
 
     def __post_init__(self):
         self.cycle = self.start.time
@@ -154,15 +177,39 @@ class Heating:
     def reset_window(self, point):
         self.window_time, self.window_air = point.time, point.air
         self.sample_age = point.time - point.observed
+        self.plateau = None
 
-    def _add(self, target, air, duration):
+    @property
+    def holding(self):
+        return self.plateau is not None and self.plateau.confirmed
+
+    def _track_plateau(self, previous, point):
+        if self.plateau is None and abs(previous.gap) <= HOLD_GAP:
+            # Entry can fall between two window boundaries. Keep that last
+            # fraction only when the rise already qualified for measurement.
+            since = max(self.window_time, previous.observed)
+            if not self.totals and since > self.window_time:
+                # Do not cut a rise in two before its first qualifying window.
+                return
+            before = self.totals.copy()
+            if since > self.window_time:
+                self._add(
+                    previous.target, previous.air, since - self.window_time, before
+                )
+            self.plateau = Plateau(since, previous.air, previous.air, before)
+        if self.plateau and (
+            previous.target != point.target or not self.plateau.extend(point)
+        ):
+            self.plateau = None
+
+    def _add(self, target, air, duration, totals):
         gap = round(target - self.window_air, 9)
         if gap <= 0:
             return
         end_gap = round(target - air, 9)
         gain = gap - end_gap
         if gain == 0:
-            # A plateau contributes time to its band, even with no gain.
+            # A stall away from the setpoint still contributes time.
             portions = [(ceil(gap * 2) / 2, 1)]
         else:
             end_gap = max(0, end_gap)
@@ -171,8 +218,8 @@ class Heating:
                 for upper, width in _bands(max(gap, end_gap), min(gap, end_gap))
             ]
         for upper, fraction in portions:
-            degrees, seconds = self.totals.get(upper, (0, 0))
-            self.totals[upper] = (
+            degrees, seconds = totals.get(upper, (0, 0))
+            totals[upper] = (
                 degrees + gain * fraction,
                 seconds + duration * fraction,
             )
@@ -195,24 +242,48 @@ class Heating:
             self.reset_window(point)
             return None
 
+        was_holding = self.holding
+        self._track_plateau(previous, point)
+        if self.holding:
+            # Undo provisional windows once, then skip the entire plateau.
+            if was_holding and end - self.window_time < WINDOW:
+                return None
+            self.totals = self.plateau.before
+            self.window_time, self.window_air = end, point.air
+            return self._row() if self.totals else None
+        if was_holding:
+            # Start a new measurement, keeping the same cycle and its bands.
+            self.start = point
+            self.reset_window(point)
+            return None
+        if self.plateau and not self.totals and point.heating:
+            # A cycle starting at the setpoint may be pure maintenance. Keep
+            # the window open until the temperature moves or the valve stops.
+            return None
+
         start = self.window_time
         while self.window_time < end:
-            duration = min(WINDOW, end - self.window_time)
+            # A deferred first window can already exceed 15 minutes. Close
+            # it at the last report before interpolating any later readings.
+            boundary = min(end, max(self.window_time + WINDOW, before))
+            duration = boundary - self.window_time
             if duration < WINDOW and round(point.air - self.window_air, 9) < MIN_GAIN:
                 # A stop completes an already qualified cycle, never starts one.
                 if point.heating or not self.totals:
                     break
-            boundary = self.window_time + duration
             air = point.air
             if boundary < end:
                 # A delayed air report can span several 15-minute boundaries.
                 left = max(before, self.window_time)
                 first = previous.air if before >= self.window_time else self.window_air
                 air = first + (point.air - first) * (boundary - left) / (end - left)
-            self._add(previous.target, air, duration)
+            self._add(previous.target, air, duration, self.totals)
             self.window_time, self.window_air = boundary, air
         if self.window_time == start or not self.totals:
             return None
+        return self._row()
+
+    def _row(self):
         gain = sum(d for d, _ in self.totals.values())
         seconds = sum(s for _, s in self.totals.values())
         return dict(
@@ -524,9 +595,10 @@ class RoomModel:
         cooling = self.history["cooling"]
         cooling_table = _rates(cooling, False)
         point = self.previous if not self.pause_reason else None
-        current = (
-            _forecast(heating_table, point.gap) if point and point.heating else None
-        )
+        heating = self.heating if point else None
+        holding = bool(heating and heating.holding)
+        rising = heating and not holding
+        current = _forecast(heating_table, point.gap) if rising else None
         if current:
             current["arrival"] = (
                 max(self.heating.start.time, point.observed)
@@ -548,8 +620,9 @@ class RoomModel:
             "lag": _median(peaks, "lag"),
             "overshoot": _median(peaks, "overshoot"),
             "current": current,
-            "started": self.heating.start.time if self.heating and point else None,
-            "live_heat": self.heating.live(point) if self.heating and point else None,
+            "holding": holding,
+            "started": heating.start.time if heating else None,
+            "live_heat": heating.live(point) if rising else None,
             "observing": point is not None,
             "activity_known": bool(point and point.heating is not None),
             "recent": [
