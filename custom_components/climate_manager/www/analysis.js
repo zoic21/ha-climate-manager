@@ -771,6 +771,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const common = panel.saved.common_rules.filter(
     (rule) => rule.enabled !== false && Object.hasOwn(rule.targets, room.id),
   );
+  const local = room.rules.filter((rule) => rule.enabled !== false);
   const decision =
     info.sensor ||
     Object.values(panel.ha.states).find(
@@ -782,7 +783,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const sensors = panel.measurementSensors(room);
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
   const inputs = new Set();
-  for (const item of [...common, ...room.rules, ...room.plans.slice(1)]) {
+  for (const item of [...common, ...local, ...room.plans.slice(1)]) {
     for (const c of [item.conditions].flat()) {
       if (c.condition !== "numeric_state" || c.enabled === false) continue;
       for (const id of [c.above, c.below, c.entity_id]) {
@@ -1192,7 +1193,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
           note("Aucun créneau actif pour ce profil."),
         );
       else if (code === outcome.unavailable) data.append(note("Entrée indisponible ou condition en erreur."));
-      else if (code == null) data.append(note("Évaluation arrêtée à la première correspondance."));
+      else if (code == null) data.append(note(codes.at(-1) === outcome.unavailable
+        ? "Une règle précédente a suspendu l’envoi des consignes."
+        : "Évaluation arrêtée à la première correspondance."));
       else {
         const conditions = [item.conditions].flat().filter((c) => c.enabled !== false);
         conditions.forEach((c, k) => {
@@ -1224,7 +1227,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       const trigger = button(variant ? item.name : item.nom, () => {
         data.hidden = !data.hidden;
         update();
-      }, priority(j));
+      }, priority(variant ? j : (shared ? panel.saved.common_rules : room.rules).indexOf(item)));
       trigger.className = "rule-button";
       const result = el("small", applied ? "matched" : "", label);
       result.slot = "end";
@@ -1332,9 +1335,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
         body.push(checks("Variantes", room.plans.slice(1), a.variants, t, a.standard, s, true));
       if (a.base && a.common && common.length)
         body.push(checks("Règles communes", common, a.common, t, a.slot, s, false));
-      if (a.base && room.rules.length)
-        body.push(checks("Règles par ordre de priorité", room.rules, a.rules, t, a.slot, s, false));
-      if (a.base && (!a.common || !common.length) && !room.rules.length)
+      if (a.base && local.length)
+        body.push(checks("Règles par ordre de priorité", local, a.rules, t, a.slot, s, false));
+      if (a.base && (!a.common || !common.length) && !local.length)
         body.push(el("div", "checks", note(sources[s.source] || name(s))));
     } else
       body.push(

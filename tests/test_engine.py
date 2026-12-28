@@ -627,6 +627,54 @@ def drying(**options):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("required", [False, True])
+async def test_local_unavailable_after_deactivation_delay(
+    room, conditions_hass, planners, required
+):
+    hass = conditions_hass
+    room["rules"] = [
+        drying(required=required, deactivation=2, temperature=22),
+        drying(
+            nom="Autre",
+            minimum=False,
+            temperature=17,
+            conditions=[
+                {
+                    "condition": "state",
+                    "entity_id": "input_select.mode",
+                    "state": "Présent",
+                }
+            ],
+        ),
+    ]
+    planner = await plan(room, hass, planners)
+
+    def at(minutes, value):
+        hass.states.async_set("sensor.humidity", value)
+        return planner.evaluate(MONDAY + timedelta(minutes=minutes), hass.states.get)[0]
+
+    assert at(0, "66")["target"] == 22
+    assert at(1, "unavailable")["target"] == 22
+    assert at(2, "unavailable")["target"] == 22
+    result = at(3, "unavailable")
+    if required:
+        assert result["error"] and result["command"] is result["target"] is None
+        assert planner.explain()["rules"] == [-2]
+    else:
+        assert not result["error"] and result["target"] == 17
+        assert planner.explain()["rules"] == [-2, -1]
+    assert at(4, "55")["target"] == 17
+    assert at(5, "66")["target"] == 22
+
+
+@pytest.mark.parametrize("flag", ["enabled", "required"])
+def test_local_rule_flags_are_booleans(room, flag):
+    room["rules"] = [drying(**{flag: 1})]
+    with pytest.raises(ValueError, match="Option de règle"):
+        validate({"rooms": [room], "common_rules": []})
+
+
+@pytest.mark.asyncio
 async def test_humidity_threshold(room, conditions_hass, planners):
     hass = conditions_hass
     room["rules"] = [drying()]

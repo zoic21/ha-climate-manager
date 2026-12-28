@@ -48,6 +48,13 @@ const ruleTarget = (room, rule) =>
   (rule.profil
     ? profile(room, rule.profil) + " · " + temp(room.profiles[rule.profil]?.temperature)
     : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
+function activationError(rule) {
+  if (!rule.conditions || (Array.isArray(rule.conditions) && !rule.conditions.length))
+    return "Ajoutez au moins une condition.";
+  if (rule.targets && !Object.keys(rule.targets).length && !rule.profile_group?.rooms.length)
+    return "Choisissez au moins une pièce.";
+  if (rule.return_entity === "") return "Choisissez une date de retour dans Conditions.";
+}
 const firstProfile = (room) => Object.keys(room.profiles)[0];
 const profileKey = (name) => name.toLocaleLowerCase("fr");
 const profileId = (room, name) => name === null ? null : Object.keys(room.profiles).find(
@@ -630,6 +637,15 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .rule-handle{position:relative;z-index:1;pointer-events:auto;cursor:grab;min-height:40px;touch-action:none;user-select:none;-webkit-user-select:none;--mdc-icon-size:20px}
 .rule-handle:active{cursor:grabbing}
 .rule-list ha-list-item-button::part(headline),.rule-list ha-list-item-button::part(supporting-text){overflow-wrap:anywhere}
+.rule-list .inactive::part(headline),.rule-list .inactive .priority{color:var(--secondary-text-color)}
+.rule-list .inactive::part(supporting-text){opacity:.78}
+.rule-switch{position:relative;z-index:1;pointer-events:auto;flex:none;margin-inline-end:6px}
+.rule-switch::part(base){min-height:44px;min-width:44px;align-items:center;justify-content:center}
+@media(max-width:480px){
+ .rule-list{--ha-row-item-padding-inline:8px;--ha-row-item-gap:7px}
+ .rule-list .priority{padding-inline:5px;gap:3px}
+ .rule-switch{margin-inline-end:0}
+}
 .detail{max-width:720px;margin:14px auto;gap:14px}
 .detail>.row{align-items:flex-start}
 .detail>.row>ha-selector:first-child{flex-basis:190px}
@@ -1724,9 +1740,11 @@ class ClimateManagerPanel extends HTMLElement {
       this.changed();
     });
     if (item.targets) {
+      const back = ["return_entity" in item ? "Modifier le retour" : "Programmer un retour",
+        () => this.editReturn(item), "mdi:calendar-clock"];
       return el("div", "conditions", row(
         el("h3", "spacer", "Conditions"),
-        dropdown(iconButton("Options des conditions", "dots-vertical"), [toggle]),
+        dropdown(iconButton("Options des conditions", "dots-vertical"), [back, toggle]),
       ), ...prerequisite, editor);
     }
     editor.hass = editorHass(this.ha);
@@ -2149,13 +2167,7 @@ class ClimateManagerPanel extends HTMLElement {
       icon("mdi:calendar-clock", "start"), icon("mdi:pencil-outline", "end"));
     item.wrapHeadline = item.wrapSupportingText = true;
     item.title = "Modifier le retour programmé";
-    item.onclick = () => {
-      const picker = this.drawer.body.querySelector(".return-picker");
-      const options = picker.closest("details");
-      options.open = true;
-      options.querySelector("summary").focus({ preventScroll: true });
-      picker.scrollIntoView({ block: "center" });
-    };
+    item.onclick = () => this.editReturn(rule);
     const update = (previous) => {
       const id = rule.return_entity;
       const state = this.ha.states[id];
@@ -2186,29 +2198,51 @@ class ClimateManagerPanel extends HTMLElement {
     update();
     return [item, el("span", "condition-and", "ET")];
   }
-  commonOptions(rule) {
-    const date = "return_entity" in rule;
-    const picker = date ? this.form([entityField("return_entity", "Date et heure de retour", "input_datetime")],
-      rule.return_entity ? { return_entity: rule.return_entity } : {},
-      (data) => {
-        rule.return_entity = data.return_entity || "";
-        this.readings.get("return")?.();
-      }) : null;
-    if (picker) picker.className = "return-picker";
-    return [
-      this.selector("Règle activée", { boolean: {} }, rule.enabled !== false, (v) => { rule.enabled = v; }),
-      this.pick("Si une condition est indisponible", rule.required ? "pause" : "skip", [
-        ["pause", "Suspendre l’envoi des consignes"],
-        ["skip", "Passer à la règle suivante"],
-      ], (value) => { rule.required = value === "pause"; }, true, "list"),
-      this.selector("Retour programmé", { boolean: {} }, date, (v) => {
-        if (v) rule.return_entity = "";
-        else delete rule.return_entity;
-        this.render();
-      }),
-      picker,
-      date ? note("Sans date de retour future, la règle est ignorée. L’avance se règle dans Pilotage de chaque pièce.") : null,
-    ];
+  editReturn(rule) {
+    if (!this.valid()) return;
+    let id = rule.return_entity;
+    const picker = this.selector("Date et heure de retour", { entity: { filter: { domain: "input_datetime" } } },
+      id, (v) => { id = v; apply.disabled = !v; }, true);
+    const remove = button("Retirer le retour", () => {
+      remove.closest("ha-dialog").open = false;
+      this.edit(() => { delete rule.return_entity; });
+    }, deleteIcon);
+    remove.appearance = "plain";
+    const fields = el("div", "exception-fields", picker,
+      note("Sans date de retour future, la règle est ignorée. L’avance se règle dans Pilotage de chaque pièce."),
+      "return_entity" in rule ? remove : null);
+    const apply = this.dialog("Retour programmé", "", ["Appliquer", "mdi:check"], () => {
+      if (id !== rule.return_entity) this.edit(() => { rule.return_entity = id; });
+    }, fields);
+    apply.disabled = !id;
+  }
+  ruleSwitch(rule) {
+    const toggle = el("ha-switch", "rule-switch");
+    const update = () => {
+      toggle.checked = rule.enabled !== false;
+      toggle.title = toggle.checked ? "Désactiver la règle" : "Activer la règle";
+    };
+    update();
+    toggle.accessibleLabel = "Activer la règle · " + rule.nom;
+    toggle.onclick = (event) => event.stopPropagation();
+    toggle.onkeydown = (event) => event.stopPropagation();
+    toggle.addEventListener("change", () => {
+      const enabled = toggle.checked;
+      // Leaving a modified drawer can be cancelled.
+      toggle.checked = rule.enabled !== false;
+      this.leaveDrawer(() => {
+        if (!this.valid()) return;
+        const error = enabled && activationError(rule);
+        if (error) return this.message("Pour activer « " + rule.nom + " » · " + error);
+        // Keep the native switch mounted so it retains keyboard focus.
+        rule.enabled = enabled;
+        update();
+        toggle.closest("ha-list-item-button").classList.toggle("inactive", !enabled);
+        this.notice.hidden = !this.conflict;
+        this.changed();
+      });
+    });
+    return toggle;
   }
   ruleList(room) {
     const rules = room ? room.rules : this.config.common_rules;
@@ -2224,10 +2258,10 @@ class ClimateManagerPanel extends HTMLElement {
     const list = el("ha-list-nav", "rule-list", ...rules.map((rule, i) => {
       const handle = priority(i, sortable);
       const summary = room ? ruleTarget(room, rule) : [
-        rule.enabled === false && "Désactivée", this.commonSummary(rule),
-        rule.return_entity && "Avant la date de retour",
+        this.commonSummary(rule), rule.return_entity && "Avant la date de retour",
       ].filter(Boolean).join(" · ");
-      const item = listEntry(handle, rule.nom, summary, () => this.ruleEditor(room, i));
+      const item = listEntry(handle, rule.nom, summary, () => this.ruleEditor(room, i), this.ruleSwitch(rule));
+      item.classList.toggle("inactive", rule.enabled === false);
       if (sortable) {
         handle.classList.add("rule-handle");
         handle.title = "Déplacer la règle · Alt + ↑ ou ↓";
@@ -2281,9 +2315,9 @@ class ClimateManagerPanel extends HTMLElement {
     const delays = () => {
       const help = note("");
       const explain = () => {
+        help.hidden = !rule.deactivation;
         help.textContent = rule.deactivation
-          ? "Si une donnée manque, la règle reste active au maximum " + rule.deactivation + " min."
-          : "Si une donnée manque, la règle se désactive immédiatement.";
+          ? "Si une donnée manque, la règle reste active au maximum " + rule.deactivation + " min." : "";
       };
       const delay = (label, key) =>
         field(label, rule[key] ?? 0, (v) => {
@@ -2292,13 +2326,19 @@ class ClimateManagerPanel extends HTMLElement {
           explain();
         }, { type: "number", inputSuffix: "min", placeholder: "0", min: 0, max: 1440, step: 1 });
       explain();
-      return section("Délais", "mdi:timer-outline", "var(--primary-color)",
+      return section("Délais et indisponibilité", "mdi:timer-outline", "var(--primary-color)",
         () => [
+          !rule.activation && !rule.deactivation && "Aucun délai",
           rule.activation && "Activation " + rule.activation + " min",
           rule.deactivation && "Désactivation " + rule.deactivation + " min",
-        ].filter(Boolean).join(" · ") || "Aucun délai",
+          rule.required && "Suspension si donnée manquante",
+        ].filter(Boolean).join(" · "),
         el("div", "times", delay("Activation", "activation"), delay("Désactivation", "deactivation")),
         help,
+        this.pick("Si une condition est indisponible", rule.required ? "pause" : "skip", [
+          ["skip", "Passer à la règle suivante"],
+          ["pause", "Suspendre l’envoi des consignes"],
+        ], (value) => { rule.required = value === "pause"; }, true, "list"),
       );
     };
     const setTarget = (v) => {
@@ -2329,22 +2369,15 @@ class ClimateManagerPanel extends HTMLElement {
             }),
           ),
           delays(),
-          common ? section("Options", "mdi:tune-variant", "var(--primary-color)",
-            () => rule.enabled === false ? "Désactivée" : "Activée",
-            ...this.commonOptions(rule),
-          ) : null,
         ),
       ],
       () => {
         rule.nom = rule.nom.trim();
         if (!rule.nom) return "Indiquez le nom de la règle.";
-        if (rule.enabled !== false && (!rule.conditions || (Array.isArray(rule.conditions) && !rule.conditions.length)))
-          return "Ajoutez au moins une condition.";
+        const error = rule.enabled !== false && activationError(rule);
+        if (error) return error;
         if (common) {
           const values = Object.values(rule.targets);
-          if (rule.enabled !== false && !values.length && !rule.profile_group?.rooms.length)
-            return "Choisissez au moins une pièce.";
-          if (rule.enabled !== false && rule.return_entity === "") return "Choisissez une date de retour dans Options.";
           if ("return_entity" in rule && rule.minimum) return "Le retour programmé ne peut pas servir de minimum.";
           if (values.includes(null) && (rule.minimum || "return_entity" in rule))
             return "Choisissez une consigne pour le minimum ou le retour programmé.";

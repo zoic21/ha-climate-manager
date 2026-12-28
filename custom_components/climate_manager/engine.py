@@ -160,9 +160,10 @@ class Rules:
                             code = DEACTIVATING
                 delays[index] = active, due
                 matched = active
-            if code == UNAVAILABLE:
-                missing |= rule.get("required", False)
             codes.append(code)
+            if code == UNAVAILABLE and rule.get("required", False):
+                missing = True
+                break
             if matched:
                 if date:
                     back = due_back
@@ -200,7 +201,7 @@ class Planner:
         definitions = [
             room["climate"],
             room["strategy"],
-            room["rules"],
+            [rule for rule, _ in self.conditions.rules],
             [(p["name"], p["conditions"]) for p in room["plans"]],
         ]
         self.local_definition = sha256(json_bytes(definitions)).hexdigest()[:20]
@@ -465,6 +466,10 @@ class Planner:
                     source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
         match = self.local.select(get_state, slot, stamp, deadlines)
+        if self.local.missing and not status["error"]:
+            status["error"] = "Condition de la pièce indisponible"
+            Decision("pending").publish(status)
+            return status, slot, min(deadlines)
         decision = self.strategy.decide(
             profiles, source, profile, target, match, forced, name
         )

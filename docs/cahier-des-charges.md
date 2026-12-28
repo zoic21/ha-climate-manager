@@ -24,6 +24,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - En Auto, une ouverture confirmée impose l’arrêt. À la fermeture stable, recalculer la consigne. Suspendre les commandes si une donnée indispensable manque. Préserver la priorité d’une autre ouverture déjà confirmée.
 - Partir du planning actif, appliquer la première règle commune qui cible la pièce puis la première règle locale applicable. Une règle commune peut prévoir un retour avec avance fixe ou calculée.
+- Afficher l’interrupteur de chaque règle en fin de ligne et appliquer son état à l’enregistrement. Ignorer les règles désactivées sans perdre leur ordre ni leurs réglages. Afficher la date de retour parmi les conditions des règles communes. Regrouper les délais et le comportement en cas de donnée manquante.
 - La première règle applicable dans chaque liste peut imposer une consigne ou un minimum. Réordonner les règles communes et locales par glisser-déposer ou au clavier. Conditions sur états, attributs, seuils stricts, heures, jours et groupes ET, OU, NON. Une règle de minimum déjà atteint conserve l’origine initiale. Un capteur manquant ne doit pas déclencher une règle par erreur.
 - Recette sur sept zones types, dont quatre ouvrants dans une pièce, un seuil de séchage partagé par deux pièces, une prise, le calendrier scolaire et une condition sur le profil du planning interne.
 

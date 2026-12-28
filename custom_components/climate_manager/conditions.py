@@ -230,6 +230,11 @@ class _Rule:
         return result
 
 
+def local_rules(room):
+    """Keep condition subscriptions, delays and traces in the same order."""
+    return [rule for rule in room["rules"] if rule.get("enabled", True)]
+
+
 def common_rules(config, room):
     """Only subscribe to conditions and return dates affecting this room."""
     items = []
@@ -268,7 +273,7 @@ class Conditions:
             for items, dest in (
                 (room["plans"][1:], self.variants),
                 (common, self.common),
-                (room["rules"], self.rules),
+                (local_rules(room), self.rules),
             ):
                 for item in items:
                     if back := item.get("return_entity"):

@@ -2378,17 +2378,26 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await expect(exceptions).to_contain_text("Profil « Confort » absent")
         await fits(panel)
         await page.screenshot(path=tmp_path / "common.png")
-        await drawer.locator("summary").filter(has_text="Options").click()
-        options = drawer.locator(".rule-settings details[open]")
-        await expect(
-            options.get_by_text("Reprendre en Auto après 1 min")
-        ).to_have_count(0)
-        await options.get_by_text("Suspendre l’envoi des consignes").click()
-        await options.locator("ha-switch").last.click()
-        picker = options.locator("ha-entity-picker")
+        await expect(drawer.locator(".rule-settings summary")).to_have_count(2)
+        await (
+            drawer.locator("summary")
+            .filter(has_text="Délais et indisponibilité")
+            .click()
+        )
+        await drawer.get_by_text("Suspendre l’envoi des consignes").click()
+        await drawer.get_by_role("button", name="Options des conditions").click()
+        await (
+            drawer.locator("ha-dropdown-item")
+            .filter(has_text="Programmer un retour")
+            .click()
+        )
+        dialog = panel.locator("ha-dialog")
+        picker = dialog.locator("ha-entity-picker")
         await expect(picker).to_be_visible()
+        apply = dialog.get_by_role("button", name="Appliquer")
+        await expect(apply).to_be_disabled()
         condition = drawer.locator(".return-condition")
-        await expect(condition).to_contain_text("Choisir la date de retour")
+        await expect(condition).to_have_count(0)
         hass.states.async_set(
             "input_datetime.back",
             "2030-07-07 19:45:00",
@@ -2402,9 +2411,13 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
             },
         )
         await select_entity(picker, "Fin du séjour", mobile=width < 600)
+        await apply.click()
+        await expect(dialog).to_have_count(0)
         await expect(condition).to_contain_text("Fin du séjour")
         await expect(condition).to_contain_text("19:45")
-        await options.locator("ha-switch").last.click()
+        await condition.click()
+        await dialog.get_by_role("button", name="Retirer le retour").click()
+        await expect(dialog).to_have_count(0)
         await expect(condition).to_have_count(0)
         await validate.click()
         await expect(save).to_be_visible()
@@ -2560,7 +2573,7 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         await expect(drawer.locator(".condition-and")).to_have_text("ET")
         await expect(native).to_have_count(1)
         await expect(native).to_be_in_viewport()
-        await expect(drawer.locator("summary")).to_have_count(3)
+        await expect(drawer.locator("summary")).to_have_count(2)
         await expect(
             drawer.locator(".rule-settings summary").filter(has_text="Retour programmé")
         ).to_have_count(0)
@@ -2579,10 +2592,17 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         await expect(condition).to_contain_text("Avant le 31 décembre 2026 à 18:00")
         assert not await panel.evaluate("el => el.detail.modified || el.dirty")
         await condition.click()
-        picker = drawer.locator(".return-picker ha-entity-picker")
+        dialog = panel.locator("ha-dialog")
+        picker = dialog.locator("ha-entity-picker")
         await expect(picker).to_be_in_viewport()
         await expect(picker).to_have_js_property("value", entity)
-        await drawer.locator(".rule-settings details[open] ha-switch").last.click()
+        await page.screenshot(path=tmp_path / "edit-return.png")
+        await dialog.get_by_role("button", name="Annuler").click()
+        await expect(dialog).to_have_count(0)
+        assert not await panel.evaluate("el => el.detail.modified || el.dirty")
+        await condition.click()
+        await dialog.get_by_role("button", name="Retirer le retour").click()
+        await expect(dialog).to_have_count(0)
         await expect(condition).to_have_count(0)
         await expect(drawer.locator(".condition-and")).to_have_count(0)
         await expect(native).to_have_count(1)
@@ -2710,6 +2730,134 @@ async def test_manual_policy_and_countdown(
         await page.screenshot(path=tmp_path / "countdown.png")
         await card.locator(".mode").click()
         await expect(timer).to_have_count(0)
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_path):
+    """Both switches edit the draft. Disabled rules can still be opened."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = setup_rooms(hass)[0]
+    key = room["id"]
+    conditions = [{"condition": "state", "entity_id": "switch.plug_0", "state": "on"}]
+    hass.states.async_set("switch.plug_0", "on")
+    common = [
+        {"nom": "Vacances", "conditions": conditions, "targets": {key: 18}},
+        {"nom": "Absence", "conditions": conditions, "targets": {key: 19}},
+        {"nom": "Nuit", "conditions": [], "targets": {}, "enabled": False},
+    ]
+    room["rules"] = [
+        {
+            "nom": "Séchage du linge de la maison",
+            "conditions": conditions,
+            "temperature": 19,
+        },
+        {"nom": "Télétravail", "conditions": conditions, "profil": "home"},
+    ]
+    await manager.replace(0, {"rooms": [room], "common_rules": common})
+    mobile = width < 600
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            locale="fr-FR",
+            is_mobile=mobile,
+            has_touch=mobile,
+            service_workers="block",
+            color_scheme="dark" if mobile else "light",
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url, path="/config")
+        # HA loads the frontend on a cold browser. Time the interactions separately.
+        page.set_default_timeout(8000)
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        items = panel.locator(".rule-list ha-list-item-button")
+        drawer = panel.locator(".drawer")
+        nav = panel.locator("hass-tabs-subpage nav")
+        incomplete = panel.get_by_role("switch", name="Activer la règle · Nuit")
+        await items.last.locator("ha-switch").click()
+        await expect(incomplete).not_to_be_checked()
+        await expect(save).to_be_hidden()
+        await expect(panel.locator("main > ha-alert")).to_contain_text(
+            "au moins une condition"
+        )
+
+        async def disable(name, scope):
+            switch = panel.get_by_role("switch", name="Activer la règle · " + name)
+            await expect(switch).to_be_checked()
+            if mobile:
+                await items.first.locator("ha-switch").tap()
+            else:
+                await items.first.locator("ha-switch").click()
+            await expect(switch).not_to_be_checked()
+            await expect(drawer).to_have_count(0)
+            await expect(items.first).to_have_class("inactive")
+            await expect(save).to_be_visible()
+            assert manager.revision == 1
+            await fits(panel)
+            await panel.locator(".rule-list").screenshot(
+                path=tmp_path / (scope + ".png")
+            )
+            await items.first.click()
+            await expect(
+                drawer.get_by_role("textbox", name="Nom de la règle")
+            ).to_have_value(name)
+            await expect(drawer.locator("summary")).to_have_count(2)
+            await expect(drawer.get_by_text("Règle activée")).to_have_count(0)
+            await (
+                drawer.locator("summary")
+                .filter(has_text="Délais et indisponibilité")
+                .click()
+            )
+            await expect(
+                drawer.get_by_text("Passer à la règle suivante")
+            ).to_be_visible()
+            if scope == "local":
+                await drawer.get_by_text("Suspendre l’envoi des consignes").click()
+                await fits(panel)
+                await drawer.screenshot(path=tmp_path / "delays.png")
+                await drawer.get_by_role("button", name="Valider").click()
+            else:
+                await drawer.get_by_role("button", name="Fermer").click()
+            await expect(switch).not_to_be_checked()
+
+        await disable("Vacances", "common")
+        await nav.locator('a[href="/climate-manager/rooms"]').click()
+        await panel.locator(".profiles-view .comparison-row").first.click()
+        await disable("Séchage du linge de la maison", "local")
+        assert manager.ctrl.status[key]["rule"] == "Séchage du linge de la maison"
+        assert manager.ctrl.analysis[key]["common_name"] == "Vacances"
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.ctrl.status[key]["rule"] == "Télétravail"
+        assert manager.ctrl.analysis[key]["common_name"] == "Absence"
+        local = manager.config["rooms"][0]["rules"][0]
+        assert not local["enabled"] and local["required"]
+        await nav.locator('a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".heat-view .room-name").click()
+        checks = panel.locator(".explanation .rule-button")
+        await expect(checks).to_have_count(2)
+        await expect(checks).to_contain_text(["Absence", "Télétravail"])
+        await expect(checks.locator(".priority")).to_have_text(["2", "2"])
+        await nav.locator('a[href="/climate-manager/config"]').click()
+        switch = panel.get_by_role("switch", name="Activer la règle · Vacances")
+        await expect(switch).not_to_be_checked()
+        await switch.press("Space")
+        await expect(switch).to_be_checked()
+        await expect(switch).to_be_focused()
+        await expect(drawer).to_have_count(0)
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.ctrl.analysis[key]["common_name"] == "Vacances"
+        assert not errors
         await browser.close()
 
 

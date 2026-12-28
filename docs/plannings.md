@@ -35,11 +35,11 @@ Dans **Pièces et consignes**, le sélecteur propose tous les profils disponible
 
 Une exception explicite conserve son réglage quand le profil commun change. Choisissez **Ne pas appliquer** pour exclure durablement une pièce. Pour récupérer le réglage commun, ouvrez la pièce dans **Exceptions** et sélectionnez **Profil commun**. Une nouvelle pièce reste exclue jusqu’à son ajout explicite. Renommer un profil utilisé conserve sa consigne et son identifiant local. Le profil renommé apparaît alors comme une exception.
 
-**Délais** fonctionne comme pour une règle de pièce. **Options** regroupe les autres réglages.
+L’interrupteur à droite de chaque règle commune ou de pièce permet de la désactiver sans la supprimer. Cliquez sur **Enregistrer** pour appliquer le changement. Une règle désactivée conserve sa position et ses réglages. Elle ne surveille plus ses capteurs et le moteur l’ignore.
 
-- **Règle activée** permet de suspendre la règle sans la supprimer.
-- **Si une condition est indisponible**, choisissez **Suspendre l’envoi des consignes** ou **Passer à la règle suivante**. Le délai de désactivation reste applicable. Une ouverture confirmée reste prioritaire en Auto.
-- **Retour programmé** utilise un `input_datetime` avec date et heure. La règle est ignorée sans date future valide. Placez-la avant la règle d’absence habituelle. L’avance se règle par pièce dans **Pilotage**. Un retour nécessite une consigne, sans minimum.
+Dans **Délais et indisponibilité**, choisissez le comportement en cas de donnée manquante. **Passer à la règle suivante** est le choix par défaut. **Suspendre l’envoi des consignes** laisse le thermostat en l’état. Le délai de désactivation reste applicable. Une ouverture confirmée reste prioritaire en Auto.
+
+Pour la règle de séjour prolongé, choisissez **Conditions → ⋮ → Programmer un retour**, puis un `input_datetime` avec date et heure. La règle exige à la fois un retour futur et la validation des autres conditions. Touchez la date pour modifier ou retirer le retour. Placez cette règle avant la règle d’absence habituelle. L’avance se règle par pièce dans **Pilotage**. Un retour nécessite une consigne, sans minimum.
 
 Réglez la durée des consignes manuelles dans **Pièces → Pilotage**. Par défaut, la fin d’une règle à 18 °C suivie d’un créneau à 18 °C conserve le Manuel. Un créneau à 20 °C rétablit l’Auto dès le changement.
 
@@ -83,7 +83,7 @@ Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle «
 
 Déplier **Consigne**, choisir **Température fixe** à 19 °C et cocher **Utiliser comme minimum**. Avec 65 % d’humidité exactement, la règle reste inactive. Au-dessus de ce seuil en Présent, la règle relève une cible à 18 °C jusqu’à 19 °C et conserve une cible déjà à 20,5 °C.
 
-Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Activation** sur 5 minutes et **Désactivation** sur 10 minutes. La règle doit rester vraie pendant 5 minutes pour agir, puis fausse pendant 10 minutes pour cesser d’agir. Un changement inverse annule le décompte. Chaque délai vaut 0 par défaut (effet immédiat).
+Pour éviter les bascules autour du seuil, déplier **Délais et indisponibilité** et régler **Activation** sur 5 minutes et **Désactivation** sur 10 minutes. La règle doit rester vraie pendant 5 minutes pour agir, puis fausse pendant 10 minutes pour cesser d’agir. Un changement inverse annule le décompte. Chaque délai vaut 0 par défaut (effet immédiat).
 
 Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Renommer la pièce ou modifier une autre pièce conserve l’échéance si les paramètres communs restent identiques. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
 

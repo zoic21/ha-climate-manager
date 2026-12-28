@@ -132,6 +132,63 @@ def test_profile_group_with_no_match_is_inert():
 
 
 @pytest.mark.asyncio
+async def test_disabled_rules_skip_subscriptions_and_survive_restart(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    key = r["id"]
+    r["rules"][0].update(enabled=False, required=True, activation=1)
+    hass.states.async_set("switch.plug_0", "unavailable")
+    hass.states.async_set("sensor.humidity_0", "70")
+    disabled = shared(
+        {key: "away"}, required=True, enabled=False, return_entity="input_datetime.back"
+    )
+    config = {"rooms": [r], "common_rules": [disabled]}
+    assert _parse(export_yaml(config)) == config
+    await manager.replace(0, config)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    manager = entry.runtime_data
+    assert manager.config == config
+    p = manager.ctrl.planners[key]
+    assert p.entities.isdisjoint(
+        {"switch.plug_0", "input_boolean.work", "input_datetime.back"}
+    )
+    assert not p.local.delays
+    assert p.explain()["rules"] == [-1] and p.explain()["common"] == []
+    assert manager.ctrl.status[key]["rule"] == "Séchage"
+    restored = deepcopy(manager.config)
+    restored["rooms"][0]["rules"][0]["enabled"] = True
+    await manager.replace(manager.revision, restored)
+    assert "switch.plug_0" in manager.ctrl.planners[key].entities
+    assert manager.ctrl.status[key]["error"]
+    assert manager.ctrl.status[key]["command"] is None
+
+
+@pytest.mark.asyncio
+async def test_editing_disabled_rule_preserves_active_delay(
+    climate_server, monkeypatch
+):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    r["rules"][0]["enabled"] = False
+    r["rules"][1]["activation"] = 5
+    now = dt_util.now()
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    await manager.replace(0, {"rooms": [r], "common_rules": []})
+    assert manager.ctrl.analysis[r["id"]]["rules"] == [-4]
+    now += timedelta(minutes=4)
+    edited = deepcopy(manager.config)
+    edited["rooms"][0]["rules"][0]["nom"] = "Prise du bureau"
+    await manager.replace(1, edited)
+    now += timedelta(minutes=1)
+    await manager.ctrl.async_recalculate()
+    assert manager.ctrl.status[r["id"]]["rule"] == "Séchage"
+
+
+@pytest.mark.asyncio
 async def test_scopes_priority_and_independent_delays(conditions_hass):
     hass = conditions_hass
     rooms = [room(i) for i in range(3)]

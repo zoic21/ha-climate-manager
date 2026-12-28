@@ -162,19 +162,31 @@ def _validate_room(room):
             )
 
 
-def _validate_rule(rule, fields, *, enabled=True):
+def _validate_rule(rule, fields):
     require(
         isinstance(rule, dict)
         and rule.keys()
-        <= fields | {"nom", "conditions", "minimum", "activation", "deactivation"}
+        <= fields
+        | {
+            "nom",
+            "conditions",
+            "minimum",
+            "activation",
+            "deactivation",
+            "enabled",
+            "required",
+        }
         and _name(rule.get("nom")),
         "Règle ou nom invalide",
     )
     require(
-        type(rule.get("minimum", False)) is bool
+        all(
+            type(rule.get(key, False)) is bool
+            for key in ("enabled", "required", "minimum")
+        )
         and isinstance(rule.get("conditions"), (list, dict, str))
-        and (not enabled or rule["conditions"]),
-        "Minimum invalide ou conditions manquantes",
+        and (not rule.get("enabled", True) or rule["conditions"]),
+        "Option de règle invalide ou conditions manquantes",
     )
     for key in ("activation", "deactivation"):
         minutes = rule.get(key, 0)
@@ -214,17 +226,8 @@ def _validate_profile_group(group, rooms, targets):
 
 
 def _validate_common(rule, rooms):
-    require(isinstance(rule, dict), "Règle commune invalide")
+    _validate_rule(rule, {"targets", "return_entity", "origin", "profile_group"})
     enabled = rule.get("enabled", True)
-    flags = {"enabled", "required"}
-    _validate_rule(
-        rule,
-        flags | {"targets", "return_entity", "origin", "profile_group"},
-        enabled=enabled,
-    )
-    require(
-        all(type(rule.get(k, False)) is bool for k in flags), "Option de règle invalide"
-    )
     require(
         rule.get("origin") in (None, "night", "away", "vacation"), "Origine invalide"
     )

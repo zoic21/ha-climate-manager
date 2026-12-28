@@ -1,14 +1,18 @@
 # Climate Manager
 
-## En développement
+## 1.3.0-dev.4
 
 - Les plages libres n’imposent plus de profil. Sans règle applicable ni forçage, la vanne garde son réglage. Pour qu’elle passe en Éco à la fin d’un créneau, programmez un créneau Éco à sa suite. La protection des ouvrants reste active en Auto.
-- Dans les règles communes et celles de chaque pièce, faites glisser la poignée numérotée puis cliquez sur **Enregistrer**. L’ordre de la liste remplace le champ **Priorité**.
-- La date et l’heure de retour apparaissent dans **Conditions** pour les règles communes avec retour programmé. Si la date est passée ou indisponible, le volet indique que la règle est ignorée.
+- Pour les règles communes et celles de chaque pièce, utilisez l’interrupteur en fin de ligne pour activer ou désactiver la règle. Elle reste modifiable et conserve sa place. Une règle désactivée ne surveille plus ses capteurs.
+- Faites glisser la poignée numérotée pour réordonner les règles. L’ordre de la liste remplace le champ **Priorité**. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre et les changements d’activation.
+- Le menu **Options** disparaît. Dans **Délais et indisponibilité**, choisissez de passer à la règle suivante ou de suspendre l’envoi des consignes si une donnée manque.
+- Dans une règle commune, choisissez **Conditions → ⋮ → Programmer un retour**. La date et l’heure apparaissent au-dessus des autres conditions. Touchez cette ligne pour modifier ou retirer le retour. Si la date est passée ou indisponible, le volet indique que la règle est ignorée.
 - Le volet **Informations** disparaît des pièces. L’apprentissage reste accessible dans **Analyse**.
 - Le journal des décisions réserve une place à l’heure et aux noms longs, y compris sur mobile.
 - Dans **Analyse**, l’heure estimée d’atteinte de la consigne et le niveau de confiance apparaissent aussi pendant le refroidissement. La date est indiquée si l’arrivée est prévue un autre jour.
 - La mise à jour conserve les profils, les règles, les plannings et l’apprentissage. Elle sauvegarde le stockage de la dev.3 dans un fichier `.v6.bak` avant conversion. L’API WebSocket passe en v7. L’export YAML passe en v5 et l’import accepte aussi la v4.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Si vous êtes encore en 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
 
 ## 1.3.0-dev.3
 

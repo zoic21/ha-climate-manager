@@ -64,7 +64,7 @@ Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse
 
 Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire glisser pour ajuster la largeur ou le sélectionner avec **Tab** et utiliser les flèches **←** et **→**. Un double-clic rétablit la largeur initiale. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
-Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions. Déplier **Consigne** pour choisir un profil ou une température fixe et **Délais** pour régler les durées d’activation et de désactivation. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
+Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions. Déplier **Consigne** pour choisir un profil ou une température fixe. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 
 Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Sous chaque nom, la fiche indique les créneaux, règles locales et règles communes qui utilisent ce profil.
 
@@ -88,13 +88,17 @@ Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce ga
 
 **Ajouter une exception** permet de choisir un autre profil, une température fixe, **Planning sans anticipation** ou **Ne pas appliquer**. Ces choix restent en place quand le profil commun change. Touchez une exception puis choisissez **Profil commun** pour la retirer. Une pièce ajoutée plus tard reste exclue jusqu’à ce que vous l’incluiez.
 
-Dans **Options**, choisissez le comportement en cas de donnée manquante et, si nécessaire, un **Retour programmé**. La date et l’heure de retour apparaissent alors dans **Conditions**, reliées aux conditions Home Assistant par **ET**. Par exemple, la règle **Vacances** exige à la fois un retour à venir et le mode **Absent**. Si la date est passée ou indisponible, la règle est ignorée. Touchez la date pour changer l’entité de retour.
+Pour limiter une règle commune à la période précédant un retour, choisissez **Conditions → ⋮ → Programmer un retour**. La date et l’heure de retour apparaissent alors dans **Conditions**, reliées aux conditions Home Assistant par **ET**. Par exemple, la règle **Vacances** exige à la fois un retour à venir et le mode **Absent**. Si la date est passée ou indisponible, la règle est ignorée. Touchez la date pour changer l’entité de retour ou retirer cette condition.
 
 **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
-### Ordre des règles
+### Activation et ordre des règles
 
-Dans **Configuration → Règles communes** et **Pièces → Règles**, faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre.
+Dans **Configuration → Règles communes** et **Pièces → Règles**, l’interrupteur à droite permet de désactiver ou de réactiver une règle. Une règle désactivée reste modifiable et conserve sa place dans la liste.
+
+Faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre et les changements d’activation.
+
+Dans **Délais et indisponibilité**, réglez les délais d’activation et de désactivation. Si une condition est indisponible, Climate Manager passe par défaut à la règle suivante. Vous pouvez aussi suspendre l’envoi des consignes jusqu’au retour de la donnée. Pour une règle déjà active, le délai de désactivation s’applique d’abord.
 
 ### Comment la consigne est choisie
 

@@ -19,7 +19,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .conditions import number
+from .conditions import local_rules, number
 from .const import DOMAIN
 from .engine import CHECKS, MISSING, Planner, control
 from .strategy import Command, Decision, setpoint
@@ -118,11 +118,15 @@ class Controller:
         """Keep pending holds while replacing listeners after a panel edit."""
         for key in kept:
             planner, old = self.planners[key], previous.planners[key]
-            # Editing the manual policy must not restart pending rule delays.
-            if planner.shared == old.shared and all(
-                planner.room.get(k) == old.room.get(k)
-                for k in (planner.room.keys() | old.room.keys())
-                - {"name", "manual_duration"}
+            # Editing disabled rules must not restart pending rule delays.
+            if (
+                planner.shared == old.shared
+                and local_rules(planner.room) == local_rules(old.room)
+                and all(
+                    planner.room.get(k) == old.room.get(k)
+                    for k in (planner.room.keys() | old.room.keys())
+                    - {"name", "manual_duration", "rules"}
+                )
             ):
                 planner.local.delays = old.local.delays.copy()
                 planner.common.delays = old.common.delays.copy()
