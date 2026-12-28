@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.11
+
+- Un seul champ **Durée minimale** remplace les deux délais dans les règles communes et les règles de pièce. La règle démarre immédiatement. Avec 10 min de durée minimale, une condition vraie pendant 2 min garde la règle active 10 min au total. Une condition vraie pendant 30 min la garde active 30 min.
+- Le décompte part de la première activation. Une fluctuation de la mesure ne le prolonge pas. Les règles plus prioritaires et les protections des ouvrants gardent la priorité. **Analyse** indique quand la durée minimale maintient une règle.
+- **Migration automatique** — L’ancien délai **Arrêter après** devient la durée minimale. **Appliquer après** disparaît. Si seul ce délai était configuré, la durée minimale vaut 0 min. Vérifiez les règles qui utilisaient ce filtre. Les règles, leur ordre, les profils et les exceptions sont conservés. Depuis la dev.9 ou la dev.10, le fichier d’origine est sauvegardé avec le suffixe `.v8.bak`.
+- En YAML, utilisez `min_duration` de 0 à 1 440 minutes entières. Les nouveaux exports utilisent le format v7. Les exports v4 à v6 restent importables. Le panneau utilise l’API v9.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.10
 
 - Dans une règle commune ou une règle de pièce, ouvrez le menu **⋮** en haut à droite puis choisissez **Modifier en YAML**. Vous pouvez éditer la règle entière, y compris les conditions, les consignes, les exceptions et les délais.
