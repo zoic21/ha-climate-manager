@@ -4,6 +4,7 @@
 
 - Les plages libres n’imposent plus de profil. Sans règle applicable ni forçage, la vanne garde son réglage. Pour qu’elle passe en Éco à la fin d’un créneau, programmez un créneau Éco à sa suite. La protection des ouvrants reste active en Auto.
 - Dans les règles communes et celles de chaque pièce, faites glisser la poignée numérotée puis cliquez sur **Enregistrer**. L’ordre de la liste remplace le champ **Priorité**.
+- La date et l’heure de retour apparaissent dans **Conditions** pour les règles communes avec retour programmé. Si la date est passée ou indisponible, le volet indique que la règle est ignorée.
 - Le volet **Informations** disparaît des pièces. L’apprentissage reste accessible dans **Analyse**.
 - Le journal des décisions réserve une place à l’heure et aux noms longs, y compris sur mobile.
 - Dans **Analyse**, l’heure estimée d’atteinte de la consigne et le niveau de confiance apparaissent aussi pendant le refroidissement. La date est indiquée si l’arrivée est prévue un autre jour.

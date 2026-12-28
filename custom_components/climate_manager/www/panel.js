@@ -639,6 +639,14 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .drawer .detail:has(.rule-settings){gap:8px}
 .detail:has(.rule-settings)>ha-input,.rule-settings ha-input{--ha-input-padding-bottom:0px}
 .drawer .conditions{gap:2px}
+.return-condition{--accent:var(--primary-color);display:block;border-radius:var(--ha-border-radius-lg,12px);background:color-mix(in srgb,var(--accent) 8%,transparent);--ha-row-item-padding-inline:12px;--ha-row-item-gap:10px}
+.return-condition.ignored{--accent:var(--warning-color,#ed9d00)}
+.return-condition ha-icon[slot=start]{color:var(--accent)}
+.return-condition ha-icon[slot=end]{color:var(--secondary-text-color);--mdc-icon-size:18px}
+.return-condition::part(headline){font-weight:500;overflow-wrap:anywhere}
+.return-condition::part(supporting-text){overflow-wrap:anywhere}
+.condition-and{display:flex;align-items:center;gap:10px;margin:6px 0;color:var(--secondary-text-color);font-size:12px;font-weight:500}
+.condition-and::before,.condition-and::after{content:"";flex:1;height:1px;background:var(--divider-color)}
 .rule-settings details{border-top:1px solid var(--divider-color)}
 .rule-settings summary{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:60px;cursor:pointer;list-style:none;font-weight:500}
 .rule-settings summary::-webkit-details-marker{display:none}
@@ -1671,6 +1679,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   conditions(item, compact = false) {
     const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
+    const prerequisite = item.targets && "return_entity" in item ? this.returnCondition(item) : [];
     const toggle = [
       this.jsonEditors.has(item) ? "Éditeur Home Assistant" : "Éditeur JSON",
       () => {
@@ -1702,6 +1711,7 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "conditions",
         el("h3", "", "Conditions Home Assistant · JSON"),
+        ...prerequisite,
         editor,
         error,
         button(...toggle),
@@ -1717,7 +1727,7 @@ class ClimateManagerPanel extends HTMLElement {
       return el("div", "conditions", row(
         el("h3", "spacer", "Conditions"),
         dropdown(iconButton("Options des conditions", "dots-vertical"), [toggle]),
-      ), editor);
+      ), ...prerequisite, editor);
     }
     editor.hass = editorHass(this.ha);
     editor.addEventListener("hass-more-info", (event) => {
@@ -2033,8 +2043,8 @@ class ClimateManagerPanel extends HTMLElement {
       const value = rule.targets[r.id];
       return value === null ? "Planning sans anticipation" : typeof value === "number" ? temp(value) : profile(r, value);
     }));
-    return [rule.enabled === false && "Désactivée", scope, labels.size === 1 ? [...labels][0] : labels.size && "Consignes par pièce",
-      rule.minimum && "Minimum", rule.return_entity && "Retour programmé"].filter(Boolean).join(" · ");
+    return [scope, labels.size === 1 ? [...labels][0] : labels.size && "Consignes par pièce",
+      rule.minimum && "Minimum"].filter(Boolean).join(" · ");
   }
   commonTargets(rule) {
     const { rooms } = this.config;
@@ -2133,8 +2143,58 @@ class ClimateManagerPanel extends HTMLElement {
       setRoomTarget(rule, id, target);
     }), fields);
   }
+  returnCondition(rule) {
+    // This prerequisite belongs to Climate Manager, outside the native HA conditions.
+    const item = el("ha-list-item-button", "return-condition",
+      icon("mdi:calendar-clock", "start"), icon("mdi:pencil-outline", "end"));
+    item.wrapHeadline = item.wrapSupportingText = true;
+    item.title = "Modifier le retour programmé";
+    item.onclick = () => {
+      const picker = this.drawer.body.querySelector(".return-picker");
+      const options = picker.closest("details");
+      options.open = true;
+      options.querySelector("summary").focus({ preventScroll: true });
+      picker.scrollIntoView({ block: "center" });
+    };
+    const update = (previous) => {
+      const id = rule.return_entity;
+      const state = this.ha.states[id];
+      const timeZone = this.ha.config.time_zone;
+      if (previous && previous.states[id] === state && previous.config.time_zone === timeZone) return;
+      clearTimeout(this.clockTimer);
+      const attrs = state?.attributes;
+      const stamp = attrs?.timestamp;
+      const valid = state?.state && !["unknown", "unavailable"].includes(state.state)
+        && attrs.has_date && attrs.has_time
+        && (typeof stamp === "number" || (typeof stamp === "string" && stamp.trim()));
+      const date = new Date(valid ? Number(stamp) * 1000 : NaN);
+      const label = Number.isFinite(date.getTime()) ? date.toLocaleString("fr-FR", {
+        timeZone, dateStyle: "long", timeStyle: date.getUTCSeconds() ? "medium" : "short",
+      }) : null;
+      const remaining = label ? date.getTime() - Date.now() : 0;
+      const name = attrs?.friendly_name || id;
+      item.classList.toggle("ignored", remaining <= 0);
+      item.headline = !id ? "Choisir la date de retour"
+        : !label ? "Retour indisponible · Règle ignorée"
+        : remaining <= 0 ? "Retour passé · Règle ignorée"
+        : "Avant le " + label;
+      item.supportingText = !id ? "Date et heure requises"
+        : remaining <= 0 && label ? name + " · " + label : name;
+      if (remaining > 0) this.clockTimer = setTimeout(update, Math.min(remaining, 2147483647));
+    };
+    this.readings.set("return", update);
+    update();
+    return [item, el("span", "condition-and", "ET")];
+  }
   commonOptions(rule) {
     const date = "return_entity" in rule;
+    const picker = date ? this.form([entityField("return_entity", "Date et heure de retour", "input_datetime")],
+      rule.return_entity ? { return_entity: rule.return_entity } : {},
+      (data) => {
+        rule.return_entity = data.return_entity || "";
+        this.readings.get("return")?.();
+      }) : null;
+    if (picker) picker.className = "return-picker";
     return [
       this.selector("Règle activée", { boolean: {} }, rule.enabled !== false, (v) => { rule.enabled = v; }),
       this.pick("Si une condition est indisponible", rule.required ? "pause" : "skip", [
@@ -2146,10 +2206,8 @@ class ClimateManagerPanel extends HTMLElement {
         else delete rule.return_entity;
         this.render();
       }),
-      date ? this.form([entityField("return_entity", "Date et heure de retour", "input_datetime")],
-        rule.return_entity ? { return_entity: rule.return_entity } : {},
-        (data) => { rule.return_entity = data.return_entity || ""; }) : null,
-      date ? note("Cette règle s’applique uniquement avant une date future. L’anticipation vise la consigne du retour. Réglez l’avance fixe dans Pilotage de chaque pièce.") : null,
+      picker,
+      date ? note("Sans date de retour future, la règle est ignorée. L’avance se règle dans Pilotage de chaque pièce.") : null,
     ];
   }
   ruleList(room) {
@@ -2165,9 +2223,11 @@ class ClimateManagerPanel extends HTMLElement {
     };
     const list = el("ha-list-nav", "rule-list", ...rules.map((rule, i) => {
       const handle = priority(i, sortable);
-      const item = listEntry(handle, rule.nom,
-        room ? ruleTarget(room, rule) : this.commonSummary(rule),
-        () => this.ruleEditor(room, i));
+      const summary = room ? ruleTarget(room, rule) : [
+        rule.enabled === false && "Désactivée", this.commonSummary(rule),
+        rule.return_entity && "Avant la date de retour",
+      ].filter(Boolean).join(" · ");
+      const item = listEntry(handle, rule.nom, summary, () => this.ruleEditor(room, i));
       if (sortable) {
         handle.classList.add("rule-handle");
         handle.title = "Déplacer la règle · Alt + ↑ ou ↓";
@@ -2270,7 +2330,7 @@ class ClimateManagerPanel extends HTMLElement {
           ),
           delays(),
           common ? section("Options", "mdi:tune-variant", "var(--primary-color)",
-            () => [rule.enabled === false ? "Désactivée" : "Activée", rule.return_entity && "Retour programmé"].filter(Boolean).join(" · "),
+            () => rule.enabled === false ? "Désactivée" : "Activée",
             ...this.commonOptions(rule),
           ) : null,
         ),

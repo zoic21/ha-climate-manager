@@ -2385,8 +2385,27 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         ).to_have_count(0)
         await options.get_by_text("Suspendre l’envoi des consignes").click()
         await options.locator("ha-switch").last.click()
-        await expect(options.locator("ha-entity-picker")).to_be_visible()
+        picker = options.locator("ha-entity-picker")
+        await expect(picker).to_be_visible()
+        condition = drawer.locator(".return-condition")
+        await expect(condition).to_contain_text("Choisir la date de retour")
+        hass.states.async_set(
+            "input_datetime.back",
+            "2030-07-07 19:45:00",
+            {
+                "friendly_name": "Fin du séjour",
+                "has_date": True,
+                "has_time": True,
+                "timestamp": datetime(
+                    2030, 7, 7, 19, 45, tzinfo=ZoneInfo("Europe/Paris")
+                ).timestamp(),
+            },
+        )
+        await select_entity(picker, "Fin du séjour", mobile=width < 600)
+        await expect(condition).to_contain_text("Fin du séjour")
+        await expect(condition).to_contain_text("19:45")
         await options.locator("ha-switch").last.click()
+        await expect(condition).to_have_count(0)
         await validate.click()
         await expect(save).to_be_visible()
         assert not manager.config["common_rules"]
@@ -2468,6 +2487,114 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await save.click()
         await expect(save).to_be_hidden()
         assert not manager.config["common_rules"] and not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_path):
+    """A programmed return is an extra gate, outside the native HA editor."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    rooms = setup_rooms(hass)[:2]
+    for room in rooms:
+        room["rules"] = []
+        room["profiles"]["idle"]["name"] = "Vacances"
+    mode = "input_select.mode"
+    entity = "input_datetime.back"
+    hass.states.async_set(
+        mode, "Absent", {"friendly_name": "Mode", "options": ["Présent", "Absent"]}
+    )
+    rule = {
+        "nom": "Vacances",
+        "conditions": [{"condition": "state", "entity_id": mode, "state": "Absent"}],
+        "targets": {r["id"]: "idle" for r in rooms},
+        "return_entity": entity,
+    }
+
+    def set_return(day, **attrs):
+        date = datetime(2026, 12, day, 18, tzinfo=ZoneInfo("Europe/Paris"))
+        hass.states.async_set(
+            entity,
+            date.strftime("%Y-%m-%d %H:%M:%S"),
+            {
+                "friendly_name": "Retour de vacances",
+                "has_date": True,
+                "has_time": True,
+                "timestamp": date.timestamp(),
+                **attrs,
+            },
+        )
+
+    set_return(30)
+    manager = entry.runtime_data
+    await manager.replace(0, {"rooms": rooms, "common_rules": [rule]})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            locale="fr-FR",
+            timezone_id="America/Los_Angeles",
+            has_touch=width < 600,
+            is_mobile=width < 600,
+            service_workers="block",
+        )
+        await page.clock.install(time="2026-12-30T16:55:00Z")
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url, path="/config")
+        item = panel.locator(".common-rules .rule-list ha-list-item-button")
+        await expect(item).to_contain_text("Avant la date de retour")
+        await item.click()
+        drawer = panel.locator(".drawer")
+        condition = drawer.locator(".conditions .return-condition")
+        native = drawer.locator("ha-automation-condition")
+        await expect(condition).to_be_in_viewport(ratio=1)
+        await expect(condition).to_contain_text("Avant le 30 décembre 2026 à 18:00")
+        await expect(condition).to_contain_text("Retour de vacances")
+        await expect(drawer.locator(".condition-and")).to_have_text("ET")
+        await expect(native).to_have_count(1)
+        await expect(native).to_be_in_viewport()
+        await expect(drawer.locator("summary")).to_have_count(3)
+        await expect(
+            drawer.locator(".rule-settings summary").filter(has_text="Retour programmé")
+        ).to_have_count(0)
+        await fits(panel)
+        await drawer.screenshot(path=tmp_path / "return.png")
+        await page.clock.fast_forward(301000)
+        await expect(condition).to_contain_text("Retour passé · Règle ignorée")
+        await expect(condition).to_contain_text("30 décembre 2026")
+        await fits(panel)
+        hass.states.async_set(entity, "unavailable")
+        await expect(condition).to_contain_text("Retour indisponible · Règle ignorée")
+        set_return(31, has_time=False)
+        await expect(condition).to_contain_text("Retour indisponible · Règle ignorée")
+        await expect(condition).to_contain_text("Retour de vacances")
+        set_return(31)
+        await expect(condition).to_contain_text("Avant le 31 décembre 2026 à 18:00")
+        assert not await panel.evaluate("el => el.detail.modified || el.dirty")
+        await condition.click()
+        picker = drawer.locator(".return-picker ha-entity-picker")
+        await expect(picker).to_be_in_viewport()
+        await expect(picker).to_have_js_property("value", entity)
+        await drawer.locator(".rule-settings details[open] ha-switch").last.click()
+        await expect(condition).to_have_count(0)
+        await expect(drawer.locator(".condition-and")).to_have_count(0)
+        await expect(native).to_have_count(1)
+        await drawer.get_by_role("button", name="Valider").click()
+        assert manager.config["common_rules"] == [rule]
+        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(
+            panel.get_by_role("button", name="Enregistrer", exact=True)
+        ).to_be_hidden()
+        assert "return_entity" not in manager.config["common_rules"][0]
+        assert manager.config["common_rules"][0]["conditions"] == rule["conditions"]
+        assert not errors
         await browser.close()
 
 

@@ -88,7 +88,9 @@ Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce ga
 
 **Ajouter une exception** permet de choisir un autre profil, une température fixe, **Planning sans anticipation** ou **Ne pas appliquer**. Ces choix restent en place quand le profil commun change. Touchez une exception puis choisissez **Profil commun** pour la retirer. Une pièce ajoutée plus tard reste exclue jusqu’à ce que vous l’incluiez.
 
-Dans **Options**, choisissez le comportement en cas de donnée manquante et, si nécessaire, un **Retour programmé**. **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
+Dans **Options**, choisissez le comportement en cas de donnée manquante et, si nécessaire, un **Retour programmé**. La date et l’heure de retour apparaissent alors dans **Conditions**, reliées aux conditions Home Assistant par **ET**. Par exemple, la règle **Vacances** exige à la fois un retour à venir et le mode **Absent**. Si la date est passée ou indisponible, la règle est ignorée. Touchez la date pour changer l’entité de retour.
+
+**Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
 ### Ordre des règles
 
