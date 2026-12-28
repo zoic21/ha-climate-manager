@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.climate_manager.engine import Planner, Week
-from custom_components.climate_manager.migration import upgrade_house
 from custom_components.climate_manager.validation import validate
 
 MONDAY = datetime(2026, 12, 21, 7, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -31,12 +30,7 @@ def room():
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
-        "assignments": {
-            "idle": "idle",
-            "night": "night",
-            "away": "away",
-            "vacation": "vacances",
-        },
+        "assignments": {"idle": "idle"},
         "profiles": {
             "home": {"name": "Confort", "temperature": 20.5, "tolerance": 0},
             "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
@@ -65,13 +59,45 @@ def planners():
         planner.conditions.close()
 
 
-async def plan(room, hass, planners):
-    config = {
-        "mode_entity": "input_select.mode",
-        "return_entity": "input_datetime.back",
-        "rooms": [room],
-    }
-    config = upgrade_house({"config": config})["config"]
+def mode_config(room, *, night="night", away="away", vacation="night"):
+    """Concrete common rules as configured from the panel."""
+
+    def rule(name, mode, target, **extra):
+        return {
+            "nom": name,
+            "required": True,
+            "targets": {room["id"]: target},
+            "conditions": [
+                {"condition": "state", "entity_id": "input_select.mode", "state": mode}
+            ],
+            **extra,
+        }
+
+    fallback = rule("Autres états", ["Présent", "Nuit", "Absent"], None)
+    fallback["conditions"] = [
+        {"condition": "not", "conditions": fallback["conditions"]}
+    ]
+    rules = [
+        rule("Absence", "Absent", away, origin="away"),
+        rule("Nuit", "Nuit", night, origin="night"),
+        fallback,
+    ]
+    if vacation:
+        rules.insert(
+            0,
+            rule(
+                "Vacances",
+                "Absent",
+                vacation,
+                origin="vacation",
+                return_entity="input_datetime.back",
+            ),
+        )
+    return {"rooms": [room], "common_rules": rules}
+
+
+async def plan(room, hass, planners, *, vacation="vacances", **profiles):
+    config = mode_config(room, vacation=vacation, **profiles)
     if not hass.states.get("input_select.mode"):
         hass.states.async_set("input_select.mode", "Présent")
     validate(config)
@@ -496,15 +522,17 @@ def test_reject_unsupported_profile(room, invalid):
         invalid = {"name": "Confort", **invalid}
     room["profiles"]["home"] = invalid
     with pytest.raises(ValueError, match="Profil invalide"):
-        validate({"mode_entity": "", "return_entity": "", "rooms": [room]}, legacy=True)
+        validate({"common_rules": [], "rooms": [room]})
 
 
 @pytest.mark.asyncio
 async def test_one_shared_profile_without_any_builtins(room, conditions_hass, planners):
     room["profiles"] = {"p": {"name": "Repos", "temperature": 17.5, "tolerance": 0}}
-    room["assignments"] = dict.fromkeys(room["assignments"], "p")
+    room["assignments"] = {"idle": "p"}
     room["plans"][0]["week"][0] = [slot(target=21)]
-    planner = await plan(room, conditions_hass, planners)
+    planner = await plan(
+        room, conditions_hass, planners, night="p", away="p", vacation="p"
+    )
     mode = "Présent"
     sensors = {
         "input_select.mode": state(mode),
@@ -533,8 +561,9 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
             "p",
             17.5,
         )
-    room["assignments"]["vacation"] = None
-    planner = await plan(room, conditions_hass, planners)
+    planner = await plan(
+        room, conditions_hass, planners, night="p", away="p", vacation=None
+    )
     decision, _, _ = planner.evaluate(MONDAY, sensors.get)
     assert (decision["source"], decision["target"]) == ("away", 17.5)
 
@@ -546,16 +575,16 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
         lambda r: r["profiles"]["home"].update(name="ÉCO"),
         lambda r: r["profiles"]["home"].update(name="  "),
         lambda r: r["profiles"]["home"].pop("name"),
-        lambda r: r["assignments"].pop("away"),
+        lambda r: r["assignments"].pop("idle"),
         lambda r: r["assignments"].update(idle=None),
-        lambda r: r["assignments"].update(night=["away"]),
-        lambda r: r["assignments"].update(vacation="missing"),
+        lambda r: r["assignments"].update(idle=["away"]),
+        lambda r: r["assignments"].update(idle="missing"),
     ],
 )
 def test_invalid_profile_mapping(room, change):
     change(room)
     with pytest.raises(ValueError):
-        validate({"mode_entity": "", "return_entity": "", "rooms": [room]}, legacy=True)
+        validate({"common_rules": [], "rooms": [room]})
 
 
 @pytest.mark.asyncio
@@ -702,7 +731,7 @@ async def test_window_overrides_held_rule(room, conditions_hass, planners):
 def test_invalid_rule_delay(room, bad):
     room["rules"] = [drying(activation=bad)]
     with pytest.raises(ValueError, match="Délai de règle"):
-        validate({"mode_entity": "", "return_entity": "", "rooms": [room]}, legacy=True)
+        validate({"common_rules": [], "rooms": [room]})
 
 
 @pytest.mark.asyncio

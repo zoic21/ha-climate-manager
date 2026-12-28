@@ -24,13 +24,11 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le volet et l’analyse utilisent une adresse commune qui change avec la version de l’intégration ou le contenu de l’un des trois scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
-### Passage de la 1.2 à la 1.3
+### Mise à jour vers la 1.3.0-dev.3
 
-Au premier redémarrage, Climate Manager sauvegarde le fichier de pilotage existant dans `.storage/climate_manager.<identifiant>.v4.bak`, puis convertit la configuration enregistrée. Les identifiants, profils, plannings, règles locales, avances, dérogations, forçages et le journal des commandes sont conservés. L’historique d’apprentissage reste dans son stockage séparé. La copie de secours contient le journal de l’ancienne version et ne s’importe pas dans le panneau.
+Si vous utilisez encore la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant pour convertir les modes maison en règles communes. Le stockage de la 1.2 n’est plus pris en charge directement.
 
-Si vous utilisez déjà une préversion 1.3, le premier démarrage conserve aussi le fichier précédent avec le suffixe `.v5.bak`. Le réglage de reprise Auto des règles communes disparaît. Chaque pièce suit par défaut le prochain changement de consigne automatique. Une pièce déjà en Manuel garde sa dérogation et prend comme référence la première consigne automatique connue.
-
-Vérifiez **Configuration → Règles communes**. Les anciens réglages deviennent des règles modifiables. **Vacances** ne cible que les pièces qui avaient cette association. **Absence** et **Nuit** retrouvent leurs profils respectifs. **Autres états** conserve le planning sans anticipation pour les valeurs qui n’étaient pas reconnues. Vous pouvez modifier ces règles ou les supprimer. Une association sans mode configuré ou sans date de retour configurée reste désactivée. Faites un nouvel export YAML après la migration.
+Au premier redémarrage depuis la 1.3.0-dev.2, Climate Manager conserve une copie du fichier de pilotage dans `.storage/climate_manager.<identifiant>.v5.bak`. Le réglage de reprise Auto des règles communes disparaît. Chaque pièce suit par défaut le prochain changement de consigne automatique. Une pièce déjà en Manuel garde sa dérogation et prend comme référence la première consigne automatique connue.
 
 ### Ajouter l’intégration
 
@@ -227,9 +225,9 @@ Pendant le maintien, **Analyse** et **Pièces → Informations** remplacent la p
 
 **Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Au premier chargement, Climate Manager peut reconstituer les sept derniers jours à partir de Recorder. Si une chauffe déjà mesurée est encore active à la reprise dans les 45 minutes, elle compte pour un seul cycle. La période sans observations est exclue du calcul.
 
-**Recalcul de la chauffe.** Lorsqu’une mise à jour change la méthode de calcul, Climate Manager relit une fois les sept derniers jours en arrière-plan pour les pièces concernées. Dans **Analyse**, sélectionnez la pièce et choisissez **Recalculer** en bas de la carte **Apprentissage thermique**. Les boutons **Recalculer** et **Réinitialiser** restent visibles même lorsque les trois sections sont repliées. Recorder doit conserver le thermostat, le capteur **Origine de la consigne**, la sonde de température et les contacts éventuels.
+**Recalcul de la chauffe.** Climate Manager peut relire les sept derniers jours en arrière-plan pour la pièce sélectionnée. Dans **Analyse**, sélectionnez la pièce et choisissez **Recalculer** en bas de la carte **Apprentissage thermique**. Les boutons **Recalculer** et **Réinitialiser** restent visibles même lorsque les trois sections sont repliées. Recorder doit conserver le thermostat, le capteur **Origine de la consigne**, la sonde de température et les contacts éventuels.
 
-Seuls les cycles terminés que l’historique permet d’identifier sont recalculés. Les maintiens seuls sortent du calcul. Les cycles plus anciens, incomplets ou en cours restent inchangés, tout comme le refroidissement, l’inertie et le suivi de l’anticipation. Climate Manager garde une copie locale de la série de chauffe avant le dernier remplacement. Si la lecture automatique échoue, elle reprend au prochain chargement.
+Seuls les cycles terminés que l’historique permet d’identifier sont recalculés. Les maintiens seuls sortent du calcul. Les cycles plus anciens, incomplets ou en cours restent inchangés, tout comme le refroidissement, l’inertie et le suivi de l’anticipation. Climate Manager garde une copie locale de la série de chauffe avant le dernier remplacement.
 
 **Réinitialiser** efface les apprentissages, leur copie locale et le suivi de l’anticipation de la pièce. Cette action laisse Recorder intact et ne lance aucune relecture. Après une réinitialisation, **Recalculer** permet de récupérer les chauffes dont le démarrage et l’arrêt sont encore visibles dans Recorder.
 

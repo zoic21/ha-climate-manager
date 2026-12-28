@@ -92,7 +92,7 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                 elif status["source"] == "prestop":
                     attrs["next"] = status["next"]
                 attrs["room_id"] = self.key
-                attrs["analysis"] = ctrl.planners[self.key].explain()
+                attrs["analysis"] = ctrl.analysis[self.key]
             elif self.field == "next_target":
                 attrs = {
                     k: status.get(k) for k in ("next_profile", "next_profile_name")

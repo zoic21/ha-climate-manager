@@ -7,117 +7,40 @@ from datetime import timedelta
 import pytest
 from benchmark_conditions import room, setup_rooms
 from homeassistant.util import dt as dt_util
-from test_engine import MONDAY
+from test_engine import MONDAY, mode_config
 from test_learning import rise
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.engine import Planner
-from custom_components.climate_manager.formats import STORAGE
+from custom_components.climate_manager.formats import read_storage
 from custom_components.climate_manager.manager import Manager
 from custom_components.climate_manager.validation import validate
 
 
-def legacy():
-    rooms = [room(i) for i in range(8)]
-    for i, r in enumerate(rooms):
-        r["assignments"].update(
-            night="night", away="away", vacation="night" if i % 2 else None
-        )
-        r.update(advance=i / 2, preheat=True, prestop=True, preheat_max=2)
-    rooms[0]["profiles"]["repos"] = rooms[0]["profiles"].pop("night")
-    rooms[0]["assignments"].update(night="repos", away="repos")
-    rooms[0].update(temperature_sensor="sensor.wall", contacts=["binary_sensor.window"])
-    return {
-        "version": 4,
-        "revision": 43,
-        "enabled": False,
-        "forced": {"room_0": "repos"},
-        "memory": {
-            r["id"]: {"manual": True}
-            if i == 1
-            else {"order": {"hvac_mode": "heat", "temperature": 18}}
-            for i, r in enumerate(rooms)
-        },
-        "config": {
-            "rooms": rooms,
-            "mode_entity": "input_select.mode",
-            "return_entity": "input_datetime.back",
-            "outdoor_temperature_sensor": "sensor.garden",
-        },
-    }
-
-
-@pytest.mark.asyncio
-async def test_upgrade_persists_once_preserving_journal_and_learning(climate_server):
-    hass, entry, _ = climate_server
-    manager = entry.runtime_data
-    old = legacy()
-    setup_rooms(hass)
-    hass.states.async_set("input_select.mode", "Présent")
-    hass.states.async_set("binary_sensor.window", "off")
-    current = STORAGE.read(old)["config"]
-    await manager.ctrl.async_enable(False)
-    await manager.replace(0, current)
-    await hass.async_block_till_done()
-    for i in range(5):
-        rise(manager.learning.models["room_0"], i + 1, 45)
-    history = manager.learning.data()["room_0"]["history"]
-    assert len(history["heating"]) == 5
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    path = manager.path
-    backup = path.with_name(path.name + ".v4.bak")
-    await hass.async_add_executor_job(path.write_text, json.dumps(old))
-
-    for _ in range(2):
-        assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-        manager = entry.runtime_data
-        assert manager.config == current
-        assert manager.revision == 43 and not manager.ctrl.enabled
-        assert manager.ctrl.forced == old["forced"]
-        assert manager.memory == old["memory"]
-        assert manager.learning.data()["room_0"]["history"] == history
-        stored = json.loads(await hass.async_add_executor_job(path.read_text))
-        assert stored == {**old, "version": 6, "config": current}
-        assert json.loads(await hass.async_add_executor_job(backup.read_text)) == old
-        assert await hass.config_entries.async_unload(entry.entry_id)
+@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 7])
+def test_reject_unsupported_storage(version):
+    with pytest.raises(ValueError, match="Version"):
+        read_storage({"version": version})
 
 
 @pytest.mark.asyncio
 async def test_bad_journal_is_never_replaced(conditions_hass):
     hass = conditions_hass
     manager = Manager(hass, "invalid")
-    data = legacy()
-    data["memory"]["room_0"] = {"order": {"temperature": 18}}
+    data = {
+        "version": 5,
+        "revision": 43,
+        "enabled": False,
+        "forced": {},
+        "config": mode_config(room(0)),
+        "memory": {"room_0": {"order": {"hvac_mode": "heat"}}},
+    }
     await hass.async_add_executor_job(lambda: manager.path.parent.mkdir(exist_ok=True))
     await hass.async_add_executor_job(manager.path.write_text, json.dumps(data))
     with pytest.raises(ValueError, match="Journal"):
         await manager.load()
     assert json.loads(await hass.async_add_executor_job(manager.path.read_text)) == data
-
-
-def test_upgrade_only_changes_house_settings():
-    data = legacy()
-    before = deepcopy(data)
-    converted = STORAGE.read(data)
-    assert data == before
-    assert STORAGE.read(converted) is converted
-    config = converted["config"]
-    validate(config)
-    assert _parse(export_yaml(config)) == config
-    assert not {"mode_entity", "return_entity"} & config.keys()
-    for old, new in zip(data["config"]["rooms"], config["rooms"], strict=True):
-        assert new == {**old, "assignments": {"idle": old["assignments"]["idle"]}}
-    vacation, absence, night, fallback = config["common_rules"]
-    assert vacation["targets"] == {f"room_{i}": "night" for i in (1, 3, 5, 7)}
-    assert absence["targets"]["room_0"] == night["targets"]["room_0"] == "repos"
-    assert fallback["targets"] == dict.fromkeys(absence["targets"])
-    data["config"]["mode_entity"] = ""
-    dormant = STORAGE.read(data)["config"]
-    assert all(not rule["enabled"] for rule in dormant["common_rules"])
-    assert _parse(export_yaml(dormant)) == dormant
-    with pytest.raises(ValueError, match="Version"):
-        _parse("version: 3\nconfig: {mode_entity: '', return_entity: '', rooms: []}")
+    assert not manager.path.with_name(manager.path.name + ".v5.bak").exists()
 
 
 def shared(targets, **options):
@@ -257,13 +180,13 @@ async def test_scopes_priority_and_independent_delays(conditions_hass):
 
 
 @pytest.mark.asyncio
-async def test_no_silent_fallback_or_early_heat_on_migrated_unknown_state(
+async def test_no_silent_fallback_or_early_heat_on_unknown_state(
     conditions_hass,
 ):
     hass = conditions_hass
-    config = STORAGE.read(legacy())["config"]
-    r = config["rooms"][1]
-    r.update(rules=[], delay=0, contacts=["binary_sensor.window"])
+    r = room(1)
+    r.update(preheat=True, rules=[], delay=0, contacts=["binary_sensor.window"])
+    config = mode_config(r)
     r["plans"][0]["week"][0] = [{"start": 420, "end": 480, "target": "home"}]
     p = Planner(config, r)
     await p.prepare(hass)
@@ -403,16 +326,13 @@ async def test_edit_return_date_resumes_on_changed_target(climate_server, monkey
     manager = entry.runtime_data
     r = setup_rooms(hass)[1]
     r["rules"] = []
-    r["assignments"].update(night="night", away="away", vacation="night")
     r["profiles"]["away"]["temperature"] = 18
     hass.states.async_set("input_select.mode", "Absent")
-    data = legacy()
-    data["config"]["rooms"] = [r]
     now = dt_util.now()
     monkeypatch.setattr(
         "custom_components.climate_manager.controller.dt_util.now", lambda: now
     )
-    await manager.replace(0, STORAGE.read(data)["config"])
+    await manager.replace(0, mode_config(r))
     await manager.ctrl.async_mode("room_1", True)
     for when in (now + timedelta(days=1), now - timedelta(days=1)):
         hass.states.async_set(
@@ -434,6 +354,9 @@ async def test_v5_upgrade_keeps_manual_and_only_removes_resume(climate_server):
     rule = shared({r["id"]: "home"}, required=True, activation=5)
     hass.states.async_set("input_boolean.work", "off")
     await manager.replace(0, {"rooms": [r], "common_rules": [rule]})
+    for i in range(5):
+        rise(manager.learning.models[r["id"]], i + 1, 45)
+    history = manager.learning.data()[r["id"]]["history"]
     await hass.config_entries.async_unload(entry.entry_id)
     path = manager.path
     raw = json.loads(await hass.async_add_executor_job(path.read_text))
@@ -449,6 +372,12 @@ async def test_v5_upgrade_keeps_manual_and_only_removes_resume(climate_server):
     backup = path.with_name(path.name + ".v5.bak")
     assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
     assert _parse(export_yaml(raw["config"])) == restored.config
+    assert restored.learning.data()[r["id"]]["history"] == history
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.revision == raw["revision"]
+    assert entry.runtime_data.ctrl.status[r["id"]]["manual"]
+    assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
+    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 6
 
 
 @pytest.mark.asyncio
@@ -526,3 +455,14 @@ def test_bad_manual_duration_rejected(duration):
         validate(
             {"common_rules": [], "rooms": [dict(room(0), manual_duration=duration)]}
         )
+
+
+@pytest.mark.asyncio
+async def test_null_storage_is_not_a_new_install(conditions_hass):
+    hass = conditions_hass
+    manager = Manager(hass, "corrupt")
+    await hass.async_add_executor_job(lambda: manager.path.parent.mkdir(exist_ok=True))
+    await hass.async_add_executor_job(manager.path.write_text, "null")
+    with pytest.raises(ValueError, match="Version"):
+        await manager.load()
+    assert await hass.async_add_executor_job(manager.path.read_text) == "null"

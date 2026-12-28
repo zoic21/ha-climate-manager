@@ -417,6 +417,7 @@ class RoomModel:
             self.history["previous_heating"] = _restore(
                 saved["previous_heating"], "heating"
             )
+        self._measured = None
         self._restored = bool(self.history["heating"])
         self.interrupt()
 
@@ -461,14 +462,24 @@ class RoomModel:
             rows.append(row)
             del rows[:-MAX_RECORDS]
 
+    def _heating_stats(self, compact=False):
+        # Completed measurements and updated live cycles replace entire rows.
+        # Compare the bounded list so Recorder replays also invalidate the cache.
+        rows = self.history["heating"]
+        if self._measured != rows or (self._compact and not compact):
+            self._stats = _median(rows, "speed"), _rates(rows, True, final_only=compact)
+            self._compact = compact
+            self._measured = rows.copy()
+        return self._stats
+
     def predict(self, point):
         """Only reliable, fully covered paths may advance the scheduled start."""
         if point.gap <= 0:
             return 0
-        rows = self.history["heating"]
-        if not rows or _median(rows, "speed") <= 0:
+        speed, table = self._heating_stats()
+        if speed is None or speed <= 0:
             return None
-        forecast = _forecast(_rates(rows, True), point.gap)
+        forecast = _forecast(table, point.gap)
         if (
             forecast
             and forecast["confidence"] != "low"
@@ -519,10 +530,10 @@ class RoomModel:
         if not self.check and point.gap >= 0.5 and (starting or previous.gap < 0.5):
             rows = self.history["heating"]
             if rows and rows[-1]["started"] == self.heating.cycle:
-                rows = rows[:-1]
-            forecast = _forecast(
-                _rates(rows, True), point.gap, round(point.gap - 0.5, 3)
-            )
+                table = _rates(rows[:-1], True)
+            else:
+                _, table = self._heating_stats()
+            forecast = _forecast(table, point.gap, round(point.gap - 0.5, 3))
             if forecast and forecast["confidence"] != "low":
                 wait = max(30, forecast["minutes"] + 10)
                 self.check = (point.time + wait * MINUTE, point.air + 0.5 / 3)
@@ -586,8 +597,7 @@ class RoomModel:
 
     def summary(self, *, compact=False):
         rows = self.history["heating"]
-        heating_table = _rates(rows, True, final_only=compact)
-        speed = _median(rows, "speed")
+        speed, heating_table = self._heating_stats(compact)
         # Every path includes the final half degree. A low confidence alone
         # must not undo learning while the measured rise remains positive.
         final = heating_table.get(0.5)

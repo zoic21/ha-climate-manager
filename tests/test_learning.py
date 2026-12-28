@@ -15,7 +15,7 @@ from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from test_integration import request
 
-from custom_components.climate_manager import learning
+from custom_components.climate_manager import learning, thermal
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.const import OUTDOOR
 from custom_components.climate_manager.controller import DEVICE_WAIT
@@ -614,15 +614,15 @@ def sample(model, minute, air, *, action="heating", target=20, age=0, **flags):
         {"enabled": False},
         {"age": 46},
         {"contact": "Fenêtre ouverte"},
-        {"error": DEVICE_WAIT},
+        {"error": DEVICE_WAIT, "wait_reason": "device"},
     ],
 )
 def test_unconfirmed_interval_is_never_bridged_during_mode_wait(change):
     m = RoomModel()
     sample(m, 0, 18)
-    sample(m, 4, 18.3, error=MODE_WAIT)
+    sample(m, 4, 18.3, error=MODE_WAIT, wait_reason="mode")
     assert m.heating is not None
-    sample(m, 4.5, 18.4, **{"error": MODE_WAIT, **change})
+    sample(m, 4.5, 18.4, **{"error": MODE_WAIT, "wait_reason": "mode", **change})
     assert m.heating is None
     sample(m, 5, 18.5)
     assert m.heating.start.time == DAY + 5 * MINUTE
@@ -632,11 +632,11 @@ def test_unconfirmed_interval_is_never_bridged_during_mode_wait(change):
 def test_mode_change_does_not_consume_heat_before_confirmation():
     m = RoomModel()
     sample(m, 0, 18)
-    sample(m, 5, 18.5, error=MODE_WAIT)
+    sample(m, 5, 18.5, error=MODE_WAIT, wait_reason="mode")
     assert not m.summary()["count"] and not m.summary()["observing"]
     sample(m, 6, 18.6)
     assert m.summary()["speed"] == 6 and m.summary()["count"] == 1
-    sample(m, 8, 18.7, error=MODE_WAIT)
+    sample(m, 8, 18.7, error=MODE_WAIT, wait_reason="mode")
     sample(m, 9, 18.8, target=21, pending=True)
     assert not m.heating
     assert m.pause_reason == "Confirmation de la consigne en attente"
@@ -647,11 +647,11 @@ def test_mode_change_does_not_consume_heat_before_confirmation():
 def test_hold_rechecks_activity_before_resuming_and_preserves_a_continuous_rest():
     m = RoomModel()
     sample(m, 0, 18)
-    sample(m, 4, 18.3, error=MODE_WAIT)
+    sample(m, 4, 18.3, error=MODE_WAIT, wait_reason="mode")
     sample(m, 5, 18.5, action="idle")
     assert not m.summary()["count"]
     rest = m.rest
-    sample(m, 15, 18.6, action="idle", error=MODE_WAIT)
+    sample(m, 15, 18.6, action="idle", error=MODE_WAIT, wait_reason="mode")
     sample(m, 16, 18.6, action="idle")
     assert m.rest is rest and not m.pause_reason
 
@@ -872,8 +872,7 @@ async def test_same_orders_without_history(climate_server, monkeypatch, observe)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("upgrade", [False, True])
-async def test_seed_from_recorder_once(climate_server, upgrade):
+async def test_seed_from_recorder_once(climate_server):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:1]
@@ -935,26 +934,8 @@ async def test_seed_from_recorder_once(climate_server, upgrade):
     await get_instance(hass).async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)
     store = learning_store(hass, entry.entry_id)
-    if upgrade:
-
-        def add_legacy_setting():
-            state = json.loads(manager.path.read_text())
-            state["config"]["water_temperature_sensor"] = "sensor.flow"
-            manager.path.write_text(json.dumps(state))
-
-        await hass.async_add_executor_job(add_legacy_setting)
-        history = {
-            "cycles": [{"water_mean": 41}],
-            "cooling": [{"time": base, "air": 20, "outdoor": 4, "rate": 0.2}],
-            "peaks": [{"time": base, "lag": 15, "gain": 0.3}],
-        }
-        await store.async_save(
-            {"room_0": {"identity": [climate, "sensor.wall", []], "history": history}}
-        )
-    else:
-        await store.async_remove()
+    await store.async_remove()
     assert await hass.config_entries.async_setup(entry.entry_id)
-    assert "water_temperature_sensor" not in entry.runtime_data.config
     observer = entry.runtime_data.learning
     assert observer.replay
     await observer.replay
@@ -962,8 +943,7 @@ async def test_seed_from_recorder_once(climate_server, upgrade):
     assert stats["count"] == 2 and stats["speed"] > 0 and stats["heating"]
     assert stats["recent"][-1]["minutes"] == 12
     assert stats["recent"][-1]["speed"] == 5
-    assert stats["peaks"] == stats["rests"] == int(upgrade)
-    assert "water" not in json.dumps(observer.data())
+    assert stats["peaks"] == stats["rests"] == 0
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.learning.replay is None
     assert entry.runtime_data.learning.summary()["room_0"]["count"] == 2
@@ -1042,6 +1022,36 @@ def test_compact_summary_matches_detail_for_each_learning_state():
             model.interrupt("Pilotage manuel")
         full = model.summary()
         assert model.summary(compact=True) == {k: full[k] for k in fields}
+
+
+def test_heating_stats_follow_live_replacements_and_recorder_replay(monkeypatch):
+    model = RoomModel()
+    for day in range(5):
+        rise(model, day)
+    calls = []
+    original = thermal._rates
+
+    def track(rows, heating, **options):
+        if heating:
+            calls.append(options.get("final_only", False))
+        return original(rows, heating, **options)
+
+    monkeypatch.setattr(thermal, "_rates", track)
+    assert model.summary(compact=True)["ready"]
+    assert model.summary(compact=True)["ready"]
+    target = Reading(6 * DAY, 18, 20, True)
+    assert model.predict(target) == 45
+    assert len(model.summary()["heating"]) == 4
+    assert calls == [True, False]
+    model.observe(target)
+    model.observe(Reading(6 * DAY + 15 * MINUTE, 18.5, 20, True))
+    assert model.summary()["count"] == 6
+    model.observe(Reading(6 * DAY + 30 * MINUTE, 19, 20, True))
+    assert model.summary()["count"] == 6
+    assert calls == [True, False, False, False]
+    model.history["heating"] = []
+    assert not model.summary(compact=True)["ready"]
+    assert model.predict(target) is None
 
 
 def test_resume_excludes_the_offline_gap_and_stops_at_idle():
@@ -1203,7 +1213,13 @@ async def test_recalculate_heating_from_recorder(climate_server):
         "cooling": [{"time": base, "rate": 0.6, "air": 19, "outdoor": 5}],
     }
     await learning_store(hass, entry.entry_id).async_save(
-        {key: {"identity": [climate, "", []], "history": deepcopy(original)}}
+        {
+            key: {
+                "identity": [climate, "", []],
+                "history": deepcopy(original),
+                "backfill": "recalculate",
+            }
+        }
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
     observer = entry.runtime_data.learning

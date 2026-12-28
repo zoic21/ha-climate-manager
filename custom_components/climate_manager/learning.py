@@ -23,23 +23,15 @@ from homeassistant.util import dt as dt_util
 
 from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, device_key
-from .controller import DEVICE_WAIT
 from .preheat import Comfort
 from .thermal import MAX_GAP, MAX_RECORDS, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
-# Bump only when historical heating measurements need to be recomputed.
-HEATING_VERSION = 1
 HISTORY_DAYS = 7
 ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
-# Older Recorder events only contain the display text.
+# The previous release recorded mode waits during rule transitions.
 MODE_WAIT = "Stabilisation de la règle commune"
-LEGACY_WAITS = {
-    DEVICE_WAIT: "device",
-    MODE_WAIT: "mode",
-    "Stabilisation du mode maison": "mode",
-}
 
 
 def learning_store(hass, entry_id):
@@ -110,7 +102,7 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     if decision.get("contact"):
         return model.interrupt(decision["contact"])
     error = decision.get("error")
-    wait = decision.get("wait_reason") or LEGACY_WAITS.get(error)
+    wait = decision.get("wait_reason")
     if wait == "device":
         return model.interrupt("Stabilisation du thermostat")
     if decision.get("fault") or (error and wait != "mode"):
@@ -482,17 +474,9 @@ class Learning:
                 self.backfill.pop(key, None)
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
-                    history = saved.get("history")
-                    models[key] = RoomModel(history)
-                    if isinstance(history, dict) and "heating" not in history:
-                        self.backfill[key] = "heating"
-                    elif saved.get("backfill") in ("all", "heating", "recalculate"):
+                    models[key] = RoomModel(saved.get("history"))
+                    if saved.get("backfill") in ("all", "heating", "recalculate"):
                         self.backfill[key] = saved["backfill"]
-                    elif (
-                        models[key].history["heating"]
-                        and saved.get("heating_version") != HEATING_VERSION
-                    ):
-                        self.backfill[key] = "recalculate"
                     comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
@@ -602,10 +586,13 @@ class Learning:
         self.changed()
 
     @callback
-    def sync(self):
+    def sync(self, changed=None):
         if self.manager.config is not self.config:
             self.reconfigure()
-        self.sample(self.rooms, dt_util.utcnow().timestamp())
+            changed = None
+        self.sample(
+            self.rooms if changed is None else changed, dt_util.utcnow().timestamp()
+        )
 
     @callback
     def tick(self, now):
@@ -650,7 +637,6 @@ class Learning:
         return {
             key: {
                 "identity": _identity(self.rooms[key]),
-                "heating_version": HEATING_VERSION,
                 "comfort": self.comfort[key].data(),
                 "backfill": self.backfill.get(key),
                 "history": {k: list(rows) for k, rows in model.history.items()},

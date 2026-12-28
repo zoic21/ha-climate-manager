@@ -95,6 +95,7 @@ class Controller:
         self.learning = None
         self.forced = {}
         self.status = {}
+        self.analysis = {}
         self.planners = {r["id"]: Planner(config, r) for r in config["rooms"]}
         self._watched = defaultdict(set)
         self._timers = {}
@@ -333,7 +334,7 @@ class Controller:
                     continue
                 if after in MISSING:
                     self._ready_at.pop(key, None)
-                elif before in MISSING and old:
+                elif before in MISSING:
                     self._ready_at[key] = new.last_changed.timestamp() + 30
                 if self.enabled and after not in MISSING:
                     self._valve_change(key, planner.strategy, old, new)
@@ -423,7 +424,6 @@ class Controller:
             state = self.hass.states.get
             strategy = planner.strategy
             learning = self.learning if self.enabled else None
-            previous_rules = planner.common.codes, planner.local.codes
             status, _, deadline = planner.evaluate(
                 now,
                 state,
@@ -498,10 +498,10 @@ class Controller:
                 try:
                     await self.save()
                     if send is not None and (
-                        key in self._queued or key in self._override
+                        not self._active or key in self._queued or key in self._override
                     ):
-                        # Another input arrived while flushing. Let its evaluation
-                        # decide without counting an unsent order.
+                        # The next evaluation (including after a reload) must
+                        # not count an order that never reached the valve.
                         self.memory[key] = previous
                         if resume:
                             # Roll back the unsent order, not the user's return
@@ -562,11 +562,11 @@ class Controller:
             for field in ("profile", "next_profile"):
                 profile = planner.room["profiles"].get(status[field])
                 status[field + "_name"] = profile["name"] if profile else None
-            # Starting or cancelling a delay can leave the setpoint unchanged.
-            if self.status.get(key) != status or previous_rules != (
-                planner.common.codes,
-                planner.local.codes,
-            ):
+            # A forced profile can mask changes to the underlying schedule.
+            # Publish both snapshots together, even across a slow journal write.
+            analysis = planner.explain()
+            if self.status.get(key) != status or self.analysis.get(key) != analysis:
+                self.analysis[key] = analysis
                 self.status[key] = status
                 self._changed = True
             if self._changed and not self._queued:

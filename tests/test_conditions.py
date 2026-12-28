@@ -172,10 +172,15 @@ async def test_one_sensor_pass_per_burst(climate_server, monkeypatch):
     # An unchanged room at the end must still release the previous update.
     entity = rooms[0]["climate"]
     attrs = hass.states.get(entity).attributes
-    hass.states.async_set(entity, "heat", {**attrs, "temperature": 20})
-    ctrl._queue("room_1")
-    await hass.async_block_till_done()
-    assert len(seen) == len(rooms)
+    learning = entry.runtime_data.learning
+    with patch.object(learning, "sample", wraps=learning.sample) as sample:
+        hass.states.async_set(entity, "heat", {**attrs, "temperature": 20})
+        ctrl._queue("room_1")
+        await hass.async_block_till_done()
+        assert sample.called and all(
+            set(call.args[0]) == {"room_0"} for call in sample.call_args_list
+        )
+    assert seen == [("room_0", None)]
     assert (
         hass.states.get("switch.climate_manager_room_0_suivi_automatique").state
         == "off"
@@ -195,7 +200,7 @@ async def test_batch_across_journal_writes(manager, slow, monkeypatch):
     writes = 0
 
     @callback
-    def record():
+    def record(_changed):
         snapshots.append(sorted(s["target"] for s in manager.ctrl.status.values()))
         published.set()
 
@@ -236,7 +241,7 @@ async def test_stop_cancels_pending_notification(manager):
         await manager.start()
         manager.notify()
         await manager.hass.async_block_till_done()
-        send.assert_called_once_with(manager.hass, DOMAIN)
+        send.assert_called_once_with(manager.hass, DOMAIN, None)
 
 
 @pytest.mark.asyncio

@@ -5,8 +5,7 @@ import json
 import yaml
 
 from .conditions import Conditions, common_rules, require
-from .formats import YAML
-from .migration import upgrade_manual
+from .formats import YAML_VERSION, without_rule_resume
 from .validation import validate
 
 MAX_BYTES = 1024 * 1024
@@ -40,7 +39,7 @@ def _check_size(text):
 def export_yaml(config):
     """Only export the settings that can be restored by a normal save."""
     text = yaml.safe_dump(
-        {"version": YAML.version, "config": config}, allow_unicode=True, sort_keys=False
+        {"version": YAML_VERSION, "config": config}, allow_unicode=True, sort_keys=False
     )
     return _check_size(text)
 
@@ -55,7 +54,12 @@ def _parse(text):
     except RecursionError as err:
         raise ValueError("Le fichier YAML est trop imbriqué.") from err
 
-    data = YAML.read(data)
+    require(
+        isinstance(data, dict)
+        and type(data.get("version")) is int
+        and data["version"] == YAML_VERSION,
+        "Version de fichier Climate Manager incompatible.",
+    )
     require(
         data.keys() == {"version", "config"},
         "Utilisez un export YAML complet de Climate Manager.",
@@ -65,10 +69,9 @@ def _parse(text):
         json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
     except (TypeError, ValueError, OverflowError, RecursionError) as err:
         raise ValueError("Valeur YAML incompatible avec la configuration.") from err
-    # Early v4 exports included the retired rule-level resume option.
-    data = upgrade_manual(data)
-    validate(data["config"])
-    return data["config"]
+    config = without_rule_resume(data["config"])
+    validate(config)
+    return config
 
 
 async def preview(hass, text):

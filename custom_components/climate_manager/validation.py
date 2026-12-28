@@ -20,7 +20,6 @@ ROOM = {
     "rules",
 }
 MEASUREMENTS = {"temperature_sensor", "humidity_sensor"}
-SITUATIONS = {"idle", "night", "away", "vacation"}
 
 
 def _name(value):
@@ -36,7 +35,7 @@ def _list(value):
     return value
 
 
-def _validate_room(room, legacy):
+def _validate_room(room):
     require(
         isinstance(room, dict)
         and room.keys()
@@ -113,16 +112,11 @@ def _validate_room(room, legacy):
     assignments = room["assignments"]
     require(
         isinstance(assignments, dict)
-        and assignments.keys() == (SITUATIONS if legacy else {"idle"}),
-        "Situations manquantes ou inconnues",
+        and assignments.keys() == {"idle"}
+        and isinstance(assignments["idle"], str)
+        and assignments["idle"] in profiles,
+        "Profil hors créneau manquant ou inconnu",
     )
-    for situation, key in assignments.items():
-        if situation == "vacation" and key is None:
-            continue
-        require(
-            isinstance(key, str) and key in profiles,
-            f"Profil inconnu pour la situation {situation}",
-        )
 
     require(_list(room["plans"]), "Planning principal manquant")
     names = set()
@@ -272,34 +266,13 @@ def _validate_common(rule, rooms):
         )
 
 
-def load_config(config, *, legacy=False):
-    """Ignore the retired optional sensor in stored settings."""
-    if isinstance(config, dict) and "water_temperature_sensor" in config:
-        config = config.copy()
-        del config["water_temperature_sensor"]
-    validate(config, legacy=legacy)
-    return config
-
-
-def validate(config, *, legacy=False):
+def validate(config):
     """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
-    fields = {"mode_entity", "return_entity"} if legacy else {"common_rules"}
     require(
         isinstance(config, dict)
-        and config.keys() - {OUTDOOR, "rooms"} == fields
-        and "rooms" in config,
+        and config.keys() - {OUTDOOR} == {"common_rules", "rooms"},
         "Configuration incomplète ou inconnue",
     )
-    if legacy:
-        require(
-            config["mode_entity"] == "" or entity_id(config["mode_entity"]),
-            "Mode maison invalide",
-        )
-        require(
-            config["return_entity"] == ""
-            or entity_id(config["return_entity"], "input_datetime"),
-            "Date de retour invalide",
-        )
     require(
         config.get(OUTDOOR, "") == "" or entity_id(config[OUTDOOR], "sensor"),
         "Capteur de température extérieure invalide",
@@ -307,7 +280,7 @@ def validate(config, *, legacy=False):
     rooms, thermostats = {}, set()
     for index, room in enumerate(_list(config["rooms"]), 1):
         try:
-            _validate_room(room, legacy)
+            _validate_room(room)
             require(room["id"] not in rooms, "Identifiant déjà utilisé")
             require(
                 room["climate"] not in thermostats,
@@ -318,9 +291,8 @@ def validate(config, *, legacy=False):
         rooms[room["id"]] = room
         thermostats.add(room["climate"])
 
-    if not legacy:
-        for index, rule in enumerate(_list(config["common_rules"]), 1):
-            try:
-                _validate_common(rule, rooms)
-            except ValueError as exc:
-                raise ValueError(f"Règle commune {index} · {exc}") from exc
+    for index, rule in enumerate(_list(config["common_rules"]), 1):
+        try:
+            _validate_common(rule, rooms)
+        except ValueError as exc:
+            raise ValueError(f"Règle commune {index} · {exc}") from exc

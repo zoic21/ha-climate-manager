@@ -178,7 +178,7 @@ def subscribe(hass, connection, msg):
     """Recheck visibility on each update, including after a configuration change."""
 
     @callback
-    def update():
+    def update(_changed=None):
         if manager := hass.data.get(DOMAIN):
             connection.send_event(
                 msg["id"], _panel_state(manager, connection.user, live=True)

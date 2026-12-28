@@ -14,7 +14,6 @@ from homeassistant.loader import async_get_integration
 
 from custom_components.climate_manager import _panel_name
 from custom_components.climate_manager.config_yaml import MAX_BYTES, _parse
-from custom_components.climate_manager.formats import STORAGE, YAML, DocumentFormat
 
 
 async def request(hass, action, *, user=None, **kwargs):
@@ -338,23 +337,3 @@ config:
 def test_invalid_yaml(text):
     with pytest.raises(ValueError):
         _parse(text)
-
-
-def test_document_versions_are_independent():
-    sample = DocumentFormat(
-        "test",
-        4,
-        {
-            2: lambda doc: {**doc, "first": doc["version"]},
-            3: lambda doc: {**doc, "second": doc["version"]},
-        },
-    )
-    raw = {"version": 2}
-    assert sample.read(raw) == {"version": 4, "first": 2, "second": 3}
-    assert raw == {"version": 2}
-    for invalid in (1, 5, True, 4.0, "4"):
-        with pytest.raises(ValueError, match="Version"):
-            sample.read({"version": invalid})
-    for schema, unsupported in ((YAML, 3), (STORAGE, 3)):
-        with pytest.raises(ValueError, match="Version"):
-            schema.read({"version": unsupported})

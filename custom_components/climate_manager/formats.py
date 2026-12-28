@@ -1,35 +1,36 @@
-"""Keep file upgrades independent of the public WebSocket contract."""
+"""Versions written by Climate Manager and the last published development build."""
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from .conditions import require
 
-from .migration import upgrade_house, upgrade_manual
-
-
-@dataclass(frozen=True, slots=True)
-class DocumentFormat:
-    """Register one pure document transformation per source version."""
-
-    name: str
-    version: int
-    upgrades: dict[int, Callable[[dict], dict]] = field(default_factory=dict)
-
-    def read(self, document):
-        error = f"Version de {self.name} incompatible."
-        if not isinstance(document, dict) or type(document.get("version")) is not int:
-            raise ValueError(error)
-        version = document["version"]
-        if version > self.version:
-            raise ValueError(error)
-        while version < self.version:
-            upgrade = self.upgrades.get(version)
-            if upgrade is None:
-                raise ValueError(error)
-            version += 1
-            document = {**upgrade(document), "version": version}
-        return document
-
-
-STORAGE = DocumentFormat("stockage", 6, {4: upgrade_house, 5: upgrade_manual})
-YAML = DocumentFormat("fichier Climate Manager", 4)
+STORAGE_VERSION = 6
+YAML_VERSION = 4
 API_VERSION = 6
+
+
+def without_rule_resume(config):
+    """Remove dev.2's rule-level Auto flag without mutating the backup."""
+    require(isinstance(config, dict), "Configuration manquante")
+    rules = config.get("common_rules")
+    require(isinstance(rules, list), "Règles communes manquantes")
+    clean = []
+    for rule in rules:
+        require(isinstance(rule, dict), "Règle commune invalide")
+        rule = rule.copy()
+        require(type(rule.pop("resume", False)) is bool, "Option de règle invalide")
+        clean.append(rule)
+    return {**config, "common_rules": clean}
+
+
+def read_storage(state):
+    version = state.get("version") if isinstance(state, dict) else None
+    require(
+        type(version) is int and version in (5, STORAGE_VERSION),
+        "Version de stockage incompatible.",
+    )
+    if version == 5:
+        return {
+            **state,
+            "version": STORAGE_VERSION,
+            "config": without_rule_resume(state.get("config")),
+        }
+    return state

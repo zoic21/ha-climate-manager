@@ -222,7 +222,7 @@ class Planner:
         return resolve(self.room["profiles"], key)
 
     def explain(self):
-        """Snapshot native outcomes only when publishing a changed decision."""
+        """Snapshot the inputs and native outcomes behind this decision."""
 
         key, target = self.scheduled(self.selected)
         return {
@@ -247,6 +247,8 @@ class Planner:
 
     def _check_contacts(self, get_state, stamp, deadlines, status) -> Decision | None:
         """Track every contact, even when another one already stops heating."""
+        if not self.room["contacts"] and not status["error"]:
+            return None
         opening, closing = [], []
         opened = None
         stopped = False
@@ -338,7 +340,7 @@ class Planner:
         if vacation:
             due = back
         else:
-            if not change or common or self.common.select(get_state, following, stamp):
+            if not change or common:
                 return decision
             due = change.timestamp()
             # A slot inside the spring clock jump may never run at all.
@@ -350,6 +352,8 @@ class Planner:
             deadlines.append(due - window)
             return decision
 
+        if not vacation and self.common.select(get_state, following, stamp):
+            return decision
         current = decision
         if vacation:
             # Use the slot at arrival. Fixed advance is only a fallback.

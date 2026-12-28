@@ -110,7 +110,7 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ### Versions et évolutions
 
-L’API WebSocket (v6), le fichier YAML (v4) et le stockage local (v6) évoluent indépendamment. Au redémarrage, la conversion du stockage v4 ou v5 conserve une copie du fichier initial avec le suffixe `.v4.bak` ou `.v5.bak`. L’ancienne option `resume` disparaît des règles communes lors de la conversion et à la lecture des premiers exports YAML v4. Une version inconnue est refusée. Le journal des commandes reste local.
+L’API WebSocket (v6), le fichier YAML (v4) et le stockage local (v6) évoluent indépendamment. Au redémarrage, la conversion du stockage v5 conserve une copie du fichier initial avec le suffixe `.v5.bak`. L’ancienne option `resume` disparaît des règles communes lors de la conversion et à la lecture des premiers exports YAML v4. Une version inconnue est refusée. Le journal des commandes reste local.
 
 ### Exporter et restaurer la configuration
 
@@ -191,7 +191,7 @@ L’import valide les réglages, les conditions locales et les règles communes 
 ```
 
 - L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
-- Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage. L’ancien champ `water_temperature_sensor` est ignoré au chargement du stockage. L’omettre dans les sauvegardes WebSocket.
+- Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage.
 - Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. La sonde de température choisie sert aussi à l’apprentissage et à l’anticipation. À défaut, le calcul utilise la mesure du thermostat.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
 - `manual_duration` est facultatif. La valeur `"next"` (par défaut) conserve le Manuel jusqu’au prochain changement de température automatique après arbitrage des règles et du profil forcé, avant les avances thermiques. La valeur `"indefinite"` attend une reprise explicite. Un entier strictement positif indique une durée en minutes depuis le dernier réglage manuel. Une modification de durée s’applique à la dérogation en cours.

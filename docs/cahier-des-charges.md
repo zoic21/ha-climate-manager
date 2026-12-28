@@ -12,7 +12,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - Composant personnalisé installable manuellement ou via un dépôt HACS personnalisé. Une entrée unique configurée dans Home Assistant et un panneau administrateur en français.
 - Règles communes facultatives avec conditions Home Assistant et cibles par pièce. Une pièce possède un identifiant stable, un nom, un thermostat unique, des contacts et un délai d’ouverture (deux minutes par défaut).
-- Stockage local et sauvegardes YAML versionnés séparément. En 1.3, migrer la configuration enregistrée au redémarrage et accepter uniquement le format YAML v4. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
+- Stockage local et sauvegardes YAML versionnés séparément. Convertir uniquement le stockage v5 au redémarrage et accepter uniquement le format YAML v4. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
 
 ### J2 · Profils et planning interne
 
@@ -55,7 +55,7 @@ Le planificateur sélectionne le créneau, puis les règles communes et locales 
 |---|---|---|
 | 1.1 | Vue d’ensemble pour les non-administrateurs et apprentissage thermique local par pièce. | Vérifier les droits et l’absence d’effet de l’apprentissage sur les commandes. Signaler les données insuffisantes, mesurer l’erreur sur des périodes ultérieures et permettre une réinitialisation par pièce. |
 | 1.2 | Anticipation de la chauffe pour les créneaux et le retour de vacances à partir des durées apprises en 1.1. Les prévisions météo restent facultatives. | Comparer l’heure de confort prévue et l’heure réellement atteinte, limiter l’avance et conserver le mode à heure fixe. |
-| 1.3 | Règles communes et profils libres. | Conserver les décisions et les données de la 1.2 au redémarrage. Vérifier les priorités, la reprise Auto et le retour programmé. |
+| 1.3 | Règles communes et profils libres. | Préserver les décisions et les données de la 1.3.0-dev.2 au redémarrage. Vérifier les priorités, la reprise Auto et le retour programmé. |
 | 1.4 | Climatisation par zone avec le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
 | 1.5 | Détection des anomalies de chauffage par zone à partir de la demande, de la réponse thermique observée et de l’apprentissage de la 1.1. | Détecter un défaut persistant sans fausse alerte lors des ouvertures, des changements de consigne, des arrêts volontaires ou des données insuffisantes. Exposer un diagnostic exploitable dans Home Assistant et vérifier son retour à la normale. |
 | 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |

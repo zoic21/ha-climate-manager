@@ -108,5 +108,6 @@ async def async_unload_entry(hass, entry):
 async def async_remove_entry(hass, entry):
     await learning_store(hass, entry.entry_id).async_remove()
     path = storage_path(hass, entry.entry_id)
-    for file in (path, path.with_name(path.name + ".v4.bak")):
+    for suffix in ("", ".v4.bak", ".v5.bak"):
+        file = path.with_name(path.name + suffix)
         await hass.async_add_executor_job(partial(file.unlink, missing_ok=True))

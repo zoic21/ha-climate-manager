@@ -361,3 +361,17 @@ async def test_slow_heating_is_independent_of_control_faults(house):
     await call(AUTO, "turn_off")
     assert hass.states.get(entity).state == "off"
     assert not orders
+
+
+@pytest.mark.asyncio
+async def test_record_planned_temperature_even_while_forced(house):
+    hass, entry, orders, call = house
+    manager = entry.runtime_data
+    await call(FORCE, "select_option", option="Confort")
+    assert hass.states.get(SOURCE).attributes["analysis"]["planned"] == 18
+    await manager.set_temperature("bureau", "idle", 19)
+    await hass.async_block_till_done()
+    source = hass.states.get(SOURCE)
+    assert source.state == "forced" and source.attributes["target"] == 21
+    assert source.attributes["analysis"]["planned"] == 19
+    assert orders == [("climate.bureau", 21)]

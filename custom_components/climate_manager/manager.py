@@ -1,7 +1,6 @@
 """Lifecycle and durable state of one Climate Manager instance."""
 
 import asyncio
-from copy import deepcopy
 from functools import partial
 from pathlib import Path
 
@@ -13,9 +12,9 @@ from homeassistant.util.json import load_json
 
 from .const import DOMAIN, OUTDOOR, device_key
 from .controller import Controller
-from .formats import API_VERSION, STORAGE
+from .formats import API_VERSION, STORAGE_VERSION, read_storage
 from .strategy import STRATEGIES
-from .validation import load_config, validate
+from .validation import validate
 
 
 def storage_path(hass, entry_id):
@@ -79,61 +78,58 @@ class Manager:
         self.lock = asyncio.Lock()
         self._writes = asyncio.Lock()
         self._notification = None
+        self._published = {}
+        self._context = None
         self.active = False
         self.config = {"common_rules": [], "rooms": []}
         self.memory = {}
         self.revision = 0
 
     async def load(self):
-        state = await self.hass.async_add_executor_job(load_json, self.path, None)
-        if state is not None:
-            original = state
-            state = STORAGE.read(state)
-            if not isinstance(state.get("memory"), dict):
-                raise ValueError("Format de stockage incompatible")
-            state["config"] = load_config(state["config"])
-            if type(state["revision"]) is not int or state["revision"] < 0:
-                raise ValueError("Révision de configuration invalide")
-            rooms = {r["id"]: r for r in state["config"]["rooms"]}
-            if not state["memory"].keys() <= rooms.keys() or not all(
-                valid_memory(state["memory"].get(key), STRATEGIES[room["strategy"]])
-                for key, room in rooms.items()
-            ):
-                raise ValueError("Journal de pilotage incomplet ou invalide")
-            self.config = state["config"]
-            self.memory = state["memory"]
-            self.revision = state["revision"]
+        # Only a missing file denotes a new installation. A JSON null is invalid.
+        missing = {}
+        original = await self.hass.async_add_executor_job(load_json, self.path, missing)
+        if original is missing:
+            self._make_controller()
+            return
+        state = read_storage(original)
+        if not isinstance(state.get("memory"), dict):
+            raise ValueError("Format de stockage incompatible")
+        validate(state.get("config"))
+        if type(state.get("revision")) is not int or state["revision"] < 0:
+            raise ValueError("Révision de configuration invalide")
+        rooms = {r["id"]: r for r in state["config"]["rooms"]}
+        if not state["memory"].keys() <= rooms.keys() or not all(
+            valid_memory(state["memory"].get(key), STRATEGIES[room["strategy"]])
+            for key, room in rooms.items()
+        ):
+            raise ValueError("Journal de pilotage incomplet ou invalide")
+        forced = state.get("forced")
+        if (
+            not isinstance(state.get("enabled"), bool)
+            or not isinstance(forced, dict)
+            or not all(
+                key in rooms
+                and isinstance(profile, str)
+                and profile in rooms[key]["profiles"]
+                for key, profile in forced.items()
+            )
+        ):
+            raise ValueError("État de pilotage invalide")
+        self.config = state["config"]
+        self.memory = state["memory"]
+        self.revision = state["revision"]
         self._make_controller()
-        if state is not None:
-            forced = state.get("forced")
-            if (
-                not isinstance(state.get("enabled"), bool)
-                or not isinstance(forced, dict)
-                or not all(
-                    key in rooms
-                    and isinstance(profile, str)
-                    and profile in rooms[key]["profiles"]
-                    for key, profile in forced.items()
+        self.ctrl.enabled = state["enabled"]
+        self.ctrl.forced = forced
+        if state is not original:
+            backup = self.path.with_name(self.path.name + ".v5.bak")
+            await self.hass.async_add_executor_job(
+                partial(
+                    save_json, str(backup), original, private=True, atomic_writes=True
                 )
-            ):
-                raise ValueError("État de pilotage invalide")
-            self.ctrl.enabled = state["enabled"]
-            self.ctrl.forced = forced
-            if state is not original:
-                # Keep the original journal for each storage upgrade.
-                backup = self.path.with_name(
-                    self.path.name + f".v{original['version']}.bak"
-                )
-                await self.hass.async_add_executor_job(
-                    partial(
-                        save_json,
-                        str(backup),
-                        original,
-                        private=True,
-                        atomic_writes=True,
-                    )
-                )
-                await self.persist()
+            )
+            await self.persist()
 
     def _make_controller(self):
         self.ctrl = Controller(
@@ -149,7 +145,20 @@ class Manager:
     @callback
     def _publish(self):
         self._notification = None
-        async_dispatcher_send(self.hass, DOMAIN)
+        # Status objects are replaced on changes. Configuration and startup
+        # transitions still require a full refresh even with identical targets.
+        context = self.revision, self.ctrl.startup_until
+        status = self.ctrl.status
+        changed = None
+        if context == self._context:
+            changed = {
+                key
+                for key, value in status.items()
+                if self._published.get(key) is not value
+            }
+        self._context = context
+        self._published = status.copy()
+        async_dispatcher_send(self.hass, DOMAIN, changed)
 
     def live_state(self):
         return {
@@ -185,12 +194,13 @@ class Manager:
         # HA Store.async_save logs some write failures without propagating them.
         async with self._writes:
             state = {
-                "version": STORAGE.version,
+                "version": STORAGE_VERSION,
                 "enabled": self.ctrl.enabled,
                 "forced": self.ctrl.forced.copy(),
                 "revision": self.revision if new_config is None else self.revision + 1,
                 "config": self.config if new_config is None else new_config,
-                "memory": deepcopy(self.memory),
+                # The controller replaces journal records, never edits them in place.
+                "memory": self.memory.copy(),
             }
             await self.hass.async_add_executor_job(
                 partial(
@@ -236,6 +246,8 @@ class Manager:
 
     async def stop(self):
         self.active = False
+        self._context = None
+        self._published.clear()
         if self._notification is not None:
             self._notification.cancel()
             self._notification = None

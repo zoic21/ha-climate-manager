@@ -7,10 +7,10 @@ import pytest
 import pytest_asyncio
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
+from test_engine import mode_config
 
 from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.engine import control
-from custom_components.climate_manager.migration import upgrade_house
 
 
 def command(value):
@@ -84,12 +84,7 @@ async def clock(tmp_path, monkeypatch):
         "plans": [{"name": "Normal", "week": [[]] * 7, "conditions": []}],
         "rules": [],
         "strategy": "heating",
-        "assignments": {
-            "idle": "idle",
-            "night": "night",
-            "away": "away",
-            "vacation": None,
-        },
+        "assignments": {"idle": "idle"},
         "profiles": {
             "idle": {"name": "Éco", "temperature": 20, "tolerance": 0},
             "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
@@ -98,8 +93,7 @@ async def clock(tmp_path, monkeypatch):
         },
         "advance": 0,
     }
-    config = {"rooms": [room], "mode_entity": "input_select.mode", "return_entity": ""}
-    config = upgrade_house({"config": config})["config"]
+    config = mode_config(room, vacation=None)
     hass.states.async_set("input_select.mode", "Présent")
     attrs = {"temperature": 20, "hvac_modes": ["heat", "off"], "supported_features": 1}
     hass.states.async_set("climate.a", "heat", attrs)
@@ -159,11 +153,17 @@ async def test_indefinite_manual_survives_mode_changes(clock):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("manual", "provisional"), [(False, 22), (True, 5)])
-async def test_valve_recovery_ignores_provisional_readings(clock, manual, provisional):
+@pytest.mark.parametrize("removed", [False, True])
+async def test_valve_recovery_ignores_provisional_readings(
+    clock, manual, provisional, removed
+):
     ctrl, hass, attrs, calls, advance = clock
     if manual:
         await ctrl.async_mode("a", True)
-    hass.states.async_set("climate.a", "unavailable")
+    if removed:
+        hass.states.async_remove("climate.a")
+    else:
+        hass.states.async_set("climate.a", "unavailable")
     await hass.async_block_till_done()
     hass.states.async_set(
         "climate.a",
@@ -475,3 +475,23 @@ async def test_resume_compares_automatic_targets_not_the_valve(clock):
     await hass.async_block_till_done()
     assert not ctrl.status["a"]["manual"]
     assert ctrl.status["a"]["target"] == 17 and not calls
+
+
+@pytest.mark.asyncio
+async def test_stop_during_journal_write_does_not_count_an_unsent_order(clock):
+    ctrl, hass, _, calls, _ = clock
+    before = ctrl.memory["a"]
+    persisted = []
+
+    async def save():
+        persisted.append(ctrl.memory["a"])
+        if len(persisted) == 1:
+            hass.async_create_task(ctrl.async_stop())
+            await asyncio.sleep(0)
+
+    ctrl.save = save
+    hass.states.async_set("input_select.mode", "Nuit")
+    await hass.async_block_till_done()
+    assert not calls
+    assert "sent" in persisted[0]
+    assert ctrl.memory["a"] == persisted[-1] == before

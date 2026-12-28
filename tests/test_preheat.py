@@ -6,11 +6,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from benchmark_conditions import room, setup_rooms
 from homeassistant.util import dt as dt_util
+from test_engine import mode_config
 from test_learning import rise
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.engine import Planner
-from custom_components.climate_manager.migration import upgrade_house
 from custom_components.climate_manager.preheat import Comfort
 from custom_components.climate_manager.thermal import DAY, HORIZON, Reading, RoomModel
 from custom_components.climate_manager.validation import validate
@@ -21,29 +21,16 @@ DUE = (TODAY + timedelta(days=14 - TODAY.weekday())).replace(
 )
 
 
-def migrated(r):
-    r["assignments"].update(night="night", away="away", vacation="night")
-    return upgrade_house(
-        {
-            "config": {
-                "mode_entity": "input_select.mode",
-                "return_entity": "input_datetime.back",
-                "rooms": [r],
-            }
-        }
-    )["config"]
-
-
 def settings():
     r = room(0)
     r.update(preheat=True, rules=[], advance=3, contacts=["binary_sensor.window"])
     r["plans"][0]["week"] = [[{"start": 420, "end": 480, "target": "home"}]] + [
         [] for _ in range(6)
     ]
-    return migrated(r)
+    return mode_config(r)
 
 
-def test_preheat_yaml_and_legacy_settings():
+def test_preheat_yaml_and_optional_settings():
     config = settings()
     r = config["rooms"][0]
     for maximum in (0.5, 2, 4):
@@ -402,7 +389,7 @@ async def test_fixed_vacation_return_does_not_restart_when_a_forecast_appears(
     )
     await manager.replace(
         0,
-        migrated(r),
+        mode_config(r),
     )
     await hass.async_block_till_done()
     key = r["id"]

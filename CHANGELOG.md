@@ -1,12 +1,18 @@
 # Climate Manager
 
-## En développement
+## 1.3.0-dev.3
 
 - Dans **Règles communes → Pièces et consignes**, choisissez un profil commun et ne réglez que les exceptions. L’absence du profil dans une pièce est signalée sans bloquer l’enregistrement. La pièce passe à la règle suivante ou au planning.
 - Dans **Pièces → Pilotage**, choisissez la durée d’une consigne manuelle. Par défaut, seul un changement de température automatique rétablit le suivi. Vous pouvez aussi fixer une durée en minutes ou conserver le Manuel jusqu’à une reprise explicite.
 - La tuile affiche le temps restant. Un nouveau réglage relance le décompte et un redémarrage conserve l’échéance.
 - Les règles communes perdent l’option de reprise Auto et la minute d’attente associée. Leurs délais configurés restent actifs. En cas de donnée manquante, les deux comportements possibles apparaissent directement dans **Options**.
 - Au redémarrage, les pièces existantes utilisent la reprise au prochain changement de consigne. Les dérogations en cours, les règles et l’apprentissage sont conservés.
+- Si Home Assistant recrée un thermostat, Climate Manager attend 30 secondes avant d’interpréter sa consigne. Une valeur provisoire de 5 °C ne met plus fin au mode Manuel.
+- Un arrêt pendant l’écriture du journal ne comptabilise plus une commande qui n’a jamais été envoyée. Un fichier de pilotage contenant `null` est refusé pour éviter de repartir avec une configuration vide.
+- **Analyse** tient compte des changements du planning même si un profil forcé maintient la même consigne.
+- Les mises à jour locales ne sollicitent plus toutes les pièces. Les vitesses de chauffe sont réutilisées tant que les mesures restent identiques.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Le stockage de la **1.3.0-dev.2** est sauvegardé dans `.storage/climate_manager.<identifiant>.v5.bak` avant conversion. Si vous êtes encore en 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant. Les conversions antérieures ont été retirées.
 
 ## 1.3.0-dev.2
 

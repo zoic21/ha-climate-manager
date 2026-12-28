@@ -26,7 +26,7 @@ def setup_devices(hass, entry):
     controller = None
 
     @callback
-    def sync():
+    def sync(_changed=None):
         nonlocal controller
         manager = entry.runtime_data
         if controller is manager.ctrl:
@@ -55,7 +55,7 @@ def setup_entities(hass, entry, add, domain, factory):
     controller = None
 
     @callback
-    def sync():
+    def sync(changed=None):
         nonlocal controller
         new = []
         if controller is not manager.ctrl:
@@ -84,7 +84,8 @@ def setup_entities(hass, entry, add, domain, factory):
                 if entity_id := registry.async_get_entity_id(domain, DOMAIN, uid):
                     registry.async_remove(entity_id)
         for entity in entities.values():
-            entity.refresh()
+            if changed is None or entity.key is None or entity.key in changed:
+                entity.refresh()
         if new:
             add(new)
 
