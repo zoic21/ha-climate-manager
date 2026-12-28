@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.3.0-dev.7
+
+- Dans **Règles communes → Retour programmé**, vous pouvez choisir la date de retour dès que la liste apparaît. **Appliquer** s’active dès le premier choix et prend bien en compte la nouvelle date si vous modifiez un retour existant.
+- Un test de non-régression vérifie sur ordinateur et sur mobile qu’un choix pendant l’ouverture de la liste remplace bien l’ancienne date. La configuration reste inchangée jusqu’à l’enregistrement.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.6
 
 - Dans les règles communes et celles des pièces, **Délais** distingue **Appliquer après** et **Arrêter après**. Le résumé indique quand la règle commence et quand elle s’arrête.
