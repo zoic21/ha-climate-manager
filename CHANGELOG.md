@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.3.0-dev.10
+
+- Dans une règle commune ou une règle de pièce, ouvrez le menu **⋮** en haut à droite puis choisissez **Modifier en YAML**. Vous pouvez éditer la règle entière, y compris les conditions, les consignes, les exceptions et les délais.
+- **Modifier visuellement** ramène au formulaire. En cas d’erreur, l’éditeur conserve votre texte pour le corriger. **Valider** met à jour le brouillon et **Enregistrer** applique les modifications.
+- Cette version conserve les règles et les réglages de la dev.9. Depuis la dev.8, les dates de retour existantes deviennent des conditions Home Assistant modifiables dans les deux éditeurs. L’anticipation reste réservée au planning.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.9
 
 - L’anticipation intelligente s’applique uniquement aux créneaux du planning. La date de retour et l’avance fixe par pièce disparaissent des réglages. Une règle commune active suspend l’anticipation. Les statistiques d’anticipation conservent les essais du planning et excluent les anciens retours de vacances. L’apprentissage thermique des pièces est conservé.
