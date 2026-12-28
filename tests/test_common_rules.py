@@ -139,6 +139,13 @@ def shared(targets, **options):
         {"targets": {"room_0": "missing"}},
         {"targets": {"room_0": 29}},
         {"resume": True},
+        {"profile_group": None},
+        {"profile_group": {"profile": "Confort", "rooms": ["room_0", "room_0"]}},
+        {"profile_group": {"profile": "Confort", "rooms": ["unknown"]}},
+        {"profile_group": {"profile": "Nuit", "rooms": ["room_0"]}},
+        {"profile_group": {"profile": None, "rooms": ["room_0"]}},
+        {"profile_group": {"profile": "Inconnu", "rooms": ["room_0"]}},
+        {"profile_group": {"profile": "Confort", "rooms": ["room_0"]}, "targets": {}},
         {"required": "yes"},
         {"enabled": None},
         {"activation": -1},
@@ -156,6 +163,49 @@ def test_bad_common_rule_rejected(change):
                 "common_rules": [{**shared({"room_0": "home"}), **change}],
             }
         )
+
+
+@pytest.mark.asyncio
+async def test_missing_common_profile_skips_rule_and_its_conditions(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:4]
+    for r in rooms:
+        r["rules"] = []
+    for r in rooms[1:3]:
+        del r["profiles"]["home"]
+    hass.states.async_set("input_boolean.work", "on")
+    group = {"profile": "CONFORT", "rooms": ["room_0", "room_1", "room_2"]}
+    rule = shared({"room_0": "home"}, profile_group=group, required=True)
+    other = shared({"room_1": 19}, nom="Suivante")
+    other["conditions"][0]["entity_id"] = "input_boolean.next"
+    hass.states.async_set("input_boolean.next", "on")
+    config = {"common_rules": [rule, other], "rooms": rooms}
+    assert _parse(export_yaml(config)) == config
+    await manager.replace(0, config)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    ctrl = entry.runtime_data.ctrl
+    # The fourth room has the profile but was added after the selection.
+    assert [ctrl.status[r["id"]]["target"] for r in rooms] == [21, 19, 18, 18]
+    hass.states.async_set("input_boolean.work", "unavailable")
+    await hass.async_block_till_done()
+    for r in rooms[1:]:
+        assert "input_boolean.work" not in ctrl.planners[r["id"]].entities
+        assert ctrl.status[r["id"]]["error"] is None
+    assert ctrl.status["room_1"]["target"] == 19
+    assert ctrl.status["room_2"]["source"] == "schedule"
+
+
+def test_profile_group_with_no_match_is_inert():
+    r = room(0)
+    group = {"profile": "Invités", "rooms": [r["id"]]}
+    rule = shared({}, profile_group=group)
+    config = {"rooms": [r], "common_rules": [rule]}
+    assert _parse(export_yaml(config)) == config
+    assert not Planner(config, r).shared
+    rule.update(targets={r["id"]: None}, profile_group={**group, "profile": None})
+    validate(config)
+    assert Planner(config, r).shared[0]["target"] is None
 
 
 @pytest.mark.asyncio
@@ -335,6 +385,10 @@ async def test_another_room_edit_preserves_pending_delay(climate_server, monkeyp
     now += timedelta(minutes=4)
     changed = deepcopy(config)
     changed["common_rules"][0]["targets"]["room_1"] = "idle"
+    changed["common_rules"][0]["profile_group"] = {
+        "profile": "Confort",
+        "rooms": ["room_0"],
+    }
     await manager.replace(1, changed)
     assert old.definition == manager.ctrl.planners["room_0"].definition
     now += timedelta(minutes=1)

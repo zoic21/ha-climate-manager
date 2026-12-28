@@ -2400,6 +2400,7 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:3]
     rooms[1]["profiles"]["jour"] = rooms[1]["profiles"].pop("home")
+    rooms[2]["profiles"].pop("home")
     for item in rooms:
         item["rules"] = []
     hass.states.async_set(
@@ -2450,10 +2451,10 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
 
         await choices().first.click()
         await choices().first.get_by_text("Confort", exact=True).last.click()
-        await expect(choices().nth(2)).to_have_js_property("value", "p:jour")
-        await choices().last.click()
-        await choices().last.get_by_text("Ne pas appliquer", exact=True).last.click()
-        await expect(choices().last).to_have_js_property("value", "skip")
+        await expect(choices()).to_have_count(1)
+        exceptions = drawer.locator(".exceptions")
+        await expect(exceptions.locator("ha-list-item-button")).to_have_count(1)
+        await expect(exceptions).to_contain_text("Profil « Confort » absent")
         await fits(panel)
         await page.screenshot(path=tmp_path / "common.png")
         await drawer.locator("summary").filter(has_text="Options").click()
@@ -2481,6 +2482,10 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
             and rule["required"]
             and "resume" not in rule
         )
+        assert rule["profile_group"] == {
+            "profile": "Confort",
+            "rooms": ["room_0", "room_1", "room_2"],
+        }
         assert "return_entity" not in rule
         assert manager.ctrl.status["room_0"]["source"] == "common"
         assert manager.ctrl.status["room_2"]["source"] == "schedule"
@@ -2494,12 +2499,108 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         )
         await panel.locator('nav a[href="/climate-manager/config"]').click()
         await panel.get_by_role("button", name="Grand froid").click()
+        await drawer.locator("summary").filter(has_text="Pièces et consignes").click()
+        await expect(exceptions).to_contain_text("Profil « Confort » absent")
+        await exceptions.get_by_role("button", name="Ajouter", exact=True).click()
+        await exceptions.locator("ha-dropdown-item").filter(has_text="Bureau 1").click()
+        dialog = panel.locator("ha-dialog")
+        await dialog.get_by_text("Ne pas appliquer", exact=True).click()
+        await page.screenshot(path=tmp_path / "exclude.png")
+        await dialog.get_by_role("button", name="Appliquer").click()
+        await expect(dialog).to_have_count(0)
+        await expect(exceptions).to_contain_text("Ne pas appliquer")
+
+        # A missing profile follows the new common choice. An explicit skip sticks.
+        await choices().click()
+        await choices().get_by_text("Éco", exact=True).last.click()
+        await expect(exceptions.locator("ha-list-item-button")).to_have_count(1)
+        await expect(exceptions).to_contain_text("Bureau 1")
+        await exceptions.locator("ha-list-item-button").click()
+        await dialog.get_by_text("Température fixe", exact=True).click()
+        await expect(dialog.locator("ha-control-number-buttons")).to_be_visible()
+        await dialog.get_by_role("button", name="Annuler").click()
+        await expect(dialog).to_have_count(0)
+        await expect(exceptions).to_contain_text("Ne pas appliquer")
+        await exceptions.locator("ha-list-item-button").click()
+        await dialog.get_by_text("Profil commun · Éco", exact=True).click()
+        await dialog.get_by_role("button", name="Appliquer").click()
+        await expect(dialog).to_have_count(0)
+        await expect(exceptions.locator("ha-list-item-button")).to_have_count(0)
+        await expect(drawer).to_contain_text("3 pièces sur 3")
+        await exceptions.get_by_role("button", name="Ajouter une exception").click()
+        await exceptions.locator("ha-dropdown-item").filter(has_text="Bureau 1").click()
+        await dialog.get_by_text("Température fixe", exact=True).click()
+        await dialog.get_by_role("button", name="Appliquer").click()
+        await expect(dialog).to_have_count(0)
+        await expect(exceptions).to_contain_text("Température fixe · 19 °C")
+        await validate.click()
+        await save.click()
+        await expect(save).to_be_hidden()
+        (rule,) = manager.config["common_rules"]
+        assert rule["targets"] == {"room_0": "idle", "room_1": 19, "room_2": "idle"}
+        assert rule["profile_group"]["rooms"] == ["room_0", "room_2"]
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
+        await panel.get_by_role("button", name="Grand froid").click()
         await drawer.get_by_role("button", name="Supprimer", exact=True).click()
         await expect(save).to_be_visible()
         assert manager.config["common_rules"] == [rule]
         await save.click()
         await expect(save).to_be_hidden()
         assert not manager.config["common_rules"] and not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_common_profile_created_then_renamed(climate_server, monkeypatch):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:3]
+    for room in rooms:
+        room["rules"] = []
+    del rooms[1]["profiles"]["home"]
+    common = {
+        "nom": "Matin",
+        "conditions": [
+            {"condition": "state", "entity_id": "input_boolean.work", "state": "on"}
+        ],
+        "targets": {"room_0": "home"},
+        "profile_group": {"profile": "Confort", "rooms": ["room_0", "room_1"]},
+    }
+    hass.states.async_set("input_boolean.work", "on")
+    await manager.replace(0, {"rooms": rooms, "common_rules": [common]})
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = await browser.new_page(
+            viewport={"width": 1280, "height": 812},
+            locale="fr-FR",
+            service_workers="block",
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url, path="/rooms/room_1")
+        drawer = panel.locator(".drawer")
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+
+        async def edit(name):
+            await drawer.get_by_role("textbox", name="Nom du profil").fill(name)
+            await drawer.get_by_role("button", name="Valider", exact=True).click()
+            await save.click()
+            await expect(save).to_be_hidden()
+            return manager.config["common_rules"][0]
+
+        await panel.get_by_role("button", name="Créer un profil").click()
+        await drawer.locator("ha-control-number-buttons .plus").click()
+        await drawer.locator("ha-control-number-buttons .plus").click()
+        rule = await edit("confort")
+        assert rule["targets"] == {"room_0": "home", "room_1": "confort"}
+        assert manager.ctrl.status["room_1"]["source"] == "common"
+        assert manager.ctrl.status["room_2"]["source"] == "schedule"
+        await panel.locator(".profile").filter(has_text="confort").click()
+        rule = await edit("Lecture")
+        assert rule["profile_group"]["rooms"] == ["room_0"]
+        assert rule["targets"]["room_1"] == "confort"
         await browser.close()
 
 

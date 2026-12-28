@@ -237,6 +237,7 @@ def common_rules(config, room):
         if rule.get("enabled", True) and room["id"] in rule["targets"]:
             # Editing another room's target must not reset timers or invalidate history.
             item = rule.copy()
+            item.pop("profile_group", None)  # Editor grouping, not a condition.
             item["target"] = item.pop("targets")[room["id"]]
             items.append(item)
     return items

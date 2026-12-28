@@ -209,6 +209,8 @@ L’import valide les réglages, les conditions locales et les règles communes 
 
 La liste `common_rules` peut être vide. Chaque élément indique un `nom`, des `conditions` natives et un objet `targets`. Chaque clé de cet objet désigne une pièce par son identifiant. Sa valeur est l’identifiant local d’un profil, une température fixe ou `null` pour conserver le planning sans anticipation. L’absence de clé exclut la pièce. Les cibles sont vérifiées avant enregistrement.
 
+Le champ facultatif `profile_group` mémorise le choix commun dans l’éditeur. Par exemple, `{"profile":"Nuit","rooms":["bureau","sejour"]}` indique les pièces qui suivent ce choix. Le champ `profile` contient le nom affiché du profil ou `null` pour le planning sans anticipation. Dans chaque pièce du groupe, `targets` doit contenir l’identifiant local correspondant au nom, sans distinction de casse. Si ce profil est absent, la pièce ne doit avoir aucune clé dans `targets`. Le moteur ignore alors cette règle pour cette pièce, y compris ses conditions et ses délais. Les pièces hors du groupe gardent leurs propres cibles ou restent exclues. Les règles existantes sans `profile_group` conservent leurs cibles.
+
 Pour chaque pièce, le moteur sélectionne la première règle commune applicable, puis la première règle locale applicable. Les deux listes partagent la gestion des délais et des minimums. Une règle commune active suspend l’anticipation des créneaux. Le forçage et les protections des ouvrants gardent la priorité en Auto.
 
 | Option | Comportement |

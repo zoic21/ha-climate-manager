@@ -48,6 +48,31 @@ const ruleTarget = (room, rule) =>
     ? profile(room, rule.profil) + " · " + temp(room.profiles[rule.profil]?.temperature)
     : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
 const firstProfile = (room) => Object.keys(room.profiles)[0];
+const profileKey = (name) => name.toLocaleLowerCase("fr");
+const profileId = (room, name) => name === null ? null : Object.keys(room.profiles).find(
+  (id) => profileKey(room.profiles[id].name) === profileKey(name),
+);
+const setRoomTarget = (rule, id, value) => {
+  if (value === undefined) delete rule.targets[id];
+  else rule.targets[id] = value;
+};
+
+// Older rules only store concrete local targets. Display the most frequent
+// profile as the default without rewriting any targets or reactivating a room.
+function profileGroup(rule, rooms) {
+  if (rule.profile_group) return rule.profile_group;
+  const groups = new Map();
+  for (const room of rooms) {
+    const target = rule.targets[room.id];
+    if (target !== null && typeof target !== "string") continue;
+    const name = target === null ? null : profile(room, target);
+    const key = name === null ? null : profileKey(name);
+    if (!groups.has(key)) groups.set(key, { profile: name, rooms: [] });
+    groups.get(key).rooms.push(room.id);
+  }
+  return [...groups.values()].sort((a, b) => b.rooms.length - a.rooms.length)[0]
+    ?? { rooms: rooms.filter((r) => !Object.hasOwn(rule.targets, r.id)).map((r) => r.id) };
+}
 
 // Live cards and Recorder must agree. Heat mode alone doesn't mean the valve
 // is heating, and an unavailable action isn't an idle reading.
@@ -713,9 +738,17 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .rule-settings summary small{display:block;font-weight:400}
 .rule-settings summary>ha-icon{color:var(--secondary-text-color);flex:none;--mdc-icon-size:20px}
 .rule-settings details[open] summary>ha-icon{transform:rotate(180deg)}
-.rule-settings details[open] small{display:none}
+.rule-settings details[open] summary small{display:none}
 .rule-settings .fields{display:grid;gap:10px;padding-bottom:12px}
 .rule-settings .fields .row{align-items:flex-start}
+.rule-settings .exceptions{border-top:1px solid var(--divider-color);padding-top:4px}
+.exceptions .row{gap:4px}
+.rule-settings .exceptions .row{align-items:center}
+.exceptions ha-button::part(base){padding-inline:7px}
+.exceptions ha-list-item-button{--ha-row-item-padding-inline:0;--ha-row-item-padding-block:7px;min-height:48px}
+.exceptions .missing{color:var(--warning-color,#ed9d00)}
+.exception-fields{display:grid;gap:14px;min-width:min(310px,64vw);overflow-wrap:anywhere}
+.exception-fields .stepper{flex-wrap:wrap}
 
 @media(max-width:550px){
  .sheet-top{padding:9px 6px 9px 12px;gap:2px}
@@ -1595,7 +1628,7 @@ class ClimateManagerPanel extends HTMLElement {
       const previous = input.value;
       input.value = next;
       if (set(next) === false) input.value = previous;
-      else if (this.drawer) this.changed();
+      else if (this.drawer && !input.closest("ha-dialog")) this.changed();
     });
     return input;
   }
@@ -1871,7 +1904,7 @@ class ClimateManagerPanel extends HTMLElement {
     Object.assign(control, { label, value, unit, locale: this.ha.locale, ...range });
     control.addEventListener("value-changed", (e) => {
       set(e.detail.value);
-      this.changed();
+      if (!control.closest("ha-dialog")) this.changed();
     });
     return el("div", "stepper", el("span", "", label), control);
   }
@@ -2122,6 +2155,16 @@ class ClimateManagerPanel extends HTMLElement {
         const key = id ?? newProfileId(r, name);
         if (id) Object.assign(r.profiles[id], { name, temperature: value });
         else r.profiles[key] = heatingProfile(name, value);
+        for (const rule of this.config.common_rules) {
+          const group = rule.profile_group;
+          if (!group?.profile || !group.rooms.includes(r.id)) continue;
+          if (rule.targets[r.id] === key && profileKey(name) !== profileKey(group.profile)) {
+            // Keep the existing local ID as an exception after a rename.
+            group.rooms = group.rooms.filter((room) => room !== r.id);
+          } else if (!Object.hasOwn(rule.targets, r.id) && profileKey(name) === profileKey(group.profile)) {
+            rule.targets[r.id] = key;
+          }
+        }
         r.assignments.idle = draft.idle === selected ? key : draft.idle;
       },
       { expanded: true, secondaryAction: id ? button("Supprimer", remove, deleteIcon) : null },
@@ -2141,35 +2184,100 @@ class ClimateManagerPanel extends HTMLElement {
   }
   commonTargets(rule) {
     const { rooms } = this.config;
-    const { targets } = rule;
-    const choose = (room) => {
-      const value = Object.hasOwn(targets, room.id) ? targets[room.id] : undefined;
-      const fixed = typeof value === "number";
-      const choice = value === undefined ? "skip" : value === null ? "clock" : fixed ? "fixed" : "p:" + value;
-      const options = [["skip", "Ne pas appliquer"],
-        ...profileChoices(room).map(([id, name]) => ["p:" + id, name]),
-        ["fixed", "Température fixe"], ["clock", "Planning sans anticipation"]];
-      return row(this.pick(room.name, choice, options, (v) => this.edit(() => {
-        if (!v || v === "skip") delete targets[room.id];
-        else targets[room.id] = v === "clock" ? null : v === "fixed" ? 19 : v.slice(2);
-      }), false), fixed ? this.temperature("Fixe (°C)", value, (v) => (targets[room.id] = v)) : null);
+    const group = profileGroup(rule, rooms);
+    const members = new Set(group.rooms);
+    const common = group.profile !== undefined;
+    const follows = (r) => members.has(r.id) && (!common || Object.hasOwn(rule.targets, r.id));
+    const available = rooms.filter(follows);
+    const exceptions = rooms.filter((r) => !follows(r));
+    const names = new Map();
+    for (const room of rooms) {
+      for (const { name } of Object.values(room.profiles)) names.set(profileKey(name), name);
+    }
+    if (group.profile) names.set(profileKey(group.profile), group.profile);
+    const choices = [...names].map(([key, name]) => ["p:" + key, name]);
+    choices.push(["clock", "Planning sans anticipation"]);
+    const selected = !common ? "" : group.profile === null ? "clock" : "p:" + profileKey(group.profile);
+    const change = (value) => value && this.edit(() => {
+      const name = value === "clock" ? null : names.get(value.slice(2));
+      rule.profile_group = { profile: name, rooms: group.rooms };
+      for (const room of rooms) {
+        if (members.has(room.id)) setRoomTarget(rule, room.id, profileId(room, name));
+      }
+    });
+    const add = available.length ? dropdown(
+      button(common && !exceptions.length ? "Ajouter une exception" : "Ajouter", null, "mdi:plus"),
+      available.map((room) => [
+        room.name, () => this.commonException(rule, group, room), roomIcon(this.ha, room),
+      ]),
+    ) : null;
+    const item = (room) => {
+      const value = rule.targets[room.id];
+      const missing = members.has(room.id);
+      const label = missing ? "Profil « " + group.profile + " » absent · Règle ignorée"
+        : value === undefined ? "Ne pas appliquer"
+        : value === null ? "Planning sans anticipation"
+        : typeof value === "number" ? "Température fixe · " + temp(value)
+        : profile(room, value) + " · " + temp(room.profiles[value].temperature);
+      const mark = icon(missing ? "mdi:alert-outline" : roomIcon(this.ha, room));
+      if (missing) mark.className = "missing";
+      return listEntry(mark, room.name, label, () => this.commonException(rule, group, room));
     };
-    // Match by displayed name once. Saved targets always use stable local IDs.
-    const profiles = rooms.map((r) => new Map(Object.entries(r.profiles).map(
-      ([id, p]) => [p.name.toLocaleLowerCase("fr"), id],
-    )));
-    const shared = Object.values(rooms[0]?.profiles || {}).map((p) => p.name)
-      .filter((name) => profiles.every((m) => m.has(name.toLocaleLowerCase("fr"))));
     return [
-      rooms.length > 1 && shared.length ? this.pick("Appliquer à toutes les pièces", "keep",
-        [["keep", "Choisir un profil commun"], ...shared.map((name, i) => [String(i), name])],
-        (v) => v && v !== "keep" && this.edit(() => rooms.forEach((r, i) => {
-          targets[r.id] = profiles[i].get(shared[Number(v)].toLocaleLowerCase("fr"));
-        })), false) : null,
-      ...rooms.map(choose),
+      this.pick("Profil commun", selected, choices, change, common),
+      common ? note(available.length + (available.length === 1 ? " pièce" : " pièces") + " sur " + rooms.length +
+        (group.profile === null ? "" : " · Chaque pièce garde sa température.")) : null,
+      el("div", "exceptions",
+        common && !exceptions.length ? add : row(
+          el("h3", "spacer", (common ? "Exceptions" : "Par pièce") +
+            (exceptions.length ? " (" + exceptions.length + ")" : "")), add),
+        exceptions.length ? el("ha-list-nav", "", ...exceptions.map(item)) : null,
+      ),
       this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => { rule.minimum = v; }),
-      note("Chaque pièce garde la température de son profil. La règle suspend l’anticipation du planning."),
     ];
+  }
+  commonException(rule, group, room) {
+    const id = room.id;
+    const value = rule.targets[id];
+    const common = group.profile !== undefined;
+    const inherited = common && group.rooms.includes(id);
+    const base = common ? profileId(room, group.profile) : undefined;
+    const options = [];
+    if (common) {
+      const name = group.profile ?? "Planning sans anticipation";
+      const label = base === undefined ? "Profil absent · " : "Profil commun · ";
+      options.push(["default", label + name]);
+    }
+    for (const [key, name] of profileChoices(room)) {
+      if (key !== base || (!inherited && value === key)) options.push(["p:" + key, name]);
+    }
+    options.push(["fixed", "Température fixe"]);
+    if (base !== null || (!inherited && value === null)) options.push(["clock", "Planning sans anticipation"]);
+    options.push(["skip", "Ne pas appliquer"]);
+    let choice = inherited ? "default" : value === undefined ? "skip" : value === null ? "clock"
+      : typeof value === "number" ? "fixed" : "p:" + value;
+    let degrees = typeof value === "number" ? value : 19;
+    const fixed = this.stepper("Température", degrees, "°C", climateRange, (n) => (degrees = n));
+    const fields = el("div", "exception-fields");
+    const update = (v) => {
+      choice = v;
+      if (v === "fixed") fields.append(fixed);
+      else fixed.remove();
+    };
+    fields.append(this.pick("Consigne", choice, options, update, true, "list"));
+    update(choice);
+    this.dialog(room.name, "", ["Appliquer", "mdi:check"], () => this.edit(() => {
+      const restore = choice === "default";
+      if (common) {
+        const members = new Set(group.rooms);
+        if (restore) members.add(id);
+        else members.delete(id);
+        rule.profile_group = { profile: group.profile, rooms: [...members] };
+      }
+      const target = restore ? base : choice === "skip" ? undefined
+        : choice === "clock" ? null : choice === "fixed" ? degrees : choice.slice(2);
+      setRoomTarget(rule, id, target);
+    }), fields);
   }
   commonOptions(rule) {
     const date = "return_entity" in rule;
@@ -2292,7 +2400,8 @@ class ClimateManagerPanel extends HTMLElement {
           return "Ajoutez au moins une condition.";
         if (common) {
           const values = Object.values(rule.targets);
-          if (rule.enabled !== false && !values.length) return "Choisissez au moins une pièce.";
+          if (rule.enabled !== false && !values.length && !rule.profile_group?.rooms.length)
+            return "Choisissez au moins une pièce.";
           if (rule.enabled !== false && rule.return_entity === "") return "Choisissez une date de retour dans Options.";
           if ("return_entity" in rule && rule.minimum) return "Le retour programmé ne peut pas servir de minimum.";
           if (values.includes(null) && (rule.minimum || "return_entity" in rule))
@@ -2456,7 +2565,9 @@ class ClimateManagerPanel extends HTMLElement {
             () => {
               for (const rule of this.config.common_rules) {
                 delete rule.targets[r.id];
-                if (!Object.keys(rule.targets).length) rule.enabled = false;
+                const group = rule.profile_group;
+                if (group) group.rooms = group.rooms.filter((key) => key !== r.id);
+                if (!Object.keys(rule.targets).length && !group?.rooms.length) rule.enabled = false;
               }
               rooms.splice(this.index, 1);
               this.focusRoom = false;

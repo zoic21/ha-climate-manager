@@ -2,6 +2,7 @@
 
 ## En développement
 
+- Dans **Règles communes → Pièces et consignes**, choisissez un profil commun et ne réglez que les exceptions. L’absence du profil dans une pièce est signalée sans bloquer l’enregistrement. La pièce passe à la règle suivante ou au planning.
 - Dans **Pièces → Pilotage**, choisissez la durée d’une consigne manuelle. Par défaut, seul un changement de température automatique rétablit le suivi. Vous pouvez aussi fixer une durée en minutes ou conserver le Manuel jusqu’à une reprise explicite.
 - La tuile affiche le temps restant. Un nouveau réglage relance le décompte et un redémarrage conserve l’échéance.
 - Les règles communes perdent l’option de reprise Auto et la minute d’attente associée. Leurs délais configurés restent actifs. En cas de donnée manquante, les deux comportements possibles apparaissent directement dans **Options**.

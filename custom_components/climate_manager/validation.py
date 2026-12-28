@@ -200,12 +200,43 @@ def _validate_rule(rule, fields, *, enabled=True):
         )
 
 
+def _validate_profile_group(group, rooms, targets):
+    """Check editor membership without treating an absent profile as a target."""
+    require(
+        isinstance(group, dict)
+        and group.keys() == {"profile", "rooms"}
+        and (group["profile"] is None or _name(group["profile"])),
+        "Profil commun invalide",
+    )
+    members = _list(group["rooms"])
+    require(
+        all(isinstance(key, str) and key in rooms for key in members)
+        and len(members) == len(set(members)),
+        "Pièce inconnue ou dupliquée dans le profil commun",
+    )
+    # None explicitly suspends anticipation. An absent key skips the rule.
+    missing = object()
+    for key in members:
+        expected = None
+        if group["profile"] is not None:
+            profiles = rooms[key]["profiles"]
+            name = group["profile"].lower()
+            expected = next(
+                (pid for pid, p in profiles.items() if p["name"].lower() == name),
+                missing,
+            )
+        require(targets.get(key, missing) == expected, "Profil commun incohérent")
+    return members
+
+
 def _validate_common(rule, rooms):
     require(isinstance(rule, dict), "Règle commune invalide")
     enabled = rule.get("enabled", True)
     flags = {"enabled", "required"}
     _validate_rule(
-        rule, flags | {"targets", "return_entity", "origin"}, enabled=enabled
+        rule,
+        flags | {"targets", "return_entity", "origin", "profile_group"},
+        enabled=enabled,
     )
     require(
         all(type(rule.get(k, False)) is bool for k in flags), "Option de règle invalide"
@@ -223,10 +254,13 @@ def _validate_common(rule, rooms):
             "Retour invalide ou incompatible avec un minimum",
         )
     targets = rule.get("targets")
-    require(
-        isinstance(targets, dict) and (targets or not enabled),
-        "Choisissez au moins une pièce",
+    require(isinstance(targets, dict), "Cibles de règle commune invalides")
+    members = (
+        _validate_profile_group(rule["profile_group"], rooms, targets)
+        if "profile_group" in rule
+        else []
     )
+    require(targets or members or not enabled, "Choisissez au moins une pièce")
     for key, target in targets.items():
         require(key in rooms, "Pièce inconnue")
         room = rooms[key]

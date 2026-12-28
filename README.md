@@ -86,7 +86,9 @@ Après l’enregistrement, vérifier que l’interrupteur **Auto** est activé e
 
 Dans **Configuration → Règles communes**, touchez **+**. Donnez un nom à la règle puis choisissez ses conditions dans l’éditeur Home Assistant. Par exemple, utilisez l’état d’une alarme, d’un calendrier ou d’un assistant de présence.
 
-Dans **Pièces et consignes**, choisissez un profil commun pour toutes les pièces ou réglez chaque pièce séparément. Chaque profil garde sa température locale, même si les noms sont identiques. **Ne pas appliquer** exclut une pièce. **Planning sans anticipation** garde les créneaux à leur heure prévue. Une nouvelle pièce reste exclue jusqu’à ce que vous l’ajoutiez à la règle.
+Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce garde la température de son profil. Si le profil manque, la pièce apparaît dans **Exceptions** et vous pouvez enregistrer. Pour cette pièce, Climate Manager passe à la règle suivante ou au planning. Si vous créez le profil manquant dans la pièce, elle rejoint le groupe à l’enregistrement.
+
+**Ajouter une exception** permet de choisir un autre profil, une température fixe, **Planning sans anticipation** ou **Ne pas appliquer**. Ces choix restent en place quand le profil commun change. Touchez une exception puis choisissez **Profil commun** pour la retirer. Une pièce ajoutée plus tard reste exclue jusqu’à ce que vous l’incluiez.
 
 Dans **Options**, choisissez le comportement en cas de donnée manquante et, si nécessaire, un **Retour programmé**. **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 

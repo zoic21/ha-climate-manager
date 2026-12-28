@@ -31,7 +31,9 @@ Dans **Configuration → Règles communes**, ajoutez une règle pour chaque situ
 
 Sans correspondance, le planning s’applique. Le bureau reprend ses horaires habituels dès la fin du télétravail. Une règle de séchage dans la salle d’eau peut relever la température même quand la maison est vide. Pour l’éviter, ajoutez une condition de présence à cette règle locale.
 
-**Pièces et consignes** permet de choisir un profil par son nom dans toutes les pièces existantes qui le possèdent en commun. Vous pouvez ensuite exclure des pièces ou remplacer leur consigne. Les références restent liées aux identifiants locaux après un renommage. Une pièce ajoutée plus tard reste à inclure explicitement.
+Dans **Pièces et consignes**, le sélecteur propose tous les profils disponibles dans au moins une pièce. Si vous choisissez **Nuit** et que le bureau ne possède pas ce profil, vous pouvez enregistrer. Le bureau ignore cette règle, consulte la suivante puis, à défaut, suit son planning avec l’anticipation habituelle. Créer le profil **Nuit** dans le bureau ou choisir un profil commun disponible l’inclut dans la règle.
+
+Une exception explicite conserve son réglage quand le profil commun change. Choisissez **Ne pas appliquer** pour exclure durablement une pièce. Pour récupérer le réglage commun, ouvrez la pièce dans **Exceptions** et sélectionnez **Profil commun**. Une nouvelle pièce reste exclue jusqu’à son ajout explicite. Renommer un profil utilisé conserve sa consigne et son identifiant local. Le profil renommé apparaît alors comme une exception.
 
 **Délais** fonctionne comme pour une règle de pièce. **Options** regroupe les autres réglages.
 
