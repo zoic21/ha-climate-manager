@@ -17,7 +17,7 @@ from custom_components.climate_manager.manager import Manager
 from custom_components.climate_manager.validation import validate
 
 
-@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 9])
+@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 10])
 def test_reject_unsupported_storage(version):
     with pytest.raises(ValueError, match="Version"):
         read_storage({"version": version})
@@ -71,7 +71,10 @@ def shared(targets, **options):
         {"profile_group": {"profile": "Confort", "rooms": ["room_0"]}, "targets": {}},
         {"required": "yes"},
         {"enabled": None},
-        {"activation": -1},
+        {"activation": 1},
+        {"deactivation": 1},
+        {"min_duration": -1},
+        {"min_duration": True},
         {"conditions": []},
         {"return_entity": "sensor.time"},
         {"return_entity": "input_datetime.back"},
@@ -137,7 +140,7 @@ async def test_disabled_rules_skip_subscriptions_and_survive_restart(climate_ser
     manager = entry.runtime_data
     r = setup_rooms(hass)[0]
     key = r["id"]
-    r["rules"][0].update(enabled=False, required=True, activation=1)
+    r["rules"][0].update(enabled=False, required=True, min_duration=1)
     hass.states.async_set("switch.plug_0", "unavailable")
     hass.states.async_set("sensor.humidity_0", "70")
     disabled = shared({key: "away"}, required=True, enabled=False)
@@ -149,7 +152,7 @@ async def test_disabled_rules_skip_subscriptions_and_survive_restart(climate_ser
     assert manager.config == config
     p = manager.ctrl.planners[key]
     assert p.entities.isdisjoint({"switch.plug_0", "input_boolean.work"})
-    assert not p.local.delays
+    assert p.local.hold is None
     assert p.explain()["rules"] == [-1] and p.explain()["common"] == []
     assert manager.ctrl.status[key]["rule"] == "Séchage"
     restored = deepcopy(manager.config)
@@ -161,36 +164,39 @@ async def test_disabled_rules_skip_subscriptions_and_survive_restart(climate_ser
 
 
 @pytest.mark.asyncio
-async def test_editing_disabled_rule_preserves_active_delay(
+async def test_editing_disabled_rule_preserves_min_duration(
     climate_server, monkeypatch
 ):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     r = setup_rooms(hass)[0]
     r["rules"][0]["enabled"] = False
-    r["rules"][1]["activation"] = 5
+    r["rules"][1]["min_duration"] = 5
     now = dt_util.now()
     monkeypatch.setattr(
         "custom_components.climate_manager.controller.dt_util.now", lambda: now
     )
     await manager.replace(0, {"rooms": [r], "common_rules": []})
-    assert manager.ctrl.analysis[r["id"]]["rules"] == [-4]
+    assert manager.ctrl.analysis[r["id"]]["rules"] == [-1]
     now += timedelta(minutes=4)
+    hass.states.async_set("sensor.humidity_0", "50")
+    await hass.async_block_till_done()
     edited = deepcopy(manager.config)
     edited["rooms"][0]["rules"][0]["nom"] = "Prise du bureau"
     await manager.replace(1, edited)
+    assert manager.ctrl.status[r["id"]]["rule"] == "Séchage"
     now += timedelta(minutes=1)
     await manager.ctrl.async_recalculate()
-    assert manager.ctrl.status[r["id"]]["rule"] == "Séchage"
+    assert manager.ctrl.status[r["id"]]["source"] == "schedule"
 
 
 @pytest.mark.asyncio
-async def test_scopes_priority_and_independent_delays(conditions_hass):
+async def test_scopes_priority_and_independent_holds(conditions_hass):
     hass = conditions_hass
     rooms = [room(i) for i in range(3)]
     rooms[1]["profiles"]["zen"] = rooms[1]["profiles"].pop("night")
     rules = [
-        shared({"room_0": "home", "room_1": "zen"}, activation=2, deactivation=3),
+        shared({"room_0": "home", "room_1": "zen"}, min_duration=3),
         shared({"room_0": 19, "room_1": 16}, nom="Minimum", minimum=True),
     ]
     config = {"common_rules": rules, "rooms": rooms}
@@ -211,7 +217,7 @@ async def test_scopes_priority_and_independent_delays(conditions_hass):
         ]
 
     try:
-        assert [s["target"] for s in at(0)] == [19, 18, 18]
+        assert [s["target"] for s in at(0)] == [21, 17, 18]
         assert [s["target"] for s in at(120)] == [21, 17, 18]
         assert planners[0].explain()["common"] == [-1]
         hass.states.async_set("sensor.humidity_1", "70")
@@ -225,7 +231,7 @@ async def test_scopes_priority_and_independent_delays(conditions_hass):
         assert at(122, "idle")[1]["source"] == "forced"
         hass.states.async_set("input_boolean.work", "unavailable")
         assert at(125)[0]["target"] == 21
-        assert at(305)[0]["target"] == 18
+        assert at(180)[0]["target"] == 18
         assert at(306)[1]["target"] == 19
     finally:
         for p in planners:
@@ -346,7 +352,7 @@ async def test_rule_changes_at_the_same_temperature_keep_manual(
 
 
 @pytest.mark.asyncio
-async def test_another_room_edit_preserves_pending_delay(climate_server, monkeypatch):
+async def test_another_room_edit_preserves_min_duration(climate_server, monkeypatch):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:2]
@@ -357,7 +363,7 @@ async def test_another_room_edit_preserves_pending_delay(climate_server, monkeyp
     monkeypatch.setattr(
         "custom_components.climate_manager.controller.dt_util.now", lambda: now
     )
-    rule = shared({"room_0": "home", "room_1": "home"}, activation=5)
+    rule = shared({"room_0": "home", "room_1": "home"}, min_duration=5)
     config = {"rooms": rooms, "common_rules": [rule]}
     await manager.replace(0, config)
     old = manager.ctrl.planners["room_0"]
@@ -370,10 +376,13 @@ async def test_another_room_edit_preserves_pending_delay(climate_server, monkeyp
     }
     await manager.replace(1, changed)
     assert old.definition == manager.ctrl.planners["room_0"].definition
+    hass.states.async_set("input_boolean.work", "off")
+    await hass.async_block_till_done()
+    assert manager.ctrl.status["room_0"]["source"] == "common"
     now += timedelta(minutes=1)
     await manager.ctrl.async_recalculate()
-    assert manager.ctrl.status["room_0"]["source"] == "common"
-    assert manager.ctrl.status["room_1"]["source"] == "schedule"
+    assert manager.ctrl.status["room_0"]["source"] == "schedule"
+    assert manager.ctrl.status["room_1"]["source"] == "common"
 
 
 @pytest.mark.asyncio
@@ -412,12 +421,14 @@ async def test_migrated_template_resumes_on_changed_target(climate_server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", [5, 6, 7])
+@pytest.mark.parametrize("version", [5, 6, 7, 8])
 async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, version):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     r = setup_rooms(hass)[0]
-    rule = shared({r["id"]: "home"}, required=True, activation=5)
+    rule = shared({r["id"]: "home"}, required=True, min_duration=5)
+    r["rules"][0].update(min_duration=8, enabled=False)
+    r["rules"][1]["min_duration"] = 10
     hass.states.async_set("input_boolean.work", "off")
     await manager.replace(0, {"rooms": [r], "common_rules": [rule]})
     for i in range(5):
@@ -427,7 +438,12 @@ async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, versi
     path = manager.path
     raw = json.loads(await hass.async_add_executor_job(path.read_text))
     raw["version"] = version
-    raw["config"]["rooms"][0]["advance"] = 3
+    old_room = raw["config"]["rooms"][0]
+    for old in [raw["config"]["common_rules"][0], *old_room["rules"]]:
+        old["deactivation"] = old.pop("min_duration")
+        old["activation"] = 12
+    if version < 8:
+        old_room["advance"] = 3
     if version < 7:
         raw["config"]["rooms"][0]["assignments"] = {"idle": "idle"}
     if version == 5:
@@ -448,7 +464,7 @@ async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, versi
     assert entry.runtime_data.revision == raw["revision"]
     assert entry.runtime_data.ctrl.status[r["id"]]["manual"]
     assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
-    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 8
+    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 9
 
 
 @pytest.mark.asyncio
@@ -652,10 +668,14 @@ async def test_storage_and_yaml_keep_common_rule_order_and_scope(climate_server)
         before["condition"] == "template"
         and "input_datetime.back" in before["value_template"]
     )
-    assert (
-        dict(first, conditions=conditions, return_entity=gate["return_entity"]) == gate
-    )
-    assert "return_entity" not in first
+    assert dict(first, conditions=conditions) == {
+        **{
+            k: v
+            for k, v in gate.items()
+            if k not in ("return_entity", "activation", "deactivation")
+        },
+        "min_duration": 7,
+    }
     assert _parse(json.dumps({"version": 5, "config": raw["config"]})) == config
     assert _parse(export_yaml(config)) == config
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -724,3 +744,32 @@ async def test_old_deadline_only_limits_the_rule_never_triggers_preheat(
         assert decide() == (16, False)
     finally:
         planner.conditions.close()
+
+
+@pytest.mark.parametrize("version", [4, 5, 6])
+def test_old_yaml_maps_only_stop_delay_to_min_duration(version):
+    r = room(0)
+    r["rules"][0].update(activation=30, enabled=False)
+    r["rules"][1].update(deactivation=1440)
+    old = {
+        "rooms": [r],
+        "common_rules": [
+            shared({"room_0": 15}, activation=90, deactivation=10),
+            shared({"room_0": "away"}, activation=5, deactivation=0),
+        ],
+    }
+    expected = deepcopy(old)
+    a, b = expected["common_rules"]
+    x, y = expected["rooms"][0]["rules"]
+    for rule in (a, b, x, y):
+        rule.pop("activation", None)
+        rule.pop("deactivation", None)
+    a["min_duration"] = 10
+    y["min_duration"] = 1440
+    assert upgrade_config(old) == expected
+    assert r["rules"][0]["activation"] == 30
+    assert _parse(json.dumps({"version": version, "config": old})) == expected
+    assert _parse(export_yaml(expected)) == expected
+    r["rules"][0]["activation"] = -1
+    with pytest.raises(ValueError, match="Ancien délai"):
+        _parse(json.dumps({"version": version, "config": old}))

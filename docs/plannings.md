@@ -37,7 +37,7 @@ Une exception explicite conserve son réglage quand le profil commun change. Cho
 
 L’interrupteur à droite de chaque règle commune ou de pièce permet de la désactiver sans la supprimer. Cliquez sur **Enregistrer** pour appliquer le changement. Une règle désactivée conserve sa position et ses réglages. Elle ne surveille plus ses capteurs et le moteur l’ignore.
 
-Dans **Donnée indisponible**, choisissez le comportement en cas de donnée manquante. **Passer à la règle suivante** est le choix par défaut. **Suspendre l’envoi des consignes** laisse le thermostat en l’état. Le délai de désactivation reste applicable. Une ouverture confirmée reste prioritaire en Auto.
+Dans **Donnée indisponible**, choisissez le comportement en cas de donnée manquante. **Passer à la règle suivante** est le choix par défaut. **Suspendre l’envoi des consignes** laisse le thermostat en l’état. Pour une règle active, ce choix prend effet au terme de la durée minimale. Une ouverture confirmée reste prioritaire en Auto.
 
 Dans cet exemple, la fin des congés laisse la maison en mode **Éco** tant que la présence reste désactivée. Le passage d’une règle à l’autre ne déclenche aucune anticipation. Vous pouvez aussi utiliser deux états distincts d’un sélecteur Home Assistant, par exemple **Vacances** et **Absent**.
 
@@ -85,9 +85,9 @@ Déplier **Consigne**, choisir **Température fixe** à 19 °C et cocher **Utili
 
 Sur une plage libre sans autre consigne, le minimum de 19 °C relève une vanne réglée à 17 °C et laisse une vanne réglée à 21 °C en l’état. Si le planning demande explicitement 18 °C, la consigne retenue est 19 °C dans les deux cas.
 
-Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Appliquer après** sur 5 minutes et **Arrêter après** sur 10 minutes. En mode Présent, si l’humidité dépasse 65 % à 8 h et reste au-dessus du seuil, la règle s’applique à 8 h 05. Si l’humidité redescend sous le seuil à 8 h 30, la règle reste active jusqu’à 8 h 40. Si elle remonte au-dessus du seuil dès 8 h 32, le décompte est annulé et la règle continue de s’appliquer. À 0 minute, le changement est immédiat.
+Réglez **Durée minimale** sur 10 min. Si l’humidité dépasse 65 % à 8 h, la règle s’applique à 8 h. Si l’humidité repasse sous le seuil à 8 h 02, la règle reste active jusqu’à 8 h 10. Les variations pendant ce temps ne relancent pas le décompte. Si le seuil reste dépassé jusqu’à 8 h 30, la règle s’arrête à 8 h 30. Cette durée concerne la règle. Le thermostat peut cesser de chauffer dès que la consigne est atteinte.
 
-Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Renommer la pièce ou modifier une autre pièce conserve l’échéance si les paramètres communs restent identiques. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
+Une donnée indisponible ne peut jamais activer la règle. Si elle survient pendant le maintien, le choix **Donnée indisponible** s’applique à l’échéance si la mesure manque toujours. Une ouverture confirmée ou une règle plus prioritaire dans la même liste interrompt le maintien. Renommer la pièce ou modifier une autre pièce conserve l’échéance si les paramètres de pilotage restent identiques. Après un redémarrage ou un rechargement, seules les règles dont les conditions sont réunies redémarrent avec leur durée complète.
 
 S’il existe plusieurs règles, faites-les glisser dans la liste de la pièce puis cliquez sur **Enregistrer**. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en cas d’absence.
 

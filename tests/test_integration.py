@@ -268,7 +268,7 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
-    assert (await request(hass, "get"))["version"] == 8
+    assert (await request(hass, "get"))["version"] == 9
     with pytest.raises(ValueError, match="Version"):
         await request(hass, "import", yaml=source.replace("version: 4", "version: 3"))
     with pytest.raises(ValueError, match="Stratégie"):
@@ -300,7 +300,7 @@ config:
     await request(hass, "mode", room_id="test", manual=True)
     backup = (await request(hass, "export"))["yaml"]
     assert "Séjour" in backup
-    assert yaml.safe_load(backup) == {"version": 6, "config": draft}
+    assert yaml.safe_load(backup) == {"version": 7, "config": draft}
     restored = await request(hass, "import", yaml=backup)
     assert restored == {"revision": 1, "config": draft}
     with pytest.raises(ValueError, match="condition invalide"):
@@ -383,7 +383,10 @@ async def test_rule_yaml_is_admin_only_and_never_applies_a_draft(climate_server)
         text + "nom: Doublon",
         text.replace("profil: new", "profil: missing"),
         text.replace("condition: state", "condition: trigger"),
-        text + "activation: -1",
+        text + "min_duration: -1",
+        text + "min_duration: 0.5",
+        text + "activation: 2",
+        text + "deactivation: 5",
         text + "temperature: .nan",
         "- nom: Liste",
     ):

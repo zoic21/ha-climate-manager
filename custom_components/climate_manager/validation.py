@@ -167,8 +167,7 @@ def _validate_rule(rule, fields):
             "nom",
             "conditions",
             "minimum",
-            "activation",
-            "deactivation",
+            "min_duration",
             "enabled",
             "required",
         }
@@ -184,12 +183,11 @@ def _validate_rule(rule, fields):
         and (not rule.get("enabled", True) or rule["conditions"]),
         "Option de règle invalide ou conditions manquantes",
     )
-    for key in ("activation", "deactivation"):
-        minutes = rule.get(key, 0)
-        require(
-            type(minutes) is int and 0 <= minutes <= 1440,
-            "Délai de règle invalide (0 à 1440 minutes entières)",
-        )
+    minutes = rule.get("min_duration", 0)
+    require(
+        type(minutes) is int and 0 <= minutes <= 1440,
+        "Durée minimale invalide (0 à 1440 minutes entières)",
+    )
 
 
 def _validate_profile_group(group, rooms, targets):

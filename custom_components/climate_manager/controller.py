@@ -118,7 +118,7 @@ class Controller:
         """Keep pending holds while replacing listeners after a panel edit."""
         for key in kept:
             planner, old = self.planners[key], previous.planners[key]
-            # Editing disabled rules must not restart pending rule delays.
+            # Editing disabled rules must not restart a minimum duration.
             if (
                 planner.shared == old.shared
                 and local_rules(planner.room) == local_rules(old.room)
@@ -128,8 +128,8 @@ class Controller:
                     - {"name", "manual_duration", "rules"}
                 )
             ):
-                planner.local.delays = old.local.delays.copy()
-                planner.common.delays = old.common.delays.copy()
+                planner.local.hold = old.local.hold
+                planner.common.hold = old.common.hold
                 planner.last_stop = old.last_stop
                 if key in previous.status:
                     self.status[key] = previous.status[key]

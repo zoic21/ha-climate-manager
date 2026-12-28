@@ -1,4 +1,4 @@
-# API WebSocket de Climate Manager · version 8
+# API WebSocket de Climate Manager · version 9
 
 Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
 
@@ -31,7 +31,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 
 ```js
 const snapshot = await hass.callWS({ type: "climate_manager/get" });
-if (snapshot.version !== 8) throw new Error("Version d’API inconnue");
+if (snapshot.version !== 9) throw new Error("Version d’API inconnue");
 
 for (const room of snapshot.config.rooms) {
   const decision = snapshot.status[room.id];
@@ -115,18 +115,18 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ### Versions et évolutions
 
-L’API WebSocket (v8), le fichier YAML (v6) et le stockage local (v8) évoluent indépendamment. Au redémarrage, la conversion du stockage v5, v6 ou v7 conserve une copie du fichier initial avec le suffixe `.v5.bak`, `.v6.bak` ou `.v7.bak`. Elle retire `assignments`, `resume` et `advance`. Chaque ancien `return_entity` renseigné devient une condition Home Assistant de type `template` ajoutée en tête des conditions de la règle. Les délais de la règle s’appliquent à l’ensemble. Le journal des commandes reste local.
+L’API WebSocket (v9), le fichier YAML (v7) et le stockage local (v9) évoluent indépendamment. Au redémarrage, la conversion du stockage v5 à v8 conserve une copie du fichier initial avec le suffixe correspondant, par exemple `.v8.bak`. Elle retire `assignments`, `resume` et `advance`. Chaque ancien `return_entity` renseigné devient une condition Home Assistant de type `template` ajoutée en tête des conditions de la règle. Pour les deux types de règles, la valeur de `deactivation` devient `min_duration`. Le délai de démarrage `activation` est supprimé. Le journal des commandes reste local.
 
 ### Exporter et restaurer la configuration
 
-Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `6` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
+Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `7` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
 
 ```js
 const { yaml } = await hass.callWS({ type: "climate_manager/export" });
 const draft = await hass.callWS({ type: "climate_manager/import", yaml });
 ```
 
-L’import valide les réglages, les conditions locales et les règles communes actives. Les exports v4 et v5 suivent la même conversion que le stockage local. Les autres versions antérieures sont refusées. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Au clic sur **Enregistrer**, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
+L’import valide les réglages, les conditions locales et les règles communes actives. Les exports v4 à v6 suivent la même conversion que le stockage local. Les autres versions antérieures sont refusées. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Au clic sur **Enregistrer**, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
 
 ## Exemple de configuration
 
@@ -135,6 +135,7 @@ L’import valide les réglages, les conditions locales et les règles communes 
   "common_rules": [
     {
       "nom": "Séjour prolongé",
+      "min_duration": 0,
       "conditions": [
         {"condition": "state", "entity_id": "input_boolean.presence", "state": "off"},
         {"condition": "state", "entity_id": "calendar.conges", "state": "on"}
@@ -208,23 +209,23 @@ L’import valide les réglages, les conditions locales et les règles communes 
 - Aucun nom de profil ou de mode n’est imposé. La clé `idle` de cet exemple ne donne aucun rôle particulier au profil Éco.
 - `plans[0]` est la semaine de base. La première variante valide parmi les suivantes la remplace. Une semaine contient sept tableaux, du lundi au dimanche.
 - Les limites de créneaux sont des minutes locales de 0 à 1 440. Trier les créneaux par début croissant, sans chevauchement. Le début est inclus et la fin exclue. Dans l’exemple, le lundi de 7 h à 9 h suit Confort. Le samedi de 10 h à midi vise 19,5 °C. Le dimanche de 14 h à 18 h suit un créneau Éco explicite. Les intervalles vides laissent la consigne du planning à `null`.
-- Dans une règle locale, `profil` désigne une clé de profil. Pour une valeur fixe, utiliser `temperature` et omettre `profil`. Les délais facultatifs `activation` et `deactivation` sont des minutes entières de 0 à 1440 (0 par défaut). Avec `minimum: true`, la règle maintient toute consigne déjà supérieure.
-- Les règles locales acceptent aussi les booléens `enabled` (vrai par défaut) et `required` (faux par défaut). Une règle désactivée conserve sa position sans créer d’abonnement. Si une condition est indisponible, `required: true` suspend l’envoi des consignes après le délai de désactivation éventuel. Sinon, le moteur passe à la règle suivante.
+- Dans une règle locale, `profil` désigne une clé de profil. Pour une valeur fixe, utiliser `temperature` et omettre `profil`. Le champ facultatif `min_duration` fixe la durée minimale de la règle en minutes entières de 0 à 1 440 (0 par défaut). Avec `minimum: true`, la règle maintient toute consigne déjà supérieure.
+- Les règles locales acceptent aussi les booléens `enabled` (vrai par défaut) et `required` (faux par défaut). Une règle désactivée conserve sa position sans créer d’abonnement. Si une condition est indisponible, `required: true` suspend l’envoi des consignes à la fin du maintien éventuel. Sinon, le moteur passe à la règle suivante.
 
 ## Règles communes
 
 La liste `common_rules` peut être vide. Chaque élément indique un `nom`, des `conditions` natives et un objet `targets`. Chaque clé de cet objet désigne une pièce par son identifiant. Sa valeur est l’identifiant local d’un profil, une température fixe ou `null` pour conserver le planning sans anticipation. L’absence de clé exclut la pièce. Les cibles sont vérifiées avant enregistrement.
 
-Le champ facultatif `profile_group` mémorise le choix commun dans l’éditeur. Par exemple, `{"profile":"Nuit","rooms":["bureau","sejour"]}` indique les pièces qui suivent ce choix. Le champ `profile` contient le nom affiché du profil ou `null` pour le planning sans anticipation. Dans chaque pièce du groupe, `targets` doit contenir l’identifiant local correspondant au nom, sans distinction de casse. Si ce profil est absent, la pièce ne doit avoir aucune clé dans `targets`. Le moteur ignore alors cette règle pour cette pièce, y compris ses conditions et ses délais. Les pièces hors du groupe gardent leurs propres cibles ou restent exclues. Les règles existantes sans `profile_group` conservent leurs cibles.
+Le champ facultatif `profile_group` mémorise le choix commun dans l’éditeur. Par exemple, `{"profile":"Nuit","rooms":["bureau","sejour"]}` indique les pièces qui suivent ce choix. Le champ `profile` contient le nom affiché du profil ou `null` pour le planning sans anticipation. Dans chaque pièce du groupe, `targets` doit contenir l’identifiant local correspondant au nom, sans distinction de casse. Si ce profil est absent, la pièce ne doit avoir aucune clé dans `targets`. Le moteur ignore alors cette règle pour cette pièce, y compris ses conditions et sa durée minimale. Les pièces hors du groupe gardent leurs propres cibles ou restent exclues. Les règles existantes sans `profile_group` conservent leurs cibles.
 
-Pour chaque pièce, le moteur sélectionne la première règle commune applicable, puis la première règle locale applicable. L’ordre des tableaux `common_rules` et `rules` définit les priorités. Les deux listes partagent la gestion des délais et des minimums. Une règle commune active suspend l’anticipation des créneaux. Le forçage et les protections des ouvrants gardent la priorité en Auto.
+Pour chaque pièce, le moteur sélectionne la première règle commune applicable, puis la première règle locale applicable. L’ordre des tableaux `common_rules` et `rules` définit les priorités. Chaque liste a son propre décompte par pièce. Une règle plus prioritaire de la même liste interrompt le maintien en cours. Une règle commune active suspend l’anticipation des créneaux. Le forçage et les protections des ouvrants gardent la priorité en Auto.
 
 | Option | Comportement |
 |---|---|
 | `enabled` | Vrai par défaut. Une règle désactivée peut être incomplète. Elle ne crée aucun abonnement. |
-| `activation`, `deactivation` | Délais en minutes entières de 0 à 1440. |
+| `min_duration` | De 0 à 1 440 minutes entières (0 par défaut) à compter de la première activation, sans prolongation lors des réévaluations. |
 | `minimum` | Faux par défaut. Relève une cible inférieure. Sans autre cible, conserve une consigne déjà supérieure sur le thermostat. Incompatible avec une cible nulle. |
-| `required` | Faux par défaut. Si vrai, suspend la commande sur condition indisponible après le délai éventuel. |
+| `required` | Faux par défaut. Si vrai, suspend la commande sur condition indisponible à la fin du maintien éventuel. |
 | `origin` | Les règles issues de la migration gardent les valeurs historiques `night`, `away` ou `vacation` du capteur d’origine. Omettre ce champ pour une nouvelle règle. |
 
 ## Conditions des règles et variantes
@@ -294,7 +295,7 @@ Le capteur conserve la stratégie, la consigne de base, la correction, son motif
 
 Les listes `variants`, `common` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance ou à la suspension par une règle obligatoire. Les listes `common` et `rules` ne comprennent que les règles activées qui ciblent cette pièce. `common_name` indique le nom de la règle commune retenue.
 
-Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Pour les règles, `-4` indique une activation en attente et `-5` une désactivation en attente (règle encore retenue). Le code `-6` signale un maintien temporaire pendant une indisponibilité. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
+Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Pendant la durée minimale, `-5` indique que la règle reste active malgré une condition non remplie et `-6` qu’elle reste active malgré une donnée indisponible. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
 
 Dans la vue d’ensemble d’**Analyse**, un seul abonnement `history/stream` couvre les thermostats enregistrés sur 6 h, 24 h ou 7 jours. Le panneau ne conserve que l’heure et l’état de chauffe pour calculer les durées. Il exclut les plages inconnues du dénominateur.
 

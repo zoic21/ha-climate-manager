@@ -653,20 +653,18 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .drawer .detail:has(.rule-settings){gap:8px}
 .detail:has(.rule-settings)>ha-input,.rule-settings ha-input{--ha-input-padding-bottom:0px}
 .drawer .conditions{gap:2px}
-.rule-settings details{border-top:1px solid var(--divider-color)}
-.rule-settings summary{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:60px;cursor:pointer;list-style:none;font-weight:500}
+.rule-settings details,.rule-duration{border-top:1px solid var(--divider-color)}
+.rule-settings summary,.rule-duration{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:60px;font-weight:500}
+.rule-settings summary{cursor:pointer;list-style:none}
 .rule-settings summary::-webkit-details-marker{display:none}
-.rule-settings summary .room-symbol{width:36px;height:36px;--mdc-icon-size:20px}
-.rule-settings summary small{display:block;font-weight:400}
+.rule-settings .room-symbol{width:36px;height:36px;--mdc-icon-size:20px}
+.rule-settings summary small,.rule-duration small{display:block;font-weight:400}
 .rule-settings summary>ha-icon{color:var(--secondary-text-color);flex:none;--mdc-icon-size:20px}
 .rule-settings details[open] summary>ha-icon{transform:rotate(180deg)}
 .rule-settings details[open] summary small{display:none}
 .rule-settings .fields{display:grid;gap:10px;padding-bottom:12px}
 .rule-settings .fields .row{align-items:flex-start}
-.rule-delay{display:grid;grid-template-columns:1fr min(42%,144px);align-items:center;gap:12px}
-.rule-delay .trigger{font-weight:500;line-height:1.35;margin-bottom:3px}
-.delay-example{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-radius:var(--ha-border-radius-lg,12px);background:color-mix(in srgb,var(--primary-color) 7%,transparent);line-height:1.45;font-size:var(--ha-font-size-s,13px)}
-.delay-example ha-icon{flex:none;color:var(--primary-color);--mdc-icon-size:18px}
+.rule-duration ha-input{width:min(36%,120px);font-weight:400}
 .rule-choices{display:grid;gap:8px}
 .rule-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px);cursor:pointer;font-weight:500;line-height:1.4}
 .rule-option input{flex:none;accent-color:var(--primary-color);width:19px;height:19px;margin:0}
@@ -889,7 +887,7 @@ class ClimateManagerPanel extends HTMLElement {
     }
   }
   load(data) {
-    if (data.version !== 8)
+    if (data.version !== 9)
       throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
     // Only an administrator receives an editable configuration from the server.
     const admin = !!data.config;
@@ -2306,7 +2304,7 @@ class ClimateManagerPanel extends HTMLElement {
         if (!details.isConnected) return;
         if (details.open) {
           expanded = title;
-          if (details.querySelector(".rule-delay,.rule-choices"))
+          if (details.querySelector(".rule-choices"))
             details.scrollIntoView({ block: "nearest" });
         } else {
           if (expanded === title) expanded = null;
@@ -2316,32 +2314,16 @@ class ClimateManagerPanel extends HTMLElement {
       return details;
     };
     const timing = () => {
-      const hold = note("");
-      const start = note(""), end = note(""), example = el("span");
-      const explain = () => {
-        const { activation, deactivation } = rule;
-        start.textContent = activation
-          ? "La règle s’applique après " + activation + " min sans interruption."
-          : "La règle s’applique immédiatement.";
-        end.textContent = deactivation
-          ? "La règle reste active " + deactivation + " min avant de s’arrêter."
-          : "La règle s’arrête immédiatement.";
-        example.textContent = !activation && !deactivation
-          ? "Avec 5 min de délai, un changement de 2 min est ignoré."
-          : "Si la situation s’inverse avant la fin du délai, le décompte est annulé.";
-        hold.hidden = !deactivation;
-        hold.textContent = deactivation
-          ? "Si la règle est déjà active, ce choix prend effet après " + deactivation + " min sans donnée." : "";
-      };
-      explain();
-      const delay = (key, label, trigger, help) => {
-        const input = field(label, rule[key] ?? 0, (v) => {
-          if (v === 0 || v === "") delete rule[key];
-          else rule[key] = v;
-          explain();
-        }, { type: "number", inputSuffix: "min", noSpinButtons: true, placeholder: "0", min: 0, max: 1440, step: 1 });
-        return el("div", "rule-delay", el("div", "", el("div", "trigger", trigger), help), input);
-      };
+      const hold = note("Ce choix s’applique une fois la durée minimale écoulée.");
+      hold.hidden = !rule.min_duration;
+      const duration = field("", rule.min_duration ?? 0, (v) => {
+        if (v === 0 || v === "") delete rule.min_duration;
+        else rule.min_duration = v;
+        hold.hidden = !rule.min_duration;
+      }, {
+        type: "number", accessibleLabel: "Durée minimale", inputSuffix: "min",
+        withoutSpinButtons: true, placeholder: "0", min: 0, max: 1440, step: 1,
+      });
       const skip = "Passer à la règle suivante";
       const pause = "Suspendre l’envoi des consignes";
       const option = (required, title, description) => {
@@ -2357,14 +2339,8 @@ class ClimateManagerPanel extends HTMLElement {
       choices.role = "radiogroup";
       choices.ariaLabel = "Si une condition ne peut pas être vérifiée";
       return [
-        section("Délais", "mdi:timer-outline", "var(--primary-color)",
-          () => !rule.activation && !rule.deactivation ? "Début et fin immédiats" : [
-            rule.activation ? "Début après " + rule.activation + " min" : "Début immédiat",
-            rule.deactivation ? "Fin après " + rule.deactivation + " min" : "Fin immédiate",
-          ].join(" · "),
-          delay("activation", "Appliquer après", "Quand les conditions sont réunies", start),
-          delay("deactivation", "Arrêter après", "Quand elles ne le sont plus", end),
-          el("div", "delay-example", icon("mdi:lightbulb-outline"), example),
+        el("div", "rule-duration", symbol("mdi:timer-outline", "var(--primary-color)"),
+          el("span", "spacer", "Durée minimale", note("À partir de l’activation")), duration,
         ),
         section("Donnée indisponible", "mdi:help-circle-outline", "var(--primary-color)",
           () => rule.required ? pause : skip,

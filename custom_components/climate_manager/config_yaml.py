@@ -82,7 +82,7 @@ def _parse(text):
     require(
         isinstance(data, dict)
         and type(data.get("version")) is int
-        and data["version"] in (4, 5, YAML_VERSION),
+        and data["version"] in (4, 5, 6, YAML_VERSION),
         "Version de fichier Climate Manager incompatible.",
     )
     require(

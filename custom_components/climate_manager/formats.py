@@ -2,9 +2,9 @@
 
 from .conditions import entity_id, require
 
-STORAGE_VERSION = 8
-YAML_VERSION = 6
-API_VERSION = 8
+STORAGE_VERSION = 9
+YAML_VERSION = 7
+API_VERSION = 9
 
 
 def _convert_deadline(rule):
@@ -35,6 +35,22 @@ def _convert_deadline(rule):
     ]
 
 
+def _upgrade_rule(rule):
+    """Only the old stop delay represented time spent applying a rule."""
+    require(isinstance(rule, dict), "Règle invalide")
+    rule = rule.copy()
+    start = rule.pop("activation", 0)
+    end = rule.pop("deactivation", 0)
+    require(
+        all(type(v) is int and 0 <= v <= 1440 for v in (start, end)),
+        "Ancien délai de règle invalide",
+    )
+    if end:
+        require("min_duration" not in rule, "Durées de règle incompatibles")
+        rule["min_duration"] = end
+    return rule
+
+
 def upgrade_config(config):
     """Drop obsolete rule and profile options without touching the original."""
     require(isinstance(config, dict), "Configuration manquante")
@@ -42,8 +58,7 @@ def upgrade_config(config):
     require(isinstance(rules, list), "Règles communes manquantes")
     clean = []
     for rule in rules:
-        require(isinstance(rule, dict), "Règle commune invalide")
-        rule = rule.copy()
+        rule = _upgrade_rule(rule)
         require(type(rule.pop("resume", False)) is bool, "Option de règle invalide")
         if "return_entity" in rule:
             _convert_deadline(rule)
@@ -57,6 +72,8 @@ def upgrade_config(config):
         room = room.copy()
         room.pop("assignments", None)
         room.pop("advance", None)
+        require(isinstance(room.get("rules"), list), "Règles de pièce manquantes")
+        room["rules"] = [_upgrade_rule(rule) for rule in room["rules"]]
         updated.append(room)
     return {**config, "common_rules": clean, "rooms": updated}
 
@@ -64,7 +81,7 @@ def upgrade_config(config):
 def read_storage(state):
     version = state.get("version") if isinstance(state, dict) else None
     require(
-        type(version) is int and version in (5, 6, 7, STORAGE_VERSION),
+        type(version) is int and version in (5, 6, 7, 8, STORAGE_VERSION),
         "Version de stockage incompatible.",
     )
     if version != STORAGE_VERSION:

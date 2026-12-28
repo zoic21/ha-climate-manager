@@ -32,9 +32,11 @@ Au premier redémarrage depuis la 1.3.0-dev.2, Climate Manager conserve une copi
 
 Lors de la mise à jour depuis la 1.3.0-dev.3, le premier redémarrage conserve le fichier d’origine avec le suffixe `.v6.bak`. Les profils, les créneaux et les règles existants sont conservés. Le profil de repli disparaît. Pour retrouver une baisse automatique à la fin d’un créneau, programmez la température souhaitée sur la plage suivante.
 
-Lors de la mise à jour depuis les versions 1.3.0-dev.4 à 1.3.0-dev.8, Climate Manager conserve une copie du fichier initial avec le suffixe `.v7.bak`. Les règles avec un retour programmé reçoivent une condition **Avant la date de retour** modifiable dans l’éditeur Home Assistant. Elle utilise la même entité et devient fausse si la date est passée ou indisponible. Home Assistant la réévalue à la minute et quand l’entité change. Le délai **Arrêter après** s’applique désormais aussi à cette condition.
+Lors de la mise à jour depuis les versions 1.3.0-dev.4 à 1.3.0-dev.8, Climate Manager conserve une copie du fichier initial avec le suffixe `.v7.bak`. Les règles avec un retour programmé reçoivent une condition **Avant la date de retour** modifiable dans l’éditeur Home Assistant. Elle utilise la même entité et devient fausse si la date est passée ou indisponible. Home Assistant la réévalue à la minute et quand l’entité change.
 
 L’avance fixe par pièce disparaît. Seuls les créneaux du planning peuvent déclencher une anticipation. Si Home Assistant gère déjà le passage de **Vacances** à **Absent**, utilisez directement ces états dans vos règles communes.
+
+À partir de la **1.3.0-dev.11**, chaque règle s’applique immédiatement. L’ancien réglage **Arrêter après** devient la **Durée minimale** comptée depuis le début de la règle. L’ancien délai **Appliquer après** est supprimé. S’il était le seul délai configuré, la durée minimale vaut 0 min. Vérifiez les règles qui filtraient des déclenchements brefs. Depuis la dev.9 ou la dev.10, la copie d’origine porte le suffixe `.v8.bak`.
 
 ### Ajouter l’intégration
 
@@ -108,9 +110,9 @@ Dans **Configuration → Règles communes** et **Pièces → Règles**, l’inte
 
 Faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre et les changements d’activation.
 
-Les **Délais** permettent d’ignorer les changements trop courts. Par exemple, avec **Appliquer après** à 5 min, une absence de 2 min ne déclenche pas la règle. Avec **Arrêter après** à 10 min, un retour de 2 min ne l’interrompt pas. Chaque délai à 0 donne un effet immédiat.
+La **Durée minimale** se règle directement dans une règle commune ou de pièce, de 0 à 1 440 minutes. La règle démarre dès que ses conditions sont réunies. Avec une durée de 10 min, une condition vraie pendant 2 min maintient la règle pendant 10 min au total. Si elle reste vraie pendant 30 min, la règle se termine au bout de 30 min. À 0 min, valeur par défaut, la règle suit ses conditions immédiatement.
 
-Dans **Donnée indisponible**, choisissez entre **Passer à la règle suivante** (par défaut) et **Suspendre l’envoi des consignes** jusqu’au retour de la donnée. Pour une règle déjà active, le délai de désactivation s’applique d’abord. Les délais des règles plus prioritaires continuent de s’écouler.
+Dans **Donnée indisponible**, choisissez entre **Passer à la règle suivante** (par défaut) et **Suspendre l’envoi des consignes** jusqu’au retour de la donnée. Si une durée minimale est en cours, ce choix prend effet à son échéance. Une règle de priorité supérieure ou une fenêtre ouverte peut toujours interrompre le maintien.
 
 ### Comment la consigne est choisie
 
@@ -278,9 +280,9 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 
 ## Sauvegarde YAML
 
-L’export utilise le **format YAML version 6**. L’import convertit aussi les versions 4 et 5 avec les mêmes règles de migration qu’au redémarrage. Conservez un nouvel export après la mise à jour.
+L’export utilise le **format YAML version 7**. L’import convertit aussi les versions 4 à 6 avec les mêmes règles de migration qu’au redémarrage. Conservez un nouvel export après la mise à jour.
 
-Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, la durée de maintien des consignes manuelles et les réglages d’anticipation du planning. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
+Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles et leurs durées minimales, les contacts et leurs délais, la durée de maintien des consignes manuelles et les réglages d’anticipation du planning. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.

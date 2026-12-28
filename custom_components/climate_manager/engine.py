@@ -11,11 +11,9 @@ from homeassistant.helpers.json import json_bytes
 from homeassistant.util.hass_dict import HassKey
 
 from .conditions import (
-    ACTIVATING,
-    DEACTIVATING,
+    HELD,
     HELD_UNAVAILABLE,
     MATCH,
-    NO_SLOT,
     UNAVAILABLE,
     Conditions,
     common_rules,
@@ -99,48 +97,37 @@ def _outcomes(items):
 
 
 class Rules:
-    """One priority list. Live delays and previews are independent per room and scope."""
+    """One selected rule per priority list, with an independent hold per room."""
 
     def __init__(self, items):
         self.items = items
-        self.delays = {}
+        self.hold = None
         self.codes = []
+        self.missing = False
 
     def select(self, get_state, slot, stamp, deadlines=None):
-        """Preview the next slot with the same delays, without changing live state."""
+        """Previewing a slot must never start, cancel or extend a live hold."""
         preview = deadlines is None
-        codes, delays = [], {}
-        selected = None
+        codes = []
+        selected = hold = None
         missing = False
         for index, (rule, test) in enumerate(self.items):
             check = copy(test) if preview else test
             matched = check.matches(get_state, slot)
             code = check.outcome
-            if code == NO_SLOT:
-                # The required schedule slot has ended.
-                codes.append(code)
-                continue
-            if rule.get("activation") or rule.get("deactivation"):
-                active, due = self.delays.get(index, (False, None))
-                if matched == active:
-                    due = None
-                else:
-                    key = "activation" if matched else "deactivation"
-                    if due is None:
-                        due = stamp + rule.get(key, 0) * 60
-                    if stamp >= due:
-                        active, due = matched, None
-                    else:
-                        if not preview:
-                            deadlines.append(due)
-                        if matched:
-                            code = ACTIVATING
-                        elif code == UNAVAILABLE:
-                            code = HELD_UNAVAILABLE
-                        else:
-                            code = DEACTIVATING
-                delays[index] = active, due
-                matched = active
+            if self.hold is not None and self.hold[0] == index:
+                # Keep the original deadline even after it passes while still
+                # matched. A later false reading must release the rule immediately.
+                due = self.hold[1]
+                if not matched and stamp < due:
+                    code = HELD_UNAVAILABLE if code == UNAVAILABLE else HELD
+                    matched = True
+                    if not preview:
+                        deadlines.append(due)
+                if matched:
+                    hold = self.hold
+            elif matched and (minutes := rule.get("min_duration")):
+                hold = (index, stamp + minutes * 60)
             codes.append(code)
             if code == UNAVAILABLE and rule.get("required", False):
                 missing = True
@@ -149,9 +136,7 @@ class Rules:
                 selected = rule
                 break
         if not preview:
-            # Drop timers for rules hidden by a higher priority match.
-            self.codes, self.delays = codes, delays
-            self.missing = missing
+            self.codes, self.hold, self.missing = codes, hold, missing
         return selected
 
 
@@ -370,8 +355,8 @@ class Planner:
         self.common_name = common["nom"] if common else None
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
-            self.local.delays.clear()
-            self.common.delays.clear()
+            self.local.hold = None
+            self.common.hold = None
             override.publish(status)
             return status, slot, min(deadlines)
 
@@ -387,8 +372,7 @@ class Planner:
                 source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
         if self.common.missing:
-            # Keep the timers of higher priority common rules running.
-            self.local.delays.clear()
+            self.local.hold = None
             self.local.codes = []
         else:
             match = self.local.select(get_state, slot, stamp, deadlines)

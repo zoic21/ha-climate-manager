@@ -12,7 +12,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - Composant personnalisé installable manuellement ou via un dépôt HACS personnalisé. Une entrée unique configurée dans Home Assistant et un panneau administrateur en français.
 - Règles communes facultatives avec conditions Home Assistant et cibles par pièce. Une pièce possède un identifiant stable, un nom, un thermostat unique, des contacts et un délai d’ouverture (deux minutes par défaut).
-- Stockage local et sauvegardes YAML versionnés séparément. Convertir les stockages v5 à v7 au redémarrage et accepter les exports YAML v4 à v6. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
+- Stockage local et sauvegardes YAML versionnés séparément. Convertir les stockages v5 à v8 au redémarrage et accepter les exports YAML v4 à v7. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
 
 ### J2 · Profils et planning interne
 
@@ -24,7 +24,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - En Auto, une ouverture confirmée impose l’arrêt. À la fermeture stable, recalculer la consigne. Suspendre les commandes si une donnée indispensable manque. Préserver la priorité d’une autre ouverture déjà confirmée.
 - Partir du planning actif, appliquer la première règle commune qui cible la pièce puis la première règle locale applicable. Une règle commune active suspend l’anticipation du planning.
-- Afficher l’interrupteur de chaque règle en fin de ligne et appliquer son état à l’enregistrement. Ignorer les règles désactivées sans perdre leur ordre ni leurs réglages. Regrouper les délais et le comportement en cas de donnée manquante.
+- Afficher l’interrupteur de chaque règle en fin de ligne et appliquer son état à l’enregistrement. Ignorer les règles désactivées sans perdre leur ordre ni leurs réglages. Afficher la durée minimale directement dans chaque règle. Appliquer la règle immédiatement et compter la durée depuis son activation. Conserver le choix du comportement en cas de donnée manquante.
 - La première règle applicable dans chaque liste peut imposer une consigne ou un minimum. Réordonner les règles communes et locales par glisser-déposer ou au clavier. Conditions sur états, attributs, seuils stricts, heures, jours et groupes ET, OU, NON. Une règle de minimum déjà atteint conserve l’origine initiale. Un capteur manquant ne doit pas déclencher une règle par erreur.
 - Recette sur sept zones types, dont quatre ouvrants dans une pièce, un seuil de séchage partagé par deux pièces, une prise, le calendrier scolaire et une condition sur le profil du planning interne.
 

@@ -1323,7 +1323,7 @@ async def test_create_edit_and_compare(
         native = panel.locator("ha-automation-condition")
         settings = drawer.locator(".rule-settings")
         target = settings.locator("summary").filter(has_text="Consigne")
-        delays = settings.locator("summary").filter(has_text="Délais")
+        duration = settings.get_by_role("spinbutton", name="Durée minimale")
 
         async def condition_option(label):
             await click("Options des conditions")
@@ -1332,30 +1332,17 @@ async def test_create_edit_and_compare(
         await expect(native).to_be_visible()
         await expect(drawer.get_by_role("button", name="Supprimer")).to_have_count(0)
         await expect(target).to_contain_text("Confort · 20,5 °C")
-        await expect(delays).to_contain_text("Début et fin immédiats")
-        await activate(delays)
-        activation = settings.get_by_role("spinbutton", name="Appliquer après")
-        deactivation = settings.get_by_role("spinbutton", name="Arrêter après")
-        rows = settings.locator(".rule-delay")
-        example = settings.locator(".delay-example")
-        await expect(example).to_contain_text("un changement de 2 min")
-        await activation.fill("5")
-        await expect(rows.first).to_contain_text("après 5 min sans interruption")
-        await expect(rows.last).to_contain_text("s’arrête immédiatement")
-        await deactivation.fill("10")
-        await expect(rows.last).to_contain_text("reste active 10 min")
-        await expect(example).to_contain_text("le décompte est annulé")
+        await expect(settings.locator("summary")).to_have_count(2)
+        await expect(duration).to_have_value("0")
+        await duration.fill("10")
         await fits(panel)
-        await drawer.screenshot(path=tmp_path / "rule-delays.png")
+        await drawer.screenshot(path=tmp_path / "rule-duration.png")
         missing = settings.locator("summary").filter(has_text="Donnée indisponible")
         await activate(missing)
-        await expect(
-            settings.get_by_text("Si la règle est déjà active")
-        ).to_contain_text("10 min")
+        await expect(settings.get_by_text("Ce choix s’applique")).to_be_visible()
         await expect(settings.get_by_role("radio").first).to_be_checked()
         await activate(target)
-        await expect(activation).not_to_be_visible()
-        await expect(delays).to_contain_text("Début après 5 min · Fin après 10 min")
+        await expect(duration).to_have_value("10")
         await expect(native).to_be_visible()
         await activate(target)
         await fits(panel)
@@ -1393,7 +1380,7 @@ async def test_create_edit_and_compare(
         await expect(native).to_have_count(0)
         await section("Nouvelle règle")
         await expect(native.get_by_role("heading")).to_have_count(2)
-        await expect(delays).to_contain_text("Début après 5 min · Fin après 10 min")
+        await expect(duration).to_have_value("10")
         await expect(
             drawer.locator(".drawer-actions").get_by_role("button", name="Supprimer")
         ).to_be_visible()
@@ -1402,15 +1389,14 @@ async def test_create_edit_and_compare(
         await expect(settings.get_by_role("spinbutton", name="Fixe")).to_be_visible()
         await activate(settings.locator("ha-switch"))
         await expect(settings.get_by_text("Sans autre consigne")).to_be_visible()
-        await activate(delays)
+        await activate(target)
         await expect(target).to_contain_text("19 °C minimum")
-        await deactivation.fill("1441")
-        await activate(delays)
+        await duration.fill("1441")
         await click("Valider")
-        await expect(deactivation).to_be_visible()
-        await deactivation.fill("0")
-        await activate(delays)
-        await expect(delays).to_contain_text("Début après 5 min · Fin immédiate")
+        await expect(duration).to_be_visible()
+        await duration.fill("0")
+        await activate(missing)
+        await expect(settings.get_by_text("Ce choix s’applique")).to_be_hidden()
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Ne pas garder")
         await click("Fermer")
         # The same setpoint shares a color even when the profile names differ.
@@ -1617,8 +1603,7 @@ async def test_create_edit_and_compare(
             "binary_sensor.window"
         ]
         assert [rule["nom"] for rule in room["rules"]] == ["Présence", "Nouvelle règle"]
-        assert room["rules"][1]["activation"] == 5
-        assert room["rules"][1]["deactivation"] == 10
+        assert room["rules"][1]["min_duration"] == 10
         assert room["rules"][1]["conditions"] == [
             {"condition": "numeric_state", "entity_id": "sensor.humidity", "above": 58},
             {
@@ -1662,7 +1647,7 @@ async def test_create_edit_and_compare(
         await download.save_as(backup)
         assert backup.suffix == ".yaml"
         assert yaml.safe_load(backup.read_text()) == {
-            "version": 6,
+            "version": 7,
             "config": manager.config,
         }
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
@@ -2399,7 +2384,7 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await expect(exceptions).to_contain_text("Profil « Confort » absent")
         await fits(panel)
         await page.screenshot(path=tmp_path / "common.png")
-        await expect(drawer.locator(".rule-settings summary")).to_have_count(3)
+        await expect(drawer.locator(".rule-settings summary")).to_have_count(2)
         await drawer.locator("summary").filter(has_text="Donnée indisponible").click()
         await drawer.get_by_text("Suspendre l’envoi des consignes").click()
         await expect(drawer.get_by_role("button", name="Éditeur JSON")).to_be_visible()
@@ -2552,7 +2537,7 @@ async def test_migrated_conditions(
         native = drawer.locator("ha-automation-condition").get_by_role("heading")
         await expect(native).to_have_count(2)
         await expect(native.first).to_contain_text("Avant la date de retour")
-        await expect(drawer.locator("summary")).to_have_count(3)
+        await expect(drawer.locator("summary")).to_have_count(2)
         await fits(panel)
         await drawer.get_by_role("button", name="Éditeur JSON").click()
         await expect(drawer.locator(".conditions .cm-content")).to_contain_text(entity)
@@ -2570,33 +2555,25 @@ async def test_migrated_conditions(
         await switch_rule_editor(drawer, "Modifier visuellement")
         await expect(native).to_have_count(2)
         await expect(native.first).to_contain_text("Avant la date de retour")
-        delays = drawer.locator("summary").filter(has_text="Délais")
-        await delays.click()
-        rows = drawer.locator(".rule-delay")
-        await expect(rows.first).to_contain_text("s’applique immédiatement")
-        await expect(rows.last).to_contain_text("s’arrête immédiatement")
-        await expect(drawer.locator(".delay-example")).to_be_in_viewport(ratio=1)
+        duration = drawer.get_by_role("spinbutton", name="Durée minimale")
+        await expect(duration).to_have_value("0")
+        await duration.fill("10")
         await fits(panel)
-        await drawer.screenshot(path=tmp_path / "delay-settings.png")
+        await drawer.screenshot(path=tmp_path / "common-duration.png")
         missing = drawer.locator("summary").filter(has_text="Donnée indisponible")
         await expect(missing).to_contain_text("Suspendre l’envoi des consignes")
         await missing.click()
         await expect(drawer.get_by_role("radio").last).to_be_checked()
-        await delays.click()
-        stop = drawer.get_by_role("spinbutton", name="Arrêter après")
-        await stop.fill("10")
-        await expect(drawer.locator(".delay-example")).to_contain_text(
-            "le décompte est annulé"
-        )
+        await expect(drawer.get_by_text("Ce choix s’applique")).to_be_visible()
         await drawer.get_by_role("button", name="Valider").click()
-        assert "deactivation" not in manager.config["common_rules"][0]
+        assert "min_duration" not in manager.config["common_rules"][0]
         save = panel.get_by_role("button", name="Enregistrer", exact=True)
         await save.click()
         await expect(save).to_be_hidden()
         saved = manager.config["common_rules"][0]
         assert saved["conditions"] == migrated["conditions"]
         assert saved["targets"] == migrated["targets"]
-        assert saved["deactivation"] == 10 and "return_entity" not in saved
+        assert saved["min_duration"] == 10 and "return_entity" not in saved
         assert not errors
         await browser.close()
 
@@ -2793,7 +2770,7 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
             await expect(
                 drawer.get_by_role("textbox", name="Nom de la règle")
             ).to_have_value(name)
-            await expect(drawer.locator("summary")).to_have_count(3)
+            await expect(drawer.locator("summary")).to_have_count(2)
             await expect(drawer.get_by_text("Règle activée")).to_have_count(0)
             await (
                 drawer.locator("summary").filter(has_text="Donnée indisponible").click()
@@ -2997,7 +2974,7 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
         ],
         "targets": {"room_0": "home", "room_1": 18.5},
         "profile_group": {"profile": "Confort", "rooms": ["room_0"]},
-        "deactivation": 3,
+        "min_duration": 3,
     }
     await manager.replace(0, {"rooms": rooms, "common_rules": [common]})
     async with async_playwright() as pw:
@@ -3033,6 +3010,7 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
         await switch_rule_editor(drawer, "Modifier en YAML")
         await expect(content).to_contain_text("nom: Congés")
         await expect(content).to_contain_text("room_1: 18.5")
+        await expect(content).to_contain_text("min_duration: 3")
         await fits(panel)
         await drawer.screenshot(path=tmp_path / "rule-yaml.png")
         await replace("nom: [incomplet")
@@ -3044,10 +3022,13 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
         await expect(drawer.locator("ha-alert")).to_contain_text("Clé YAML en double")
         await expect(content).to_contain_text("Doublon")
         assert manager.revision == 1
-        updated = dict(common, nom="Absence", activation=2)
+        updated = dict(common, nom="Absence", min_duration=2)
         await replace(yaml.safe_dump(updated, allow_unicode=True, sort_keys=False))
         await switch_rule_editor(drawer, "Modifier visuellement")
         await expect(name).to_have_value("Absence")
+        await expect(
+            drawer.get_by_role("spinbutton", name="Durée minimale")
+        ).to_have_value("2")
         await validate.click()
         await expect(save).to_be_visible()
         assert manager.config["common_rules"] == [common]
@@ -3067,7 +3048,7 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
             "nom": "Lecture",
             "conditions": common["conditions"],
             "profil": "night",
-            "activation": 7,
+            "min_duration": 7,
         }
         await replace(yaml.safe_dump(local, allow_unicode=True, sort_keys=False))
         await validate.click()

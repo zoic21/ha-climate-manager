@@ -86,10 +86,10 @@ async def test_late_echo_after_a_short_gap(
 
 
 @pytest.mark.parametrize("scope", ["common", "local"])
-async def test_lower_unavailable_rule_does_not_restart_higher_timer(
+async def test_lower_unavailable_rule_waits_for_min_duration(
     climate_server, monkeypatch, scope
 ):
-    """Both scopes preserve timers above an unavailable rule."""
+    """A lower unavailable rule may only block the target after the hold."""
     hass, entry, _ = climate_server
     now = dt_util.now().replace(microsecond=0) + timedelta(days=1)
     monkeypatch.setattr(
@@ -99,7 +99,9 @@ async def test_lower_unavailable_rule_does_not_restart_higher_timer(
     hass.states.async_set("input_boolean.holiday", "on")
     hass.states.async_set("input_boolean.absence", "unavailable")
     rules = [
-        dict(nom="Vacances", conditions=[state("input_boolean.holiday")], activation=5),
+        dict(
+            nom="Vacances", conditions=[state("input_boolean.holiday")], min_duration=5
+        ),
         dict(nom="Absence", conditions=[state("input_boolean.absence")], required=True),
     ]
     for rule, value in zip(rules, (16, 18), strict=True):
@@ -114,12 +116,24 @@ async def test_lower_unavailable_rule_does_not_restart_higher_timer(
     )
     ctrl = entry.runtime_data.ctrl
     await hass.async_block_till_done()
-    assert not orders and ctrl.status[r["id"]]["error"]
-    trace = ctrl.analysis[r["id"]]
-    assert trace["common" if scope == "common" else "rules"] == [-4, -2]
-    now += timedelta(minutes=5)
+    assert orders == [16]
+    # Confirm the target before advancing past the valve's retry interval.
+    valve = r["climate"]
+    attrs = dict(hass.states.get(valve).attributes, temperature=16)
+    hass.states.async_set(valve, "heat", attrs)
+    await hass.async_block_till_done()
+    assert not ctrl.status[r["id"]]["pending"]
+    now += timedelta(minutes=1)
+    hass.states.async_set("input_boolean.holiday", "off")
+    await hass.async_block_till_done()
+    trace = "common" if scope == "common" else "rules"
+    assert ctrl.analysis[r["id"]][trace] == [-5]
+    assert ctrl.status[r["id"]]["target"] == 16
+    now += timedelta(minutes=4)
     await ctrl.async_recalculate()
     await hass.async_block_till_done()
+    assert ctrl.analysis[r["id"]][trace] == [0, -2]
+    assert ctrl.status[r["id"]]["error"]
     assert orders == [16]
 
 
@@ -224,3 +238,49 @@ async def test_minimum_alone_never_reduces_the_valve_setting(conditions_hass, sc
         assert evaluate(17)["target"] == 19
         assert evaluate(21, hour=8)["target"] == 19
         assert evaluate(21, forced="night")["target"] == 17
+
+
+@pytest.mark.parametrize("scope", ["common", "local"])
+async def test_min_duration_and_higher_priority(conditions_hass, scope):
+    """Only live selections start a hold. A higher priority rule can replace it."""
+    hass = conditions_hass
+    r = room(0)
+    rules = [
+        dict(nom="Prioritaire", conditions=[state("input_boolean.priority")]),
+        dict(nom="Séchage", conditions=[state("input_boolean.dry")], min_duration=10),
+    ]
+    for rule, value in zip(rules, (21, 19), strict=True):
+        if scope == "common":
+            rule["targets"] = {r["id"]: value}
+        else:
+            rule["temperature"] = value
+    r["rules"] = rules if scope == "local" else []
+    async with prepare(hass, r, rules if scope == "common" else []) as planner:
+        group = planner.local if scope == "local" else planner.common
+
+        def at(minute):
+            return planner.evaluate(
+                MONDAY + timedelta(minutes=minute), hass.states.get
+            )[0]["target"]
+
+        hass.states.async_set("input_boolean.priority", "off")
+        hass.states.async_set("input_boolean.dry", "on")
+        assert group.select(hass.states.get, "idle", MONDAY.timestamp())
+        assert group.hold is None
+        assert at(0) == 19
+        hass.states.async_set("input_boolean.dry", "off")
+        assert at(2) == 19
+        hass.states.async_set("input_boolean.priority", "on")
+        assert (
+            group.select(hass.states.get, "idle", MONDAY.timestamp())["nom"]
+            == "Prioritaire"
+        )
+        assert group.hold is not None
+        assert at(3) == 21
+        hass.states.async_set("input_boolean.priority", "off")
+        assert at(4) == 18
+        hass.states.async_set("input_boolean.dry", "on")
+        assert at(5) == 19
+        hass.states.async_set("input_boolean.dry", "off")
+        assert at(14) == 19
+        assert at(15) == 18

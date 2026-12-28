@@ -571,12 +571,12 @@ def drying(**options):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("required", [False, True])
-async def test_local_unavailable_after_deactivation_delay(
+async def test_local_unavailable_after_min_duration(
     room, conditions_hass, planners, required
 ):
     hass = conditions_hass
     room["rules"] = [
-        drying(required=required, deactivation=2, temperature=22),
+        drying(required=required, min_duration=2, temperature=22),
         drying(
             nom="Autre",
             minimum=False,
@@ -598,8 +598,8 @@ async def test_local_unavailable_after_deactivation_delay(
 
     assert at(0, "66")["target"] == 22
     assert at(1, "unavailable")["target"] == 22
-    assert at(2, "unavailable")["target"] == 22
-    result = at(3, "unavailable")
+    assert planner.explain()["rules"] == [-6]
+    result = at(2, "unavailable")
     if required:
         assert result["error"] and result["command"] is result["target"] is None
         assert planner.explain()["rules"] == [-2]
@@ -633,9 +633,9 @@ async def test_humidity_threshold(room, conditions_hass, planners):
 
 
 @pytest.mark.asyncio
-async def test_drying_delays(room, conditions_hass, planners):
+async def test_drying_min_duration_from_first_match(room, conditions_hass, planners):
     hass = conditions_hass
-    room["rules"] = [drying(activation=5, deactivation=10)]
+    room["rules"] = [drying(min_duration=10)]
     room["plans"][0]["week"][0].append(slot(480, 1440, "idle"))
     planner = await plan(room, hass, planners)
     hass.states.async_set("input_select.mode", "Présent")
@@ -652,27 +652,28 @@ async def test_drying_delays(room, conditions_hass, planners):
             assert deadline == start.timestamp() + due
 
     check(0, "unavailable", -2, 18)
-    check(10, 61, -4, 18, 310)
-    check(60, "unknown", -2, 18)
-    check(90, 61, -4, 18, 390)
-    check(389, 62, -4, 18, 390)
-    check(390, 62, -1, 19)
-    for t in range(400, 700, 60):
-        check(t, "unavailable", -6, 19, t + 600)
-        check(t + 15, 61, -1, 19)
-    check(700, 57, -5, 19, 1300)
-    check(760, 58, -1, 19)
-    check(800, "unavailable", -6, 19, 1400)
-    check(1399, "unknown", -6, 19, 1400)
-    check(1400, "unavailable", -2, 18)
-    check(1410, 61, -4, 18, 1710)
+    check(10, 61, -1, 19)
+    check(130, 55, -5, 19, 610)
+    check(300, 61, -1, 19)
+    check(400, "unknown", -6, 19, 610)
+    check(609, 55, -5, 19, 610)
+    check(610, 55, 0, 18)
+    # A new activation starts a fresh interval. A continuous match beyond
+    # its minimum never restarts the hold, even after several recalculations.
+    check(700, 61, -1, 19)
+    check(1300, 61, -1, 19)
+    check(2420, 61, -1, 19)
+    check(2500, 55, 0, 18)
+    check(2510, 61, -1, 19)
+    check(2511, "unavailable", -6, 19, 3110)
+    check(3110, "unavailable", -2, 18)
 
 
 @pytest.mark.asyncio
-async def test_deactivation_only_with_fallback(room, conditions_hass, planners):
+async def test_min_duration_with_fallback(room, conditions_hass, planners):
     hass = conditions_hass
     room["rules"] = [
-        drying(deactivation=2),
+        drying(min_duration=2),
         {
             "nom": "Repli",
             "temperature": 17,
@@ -690,7 +691,7 @@ async def test_deactivation_only_with_fallback(room, conditions_hass, planners):
     for minute, value, target in [
         (0, 61, 19),
         (1, "unavailable", 19),
-        (2, 57, 19),
+        (2, 57, 17),
         (3, 56, 17),
     ]:
         hass.states.async_set("sensor.humidity", str(value))
@@ -705,7 +706,7 @@ async def test_deactivation_only_with_fallback(room, conditions_hass, planners):
 async def test_window_overrides_held_rule(room, conditions_hass, planners):
     hass = conditions_hass
     room.update(
-        rules=[drying(deactivation=10)], contacts=["binary_sensor.window"], delay=0
+        rules=[drying(min_duration=10)], contacts=["binary_sensor.window"], delay=0
     )
     planner = await plan(room, hass, planners)
     hass.states.async_set("input_select.mode", "Présent")
@@ -722,16 +723,18 @@ async def test_window_overrides_held_rule(room, conditions_hass, planners):
 
 
 @pytest.mark.parametrize("bad", [-1, 1441, 0.5, True, "5"])
-def test_invalid_rule_delay(room, bad):
-    room["rules"] = [drying(activation=bad)]
-    with pytest.raises(ValueError, match="Délai de règle"):
+def test_invalid_min_duration(room, bad):
+    room["rules"] = [drying(min_duration=bad)]
+    with pytest.raises(ValueError, match="Durée minimale"):
         validate({"common_rules": [], "rooms": [room]})
 
 
 @pytest.mark.asyncio
-async def test_pending_rule_does_not_interrupt_preheat(room, conditions_hass, planners):
+async def test_min_duration_intercepts_preheat_until_expiry(
+    room, conditions_hass, planners
+):
     hass = conditions_hass
-    room.update(preheat=True, rules=[drying(activation=5, temperature=22)])
+    room.update(preheat=True, rules=[drying(min_duration=5, temperature=22)])
     room["plans"][0]["week"][0].insert(0, slot(0, 420, "idle"))
     planner = await plan(room, hass, planners)
     hass.states.async_set("input_select.mode", "Présent")
@@ -746,11 +749,13 @@ async def test_pending_rule_does_not_interrupt_preheat(room, conditions_hass, pl
         return result["target"]
 
     assert before(25, 55) == 20.5
-    assert before(24, 61) == 20.5
-    assert planner.explain()["rules"] == [-4]
-    assert before(23, 55) == 20.5
-    assert before(20, 61) == 20.5
-    assert before(16, 61) == 20.5
+    assert before(24, 61) == 22
+    assert planner.explain()["rules"] == [-1]
+    assert before(23, 55) == 22
+    assert planner.explain()["rules"] == [-5]
+    assert before(20, 55) == 22
+    assert before(19, 55) == 20.5
+    assert before(16, 61) == 22
     assert before(15, 61) == 22
 
 

@@ -33,8 +33,7 @@ MISSING = (None, "unknown", "unavailable")
 MATCH = -1
 UNAVAILABLE = -2
 NO_SLOT = -3
-ACTIVATING = -4
-DEACTIVATING = -5
+HELD = -5
 HELD_UNAVAILABLE = -6
 GROUPS = {
     "and": condition.AndConditionChecker,
@@ -247,7 +246,7 @@ class _Rule:
 
 
 def local_rules(room):
-    """Keep condition subscriptions, delays and traces in the same order."""
+    """Keep condition subscriptions, holds and traces in the same order."""
     return [rule for rule in room["rules"] if rule.get("enabled", True)]
 
 

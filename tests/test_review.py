@@ -452,15 +452,15 @@ async def test_failed_activation_cannot_silently_enable_heating(
 
 
 @pytest.mark.asyncio
-async def test_renaming_room_preserves_rule_delay(rig, config, tmp_path):
-    """A harmless label edit must not skip the configured activation delay."""
+async def test_renaming_room_preserves_min_duration(rig, config, tmp_path):
+    """A harmless label edit must not restart or discard an active hold."""
     hass, journal, *_ = rig
     (tmp_path / ".storage").mkdir(exist_ok=True)
     valve(hass, temperature=20.5)
     config["common_rules"] = [
         {
             "nom": "Absence",
-            "activation": 1,
+            "min_duration": 1,
             "targets": {"office": "away"},
             "conditions": [
                 {
@@ -481,13 +481,17 @@ async def test_renaming_room_preserves_rule_delay(rig, config, tmp_path):
             await manager.replace(0, config)
         hass.states.async_set("input_select.house", "Absent")
         await hass.async_block_till_done()
-        assert not orders(journal)
+        assert orders(journal) == ["set_temperature"]
+        due = manager.ctrl.planners["office"].common.hold
+        hass.states.async_set("input_select.house", "Présent")
+        await hass.async_block_till_done()
         renamed = deepcopy(config)
         renamed["rooms"][0]["name"] = "Atelier"
         await manager.replace(manager.revision, renamed)
         await hass.async_block_till_done()
-        assert not orders(journal)
-        assert manager.ctrl.planners["office"].common.delays[0][1] is not None
+        assert orders(journal) == ["set_temperature"]
+        assert manager.ctrl.planners["office"].common.hold == due
+        assert manager.ctrl.status["office"]["target"] == 16
         assert manager.ctrl.status["office"]["error"] is None
     finally:
         await manager.stop()
@@ -503,7 +507,7 @@ async def test_drying_survives_valve_and_humidity_outage(rig, config, monkeypatc
             "nom": "Séchage",
             "minimum": True,
             "temperature": 19,
-            "deactivation": 5,
+            "min_duration": 5,
             "conditions": [
                 {
                     "condition": "numeric_state",
@@ -564,7 +568,7 @@ async def rename_other_room(hass, manager):
 
 
 @pytest.mark.asyncio
-async def test_unrelated_save_preserves_the_deactivation_deadline(climate_server):
+async def test_unrelated_save_preserves_the_minimum_deadline(climate_server):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     config, orders = two_rooms(hass, manager)
@@ -575,7 +579,7 @@ async def test_unrelated_save_preserves_the_deactivation_deadline(climate_server
             "nom": "Séchage",
             "temperature": 20,
             "minimum": True,
-            "deactivation": 10,
+            "min_duration": 10,
             "conditions": [
                 {
                     "condition": "numeric_state",
@@ -591,7 +595,7 @@ async def test_unrelated_save_preserves_the_deactivation_deadline(climate_server
     )
     await manager.replace(0, config)
     await hass.async_block_till_done()
-    lost = dt_util.now()
+    due = manager.ctrl.planners[key].local.hold[1]
     hass.states.async_set("sensor.humidity_0", "unavailable")
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["target"] == 20
@@ -601,8 +605,8 @@ async def test_unrelated_save_preserves_the_deactivation_deadline(climate_server
     assert manager.ctrl.status[key]["target"] == 20
     # Evaluate either side of the original deadline without sleeping.
     planner = manager.ctrl.planners[key]
-    for seconds, expected in ((599, 20), (601, 18)):
-        at = lost + timedelta(seconds=seconds)
+    for seconds, expected in ((-1, 20), (0, 18)):
+        at = dt_util.utc_from_timestamp(due + seconds)
         assert planner.evaluate(at, hass.states.get)[0]["target"] == expected
 
 

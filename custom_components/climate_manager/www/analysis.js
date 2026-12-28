@@ -2,7 +2,7 @@
 const DAY = 86400000;
 // Stable Recorder values. Non-negative values identify a failed condition.
 const outcome = {
-  match: -1, unavailable: -2, noSlot: -3, activating: -4, deactivating: -5, held: -6,
+  match: -1, unavailable: -2, noSlot: -3, held: -5, heldUnavailable: -6,
 };
 const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
@@ -1161,14 +1161,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const group = el("div", "checks", el("h3", "", title));
     items.forEach((item, j) => {
       const code = codes[j],
-        match = code === outcome.match || code === outcome.deactivating || code === outcome.held;
+        held = code === outcome.held || code === outcome.heldUnavailable,
+        match = code === outcome.match || held;
       const shared = !!item.targets;
       const applied = match && (variant || (shared
         ? s.source !== "gap" && s.analysis.base[0] !== "schedule"
         : s.source === "rule"));
-      const label = code === outcome.activating ? "Activation en attente"
-        : code === outcome.held ? "Maintenue"
-        : code === outcome.deactivating ? "Désactivation en attente"
+      const label = held ? "Maintenue"
         : applied
         ? variant
           ? "Retenue"
@@ -1183,13 +1182,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
                 ? "Indisponible"
                 : "Non retenue";
       const data = el("div", "rule-info");
-      if (code === outcome.activating)
-        data.append(note("Conditions remplies. Activation après " + item.activation + " min en continu."));
-      else if (code === outcome.held)
-        data.append(note("Condition indisponible. Maintien limité à " + item.deactivation + " min."));
-      else if (code === outcome.deactivating)
-        data.append(note("Conditions non remplies. Règle maintenue jusqu’à " + item.deactivation + " min en continu."));
-      else if (code === outcome.noSlot)
+      if (held) {
+        const reason = code === outcome.heldUnavailable ? "Donnée indisponible." : "Conditions non remplies.";
+        data.append(note(reason + " Durée minimale de " + item.min_duration + " min en cours."));
+      } else if (code === outcome.noSlot)
         data.append(
           note("Aucun créneau actif pour ce profil."),
         );
