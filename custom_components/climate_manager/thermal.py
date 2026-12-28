@@ -106,13 +106,13 @@ def _rates(rows, heating, *, final_only=False):
     return table
 
 
-def _forecast(table, gap, low=0, *, step=0.5):
-    """Sum time, never speeds. A missing or non-positive rate leaves the ETA unknown."""
+def _forecast(table, gap, low=0, *, step=0.5, fallback=None):
+    """Sum time per band. Only missing bands can use a fallback, never measured stalls."""
     if gap <= low:
         return None
     hours, matches, confidence = 0, MAX_RECORDS, "high"
     for upper, width in _bands(gap, low, step):
-        band = table.get(upper)
+        band = table.get(upper, fallback)
         if not band or band["rate"] <= 0:
             return None
         hours += width / band["rate"]
@@ -137,6 +137,9 @@ def _cooling_forecast(point, table, median, count):
         round(point.air - point.outdoor, 3),
         round(point.target - point.outdoor, 3),
         step=5,
+        fallback=dict(rate=median, count=count, confidence="low")
+        if median is not None and median > 0
+        else None,
     )
 
 
@@ -639,6 +642,7 @@ class RoomModel:
             "count": len(rows),
             "learned": learned,
             "ready": learned and final["confidence"] != "low",
+            "cooling_down": not self.pause_reason and self.cooling,
             "external_gain": bool(self.rest and self.rest.external_gain),
             "pause_reason": self.pause_reason,
             "slow_heating": self.slow_heating,
@@ -657,7 +661,7 @@ class RoomModel:
         if rising:
             current = _forecast(heating_table, point.gap)
             since = heating.start.time
-        elif point and self.cooling:
+        elif status["cooling_down"]:
             current = _cooling_forecast(
                 point, cooling_table, cooling_rate, len(cooling)
             )

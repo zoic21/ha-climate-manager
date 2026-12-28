@@ -344,7 +344,9 @@ function heatingAreas(spans, targets, color) {
 }
 
 function learningStatus(data) {
-  const status = (text, glyph, hint, state = "") => ({ text, glyph: "mdi:" + glyph, hint, state });
+  const status = (text, glyph, hint, state = "") => ({
+    text, glyph: "mdi:" + glyph, hint: data?.cooling_down ? null : hint, state,
+  });
   if (!data) return status("Indisponible", "alert-circle-outline");
   if (data.loading) return status("Chargement…", "history");
   if (data.learned) return status("Apprentissage terminé", "check-circle-outline",

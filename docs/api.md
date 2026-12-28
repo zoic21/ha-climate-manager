@@ -58,7 +58,7 @@ await stop();
 
 L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `room_id` limite le résultat à une pièce. L’objet est vide pour une pièce inconnue. Sans filtre, les clés sont les identifiants de toutes les pièces. Les températures sont en °C, les vitesses en °C/h, les durées en minutes et les dates en secondes Unix. Une valeur inconnue vaut `null`.
 
-Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `learned`, `ready`, `count`, `pause_reason`, `external_gain` et `slow_heating`. Leur sens est identique dans les deux formats.
+Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `learned`, `ready`, `count`, `pause_reason`, `cooling_down`, `external_gain` et `slow_heating`. Leur sens est identique dans les deux formats.
 
 | Champs par pièce | Signification |
 | --- | --- |
@@ -68,6 +68,7 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
 | `started`, `live_heat` | Début et progression de la montée en cours. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible dès la première mesure validée (+0,5 °C ou 15 minutes de chauffe continue). |
 | `holding` | Maintien confirmé après 30 minutes de chauffe à consigne fixe, avec un écart absolu à la cible de 0,2 °C au plus et une amplitude de 0,1 °C au plus. Pendant le maintien, `current` et `live_heat` valent `null`. La durée et les variations du maintien sont exclues des vitesses du cycle et des tranches. |
+| `cooling_down` | Observation active, thermostat au repos et pièce au-dessus de la cible, sans apport de chaleur détecté. Permet de masquer les indications de chauffe même si `current` vaut `null`. |
 | `current` | Estimation en chauffe ou au repos au-dessus de la consigne. Durée en `minutes`, heure `arrival`, effectif minimal `matches` (montées ou mesures de refroidissement) et confiance minimale `confidence` des tranches traversées. |
 | `learned` | Au moins cinq cycles distincts avec une hausse dans les derniers 0,5 °C sous la consigne et une vitesse médiane positive sur cette tranche et sur l’ensemble des cycles. Ce champ détermine le statut **Apprentissage terminé** et le compteur d’**Analyse**, quelle que soit la confiance. |
 | `ready` | Le dernier demi-degré a une référence fiable. Toute anticipation vérifie aussi chaque tranche supplémentaire du trajet demandé. |
@@ -79,9 +80,9 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 
 Chaque ligne de `heating` ou `cooling_by_gap` contient `gap` (borne supérieure incluse), `rate` (médiane pondérée), `count` et `confidence`. Le pas vaut 0,5 °C en chauffe et 5 °C au repos. Chaque cycle de chauffe fournit une observation par tranche traversée. Dans `heating`, `rises` compte les cycles avec une hausse sur cette tranche. Les stagnations et les baisses restent incluses dans `count`, la médiane et la dispersion. Une fenêtre au repos donne une observation de refroidissement. Les poids diminuent de moitié tous les 30 jours.
 
-La confiance est `medium` dès cinq montées en chauffe ou cinq observations au repos, avec une vitesse médiane positive et un écart absolu médian de 25 % au plus de cette vitesse. Elle est `high` à partir de dix montées ou observations avec au plus 10 % de dispersion. Elle vaut `low` dans les autres cas. La durée restante additionne les rapports degrés restants / vitesse de chaque tranche. Une valeur manquante ou non positive donne `current: null`.
+La confiance est `medium` dès cinq montées en chauffe ou cinq observations au repos, avec une vitesse médiane positive et un écart absolu médian de 25 % au plus de cette vitesse. Elle est `high` à partir de dix montées ou observations avec au plus 10 % de dispersion. Elle vaut `low` dans les autres cas. La durée restante additionne les rapports degrés restants / vitesse de chaque tranche. Une vitesse mesurée nulle ou négative sur le trajet donne `current: null`. En chauffe, toutes les tranches doivent être connues.
 
-Au repos, le calcul va de l’écart intérieur–extérieur actuel à l’écart consigne–extérieur. Une cible inférieure ou égale à la température extérieure, une observation suspendue ou un apport de chaleur détecté donne `current: null`. Sans température extérieure, une médiane globale de refroidissement positive permet une estimation de confiance `low`, avec `matches` égal à `rests`. La prévision de refroidissement est purement indicative.
+Au repos, le calcul va de l’écart intérieur–extérieur actuel à l’écart consigne–extérieur. Une cible inférieure ou égale à la température extérieure, une observation suspendue ou un apport de chaleur détecté donne `current: null`. Pour chaque tranche manquante, le calcul utilise `cooling` si cette médiane est positive. Sans température extérieure, la médiane couvre tout le trajet. Chaque recours à la médiane fixe la confiance à `low` et compte `rests` mesures pour cette partie du trajet. La prévision de refroidissement est purement indicative.
 
 ### Suivre l’anticipation de la chauffe
 

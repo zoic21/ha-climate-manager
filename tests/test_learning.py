@@ -405,14 +405,43 @@ def test_cooling_forecast_sums_indoor_outdoor_bands_until_target():
     assert m.summary()["current"] is None
 
 
-def test_cooling_forecast_requires_a_possible_and_measured_path():
+def test_cooling_fills_only_missing_bands_with_the_room_median():
+    m = RoomModel()
+    # 18.7 → 18 °C crosses the 15 °C indoor–outdoor boundary at 18.5 °C.
+    m.history["cooling"] = [
+        {"time": i, "air": 19, "outdoor": 3.5, "rate": 0.22} for i in range(10)
+    ]
+    m.observe(Reading(DAY, 18.7, 18, False, 3.5))
+    data = m.summary()
+    assert data["cooling_down"] and m.summary(compact=True)["cooling_down"]
+    assert data["current"] == dict(
+        minutes=190.91, matches=10, confidence="low", arrival=DAY + 190.91 * MINUTE
+    )
+    # Keep the measured 0.2 °C at 0.4 °C/h, use the median only for the last 0.5 °C.
+    m.history["cooling"] = [
+        {"time": i, "air": 19, "outdoor": 3.5, "rate": 0.4} for i in range(5)
+    ] + [{"time": i, "rate": 0.2} for i in range(5, 15)]
+    assert m.summary()["current"] == dict(
+        minutes=180, matches=5, confidence="low", arrival=DAY + 180 * MINUTE
+    )
+    # At exactly 15 °C of separation only the lower (missing) band remains.
+    m.observe(Reading(DAY + MINUTE, 18.5, 18, False, 3.5))
+    assert m.summary()["current"] == dict(
+        minutes=150, matches=15, confidence="low", arrival=DAY + 151 * MINUTE
+    )
+    m.observe(Reading(DAY + 2 * MINUTE, 18, 18, False, 3.5))
+    assert not m.summary()["cooling_down"] and m.summary()["current"] is None
+
+
+def test_cooling_forecast_requires_a_possible_path_and_positive_rates():
     m = RoomModel()
     m.observe(Reading(0, 21, 19, False, 5))
     assert m.summary()["current"] is None
     rows = m.history["cooling"]
     rows.append({"time": 0, "air": 21, "outdoor": 5, "rate": 0.5})
-    assert m.summary()["current"] is None  # Missing the last band.
+    assert m.summary()["current"]["minutes"] == 240
     rows.append({"time": 0, "air": 20, "outdoor": 5, "rate": 0})
+    assert m.summary()["cooling"] > 0  # A measured stall cannot use the fallback.
     assert m.summary()["current"] is None
     m.observe(Reading(1, 21, 19, False, 19))
     rows.append({"time": 0, "air": 21, "outdoor": 19, "rate": 0.2})
@@ -1071,6 +1100,7 @@ def test_compact_summary_matches_detail_for_each_learning_state():
         "count",
         "learned",
         "ready",
+        "cooling_down",
         "pause_reason",
         "external_gain",
         "slow_heating",

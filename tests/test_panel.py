@@ -2143,8 +2143,29 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(rooms_list.nth(1).locator("ha-tooltip > span")).to_contain_text(
             "Confiance faible"
         )
+        # Only the first 0.2 °C have a measured rate. The rest uses the room median.
+        now = int(time.time() // 60) * 60 - 30
+        second.history["cooling"] = [
+            {"time": now - 3600, "rate": 0.22, "air": 19, "outdoor": 3.5}
+        ]
+        second.observe(Reading(now, 18.7, 18, False, 3.5))
+        manager.learning.changed()
+        await expect(help_text).to_have_count(0)
         await rooms_list.nth(1).locator(".room-name").click()
         await expect(status).to_have_text("Apprentissage terminé")
+        arrival = datetime.fromtimestamp(
+            now + 0.7 / 0.22 * 3600, ZoneInfo("Europe/Paris")
+        )
+        await expect(eta.locator("strong")).to_contain_text(arrival.strftime("%H:%M"))
+        await expect(eta).to_contain_text("Confiance faible")
+        await expect(row).not_to_contain_text("derniers 0,5 °C")
+        await fits(panel, editing=False)
+        # Losing the forecast should not bring back advice about heating.
+        second.observe(Reading(now + 1, 18.7, 18, False, 18))
+        manager.learning.changed()
+        await expect(eta).to_have_count(0)
+        await expect(row).not_to_contain_text("derniers 0,5 °C")
+        second.interrupt()
         second.observe(Reading(time.time(), 18, 20, True))
         manager.learning.changed()
         await expect(row.locator(".thermal-eta")).to_contain_text("Confiance faible")
