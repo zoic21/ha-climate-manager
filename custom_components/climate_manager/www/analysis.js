@@ -190,7 +190,6 @@ const css = `
 .thermal-comfort{display:grid;gap:8px;padding-block:10px}
 .thermal-pause{padding:6px 0 12px}
 .thermal-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
-.thermal-room:not(:has(>.thermal-section[open]))>.thermal-pause{display:none}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
@@ -348,12 +347,14 @@ function learningStatus(data) {
     data.ready ? null : "Confiance faible sur les derniers 0,5 °C.", "ready");
   if (!data.count)
     return status("En attente", "clock-outline", "Première mesure dès +0,5 °C ou 15 min de chauffe.");
-  return status("En apprentissage", "progress-clock", null, "collecting");
+  const final = data.heating?.find((band) => band.gap === 0.5);
+  const hint = final?.rises === 0 ? "Aucune montée mesurée sur les derniers 0,5 °C." : null;
+  return status("En apprentissage", "progress-clock", hint, "collecting");
 }
 
 function observationNote(data) {
-  if (data?.loading) return null;
   if (data?.pause_reason) return "Observation suspendue · " + data.pause_reason;
+  if (data?.loading) return null;
   if (data?.external_gain) return "La pièce se réchauffe au repos. Mesure écartée.";
   return null;
 }
@@ -481,7 +482,7 @@ function showLearning(panel, host, signal, ui, room) {
       el("small", "learning-status " + state, icon(glyph), text));
     const forecast = data.current;
     const observation = observationNote(data);
-    let message = hint && !observation && (data.learned || !data.live_heat) ? note(hint) : null;
+    let message = hint && !observation && (data.count || !data.live_heat) ? note(hint) : null;
     if (data.holding) message = note("Maintien en température");
     if (forecast) {
       message = el("div", "thermal-eta", icon("mdi:clock-outline"),

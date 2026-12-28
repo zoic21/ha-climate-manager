@@ -2027,7 +2027,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await heating.click()
         await expect(tables.last).to_be_visible()
         await cooling.click()
-        await expect(pause).not_to_be_visible()
+        await expect(opened).to_have_count(0)
+        await expect(pause).to_be_visible()
+        await fits(panel, editing=False)
         await back.click()
         await expect(total).to_have_text("Apprentissage 1/3 pièces")
         await expect(states.first).to_have_text("Apprentissage terminé")
@@ -2036,10 +2038,12 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         )
         await rooms_list.first.locator(".room-name").click()
         await expect(status).to_have_text("Apprentissage terminé")
-        await heating.click()
+        await expect(opened).to_have_count(0)
+        await expect(pause).to_be_visible()
         model.observe(Reading(time.time(), 18, 18, False))
         manager.learning.changed()
         await expect(pause).to_have_count(0)
+        await heating.click()
         await fits(panel, editing=False)
         await expect(row).not_to_contain_text("Dernières chauffes")
         await expect(row.locator("details")).to_have_count(3)
@@ -2137,6 +2141,24 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row).to_contain_text("Maintien en température")
         await expect(row.locator(".thermal-eta")).to_have_count(0)
         await expect(status).to_have_text("Apprentissage terminé")
+        await fits(panel, editing=False)
+        stalled = manager.learning.models["room_2"]
+        stalled.interrupt()
+        for i in range(6):
+            start = now - (6 - i) * 3600
+            stalled.observe(Reading(start, 16.6, 17, True))
+            stalled.observe(Reading(start + 900, 16.6, 17, i == 5))
+        manager.learning.changed()
+        await back.click()
+        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        await expect(states.last).to_have_text("En apprentissage")
+        await rooms_list.last.locator(".room-name").click()
+        await expect(status).to_have_text("En apprentissage")
+        await expect(row).to_contain_text(
+            "Aucune montée mesurée sur les derniers 0,5 °C."
+        )
+        await expect(values).to_have_text(["0 °C/h"])
+        await expect(opened).to_have_count(0)
         await fits(panel, editing=False)
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()
@@ -2279,7 +2301,7 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         await info.click()
         drawer = panel.locator(".drawer")
         await expect(drawer).to_contain_text(
-            "Il faut cinq cycles dans la tranche de 0 à 0,5 °C sous la consigne."
+            "Il faut cinq montées dans les derniers 0,5 °C sous la consigne."
         )
         await expect(drawer).not_to_contain_text("null")
         await expect(drawer.get_by_text("18 °C", exact=True)).to_be_visible()

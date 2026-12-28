@@ -95,12 +95,14 @@ def _rates(rows, heating, *, final_only=False):
     for gap, values in sorted(samples.items()):
         rate = _recent(values)
         spread = _recent([(t, abs(v - rate)) for t, v in values])
+        # Stalls and losses still weigh on the median. Only a rise demonstrates heating.
+        matches = sum(v > 0 for _, v in values) if heating else len(values)
         confidence = "low"
-        if len(values) >= MIN_MATCHES and rate > 0 and spread <= rate * 0.25:
-            confidence = (
-                "high" if len(values) >= 10 and spread <= rate * 0.1 else "medium"
-            )
+        if matches >= MIN_MATCHES and rate > 0 and spread <= rate * 0.25:
+            confidence = "high" if matches >= 10 and spread <= rate * 0.1 else "medium"
         table[gap] = dict(gap=gap, rate=rate, count=len(values), confidence=confidence)
+        if heating:
+            table[gap]["rises"] = matches
     return table
 
 
@@ -114,7 +116,7 @@ def _forecast(table, gap, low=0):
         if not band or band["rate"] <= 0:
             return None
         hours += width / band["rate"]
-        matches = min(matches, band["count"])
+        matches = min(matches, band["rises"])
         if band["confidence"] == "low" or confidence == "high":
             confidence = band["confidence"]
     return dict(minutes=round(hours * 60, 2), matches=matches, confidence=confidence)
@@ -463,7 +465,10 @@ class RoomModel:
         """Only reliable, fully covered paths may advance the scheduled start."""
         if point.gap <= 0:
             return 0
-        forecast = _forecast(_rates(self.history["heating"], True), point.gap)
+        rows = self.history["heating"]
+        if not rows or _median(rows, "speed") <= 0:
+            return None
+        forecast = _forecast(_rates(rows, True), point.gap)
         if (
             forecast
             and forecast["confidence"] != "low"
@@ -582,13 +587,20 @@ class RoomModel:
     def summary(self, *, compact=False):
         rows = self.history["heating"]
         heating_table = _rates(rows, True, final_only=compact)
-        # Every path includes the final half degree. Its sample count tracks
-        # learning independently of how reliable the measured rates are.
+        speed = _median(rows, "speed")
+        # Every path includes the final half degree. A low confidence alone
+        # must not undo learning while the measured rise remains positive.
         final = heating_table.get(0.5)
+        learned = (
+            final is not None
+            and final["rises"] >= MIN_MATCHES
+            and final["rate"] > 0
+            and speed > 0
+        )
         status = {
             "count": len(rows),
-            "learned": final is not None and final["count"] >= MIN_MATCHES,
-            "ready": final is not None and final["confidence"] != "low",
+            "learned": learned,
+            "ready": learned and final["confidence"] != "low",
             "external_gain": bool(self.rest and self.rest.external_gain),
             "pause_reason": self.pause_reason,
             "slow_heating": self.slow_heating,
@@ -613,7 +625,7 @@ class RoomModel:
         )
         return {
             **status,
-            "speed": _median(rows, "speed"),
+            "speed": speed,
             "heating": list(heating_table.values()),
             "cooling_by_gap": list(cooling_table.values()),
             "cooling": _median(cooling, "rate"),

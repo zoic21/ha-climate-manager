@@ -401,6 +401,67 @@ def test_weighted_median_dispersion_and_independent_cycles():
     assert noisy.predict(noisy.previous) is None
 
 
+def test_stalled_heating_cannot_complete_learning_after_restart():
+    model = RoomModel()
+    for day, air in enumerate([16.6] * 22 + [16.2] * 11):
+        model.observe(Reading(day * DAY, air, 17, True))
+        model.observe(Reading(day * DAY + 15 * MINUTE, air, 17, False))
+
+    saved = deepcopy(model.history)
+    restored = RoomModel(saved)
+    data = restored.summary()
+    assert data["speed"] == 0
+    assert [(b["count"], b["rate"]) for b in data["heating"]] == [(22, 0), (11, 0)]
+    assert all(b["rises"] == 0 for b in data["heating"])
+    for compact in (True, False):
+        status = restored.summary(compact=compact)
+        assert not status["learned"] and not status["ready"]
+    assert restored.predict(Reading(34 * DAY, 16.7, 17, False)) is None
+    assert restored.history == saved
+
+
+@pytest.mark.parametrize("gain", [0, -0.1])
+def test_only_rises_qualify_for_learning_and_anticipation(gain):
+    model = RoomModel()
+    for day in range(5):
+        model.observe(Reading(day * DAY, 18.6, 19, True))
+        model.observe(
+            Reading(
+                day * DAY + 15 * MINUTE, 18.6 + (gain if day == 0 else 0.2), 19, False
+            )
+        )
+    point = Reading(7 * DAY, 18.8, 19, False)
+    assert model.summary()["speed"] == 0.8
+    assert model.summary()["heating"][0]["rises"] == 4
+    assert not model.summary()["learned"] and not model.summary(compact=True)["ready"]
+    assert model.predict(point) is None
+    model.observe(Reading(5 * DAY, 18.6, 19, True))
+    model.observe(Reading(5 * DAY + 15 * MINUTE, 18.8, 19, False))
+    assert model.summary()["learned"] and model.summary(compact=True)["ready"]
+    assert model.predict(point) == 15
+    # Keep the stalls in the median even once five real rises exist.
+    for day in range(8, 15):
+        model.observe(Reading(day * DAY, 18.6, 19, True))
+        model.observe(Reading(day * DAY + 15 * MINUTE, 18.6 + gain, 19, False))
+    assert model.summary()["speed"] <= 0
+    assert not model.summary()["learned"] and not model.summary(compact=True)["learned"]
+
+
+def test_positive_last_band_alone_cannot_validate_zero_overall_speed():
+    model = RoomModel()
+    for day in range(11):
+        air = 16.6 if day < 5 else 16.2
+        model.observe(Reading(day * DAY, air, 17, True))
+        model.observe(
+            Reading(day * DAY + 15 * MINUTE, 16.8 if day < 5 else air, 17, False)
+        )
+    data = model.summary()
+    assert data["heating"][0]["rises"] == 5
+    assert data["speed"] == 0 and not data["learned"] and not data["ready"]
+    assert not model.summary(compact=True)["learned"]
+    assert model.predict(Reading(12 * DAY, 16.7, 17, False)) is None
+
+
 def test_learning_survives_falling_confidence_and_restart():
     model = RoomModel()
     for day, rate in enumerate((0.1, 0.14, 0.15, 0.16, 0.3, 0.04, 0.4, 0.07, 0.25)):

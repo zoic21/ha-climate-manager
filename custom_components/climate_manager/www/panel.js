@@ -407,7 +407,7 @@ function roomProgress(data, status, air, device, now, time) {
   if (!data.learned) return {
     glyph: "chart-timeline-variant", label: "Apprentissage en cours",
     title: data.count + (data.count > 1 ? " cycles mesurés" : " cycle mesuré"),
-    description: data.count ? "Il faut cinq cycles dans la tranche de 0 à 0,5 °C sous la consigne." : "Première mesure dès +0,5 °C ou 15 min de chauffe.",
+    description: data.count ? "Il faut cinq montées dans les derniers 0,5 °C sous la consigne." : "Première mesure dès +0,5 °C ou 15 min de chauffe.",
   };
   if (plan?.state === "unavailable") return {
     glyph: "calendar-clock", label: "Prévision indisponible", title: "Aucune estimation fiable",

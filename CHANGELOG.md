@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.3.0-dev.2
+
+- Dans **Analyse**, le message **Observation suspendue** et son motif restent visibles sous le statut, même lorsque les trois sections sont repliées.
+- Une vitesse de chauffe de **0 °C/h** ne valide plus l’apprentissage. Il faut cinq montées distinctes dans les derniers 0,5 °C sous la consigne et une vitesse médiane positive sur cette tranche et sur l’ensemble des cycles.
+- Les stagnations et les baisses restent dans l’historique et dans le calcul des vitesses. Elles ne comptent plus parmi les cinq montées nécessaires à l’anticipation pour chaque tranche traversée.
+
+Redémarrez Home Assistant et actualisez le panneau. Le statut tient compte de l’historique existant sans recalcul manuel ni réinitialisation.
+
+Si vous venez de la version 1.2, vérifiez les règles communes créées automatiquement dans **Configuration** et exportez votre configuration au nouveau format YAML v4.
+
 ## 1.3.0-dev.1
 
 - Dans **Configuration → Règles communes**, choisissez vos conditions Home Assistant et les pièces concernées. Vous pouvez appliquer un profil à plusieurs pièces, choisir une température par pièce ou suivre le planning sans anticipation.

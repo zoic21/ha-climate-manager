@@ -162,7 +162,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await panel.get_by_role("button", name="Toutes les pièces", exact=True).click()
         await expect(profiles).to_have_count(len(rooms))
         await nav.locator('a[href="/climate-manager/schedules"]').click()
-        await panel.get_by_role("button", name="Lundi").click()
+        await panel.get_by_role("button", name="Lundi", exact=True).click()
         schedules = panel.locator(".schedules-view .comparison-row")
         await expect(schedules).to_have_count(len(rooms))
         await expect(schedules.nth(2).locator(".track")).to_contain_text("18°")
