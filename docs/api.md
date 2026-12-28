@@ -24,7 +24,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 | `climate_manager/export_rule` | `rule` (objet) | Renvoyer dans `yaml` une seule règle, même en cours de création, sans enveloppe de configuration. |
 | `climate_manager/import_rule` | `yaml` (chaîne UTF-8, 1 Mio au maximum), `rooms` (pièces du brouillon), `room_id` (chaîne, facultatif) | Vérifier la règle avec les profils du brouillon et renvoyer `rule` sans écriture. Omettre `room_id` pour une règle commune. Pour une règle locale, fournir la pièce concernée et son identifiant. |
 | `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
-| `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le pilotage global reste indépendant. |
+| `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen), `revision` (entier facultatif) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le pilotage global reste indépendant. |
 | `climate_manager/manual_temperature` | `room_id` (chaîne), `revision` (entier), `temperature` (nombre en °C), `auto_target` (nombre en °C, en Auto uniquement) | Régler le thermostat et passer la pièce en Manuel sans modifier la configuration ni le mode de chauffage. |
 
 ### Lire les décisions
@@ -107,9 +107,11 @@ const updated = await hass.callWS({
 });
 ```
 
-`save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée démarre en Auto. Si le pilotage global est actif, un ordre peut partir immédiatement. Les commandes `mode` et `save` renvoient le même format que `get`.
+`save` reçoit le document complet, y compris les autres pièces. Une pièce nouvelle ou réaffectée démarre en Auto. Si le pilotage global est actif, un ordre peut partir immédiatement. Les commandes `mode` et `save` renvoient le même format que `get`. Avec `mode`, envoyez la `revision` affichée pour empêcher une commande sur un thermostat réaffecté. Le serveur refuse une révision périmée. Les clients v9 qui omettent ce champ restent acceptés.
 
 `manual_temperature` vérifie la révision, le pilotage global actif et la compatibilité de la consigne avec le thermostat en mode `heat`. En Manuel, omettre `auto_target`. En Auto, transmettre la consigne affichée dans `auto_target`. Utiliser `status[room_id].actual` si `source` vaut `gap`, sinon `status[room_id].target`. Si la cible a changé entre-temps ou si la température demandée est identique à cette cible, la commande est refusée. La valeur de reprise de 5 °C est réservée. La commande renvoie `null` après l’appel à `climate.set_temperature`. Attendre la mise à jour de `status[room_id].actual` pour confirmer la nouvelle consigne.
+
+Un appel à `climate.set_temperature` peut déclencher le mode Manuel avant de renvoyer une erreur `service_failed`. Cette erreur laisse le résultat physique incertain. Relire `manual` et `actual`, surveiller un retour tardif et demander explicitement `mode` avec `manual: false` pour reprendre le suivi. En maintien indéfini, le mode Manuel peut persister après cette erreur.
 
 En cas d’erreur `invalid_config`, lire le message et vérifier la configuration ou sa révision. Si l’intégration est indisponible (`not_loaded`), vérifier son chargement. Pour `operation_failed`, consulter les journaux Home Assistant et relire l’état avant toute nouvelle action.
 
@@ -218,7 +220,7 @@ La liste `common_rules` peut être vide. Chaque élément indique un `nom`, des 
 
 Le champ facultatif `profile_group` mémorise le choix commun dans l’éditeur. Par exemple, `{"profile":"Nuit","rooms":["bureau","sejour"]}` indique les pièces qui suivent ce choix. Le champ `profile` contient le nom affiché du profil ou `null` pour le planning sans anticipation. Dans chaque pièce du groupe, `targets` doit contenir l’identifiant local correspondant au nom, sans distinction de casse. Si ce profil est absent, la pièce ne doit avoir aucune clé dans `targets`. Le moteur ignore alors cette règle pour cette pièce, y compris ses conditions et sa durée minimale. Les pièces hors du groupe gardent leurs propres cibles ou restent exclues. Les règles existantes sans `profile_group` conservent leurs cibles.
 
-Pour chaque pièce, le moteur sélectionne la première règle commune applicable, puis la première règle locale applicable. L’ordre des tableaux `common_rules` et `rules` définit les priorités. Chaque liste a son propre décompte par pièce. Une règle plus prioritaire de la même liste interrompt le maintien en cours. Une règle commune active suspend l’anticipation des créneaux. Le forçage et les protections des ouvrants gardent la priorité en Auto.
+Pour chaque pièce, le moteur sélectionne la première règle commune applicable, puis la première règle locale applicable. L’ordre des tableaux `common_rules` et `rules` définit les priorités. Chaque liste a son propre décompte par pièce. Une règle plus prioritaire de la même liste interrompt le maintien en cours. Une règle commune active suspend l’anticipation des créneaux. En Auto, une ouverture confirmée reste prioritaire. Après tout maintien en cours, une donnée obligatoire manquante suspend aussi l’envoi du profil forcé. Celui-ci reste sélectionné et prime sur les règles lorsque le pilotage reprend.
 
 | Option | Comportement |
 |---|---|

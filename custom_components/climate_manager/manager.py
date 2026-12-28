@@ -11,7 +11,7 @@ from homeassistant.helpers.json import save_json
 from homeassistant.util.json import load_json
 
 from .const import DOMAIN, OUTDOOR, device_key
-from .controller import Controller
+from .controller import Controller, finish_mutation
 from .formats import API_VERSION, STORAGE_VERSION, read_storage
 from .strategy import STRATEGIES
 from .validation import validate
@@ -19,6 +19,39 @@ from .validation import validate
 
 def storage_path(hass, entry_id):
     return Path(hass.config.path(".storage", f"{DOMAIN}.{entry_id}"))
+
+
+def _valid_echoes(record, strategy):
+    target = strategy.valid_command
+    # One entry per possible setpoint and off. Legacy echo and order
+    # could each be an off-grid reading accepted by valid_command.
+    limit = int((strategy.maximum - strategy.minimum) / strategy.step) + 2
+    legacy = 2
+    echoes = record["echoes"]
+    if not isinstance(echoes, list) or not 2 <= len(echoes) <= limit + legacy:
+        return False
+    seen = []
+    for item in echoes:
+        if not (
+            isinstance(item, dict)
+            and item.keys() == {"echo", "until"}
+            and target(command := item["echo"])
+            and command not in seen
+            and command != record.get("order")
+            and type(item["until"]) in (int, float)
+            and 0 <= item["until"] < 1e11
+        ):
+            return False
+        seen.append(command)
+    if "sent" in record and target(record.get("order")):
+        seen.append(record["order"])
+    return (
+        sum(
+            "temperature" in c and not strategy.valid_temperature(c["temperature"])
+            for c in seen
+        )
+        <= legacy
+    )
 
 
 def valid_memory(record, strategy):
@@ -43,7 +76,13 @@ def valid_memory(record, strategy):
 
     target = strategy.valid_command
 
-    if "echo" in record or "until" in record:
+    if "echoes" in record:
+        if not _valid_echoes(record, strategy):
+            return False
+        record = {k: v for k, v in record.items() if k != "echoes"}
+        if not record:
+            return True
+    elif "echo" in record or "until" in record:
         if not (
             target(record.get("echo"))
             and type(record.get("until")) in (int, float)
@@ -72,6 +111,44 @@ def valid_memory(record, strategy):
     )
 
 
+def _store_echoes(state):
+    """Leave a readable single echo for older v9 readers on rollback."""
+    for key, record in state["memory"].items():
+        if "echoes" not in record:
+            continue
+        entry = record.copy()
+        *older, latest = entry.pop("echoes")
+        state["memory"][key] = {**entry, **latest}
+        state.setdefault("older_echoes", {})[key] = older
+
+
+def _restore_echoes(state):
+    """Recombine the optional v9 extension before validating every record."""
+    memory = state.get("memory")
+    if not isinstance(memory, dict):
+        raise ValueError("Format de stockage incompatible")
+    if "older_echoes" not in state:
+        return memory
+    extras = state["older_echoes"]
+    if not isinstance(extras, dict) or not extras:
+        raise ValueError("Journal de pilotage incomplet ou invalide")
+    memory = memory.copy()
+    for key, older in extras.items():
+        current = memory.get(key)
+        if not (
+            isinstance(current, dict)
+            and {"echo", "until"} <= current.keys()
+            and "echoes" not in current
+            and isinstance(older, list)
+            and older
+        ):
+            raise ValueError("Journal de pilotage incomplet ou invalide")
+        record = current.copy()
+        latest = {"echo": record.pop("echo"), "until": record.pop("until")}
+        memory[key] = {**record, "echoes": [*older, latest]}
+    return memory
+
+
 class Manager:
     """Serialize panel edits separately from the controller's command journal."""
 
@@ -97,14 +174,13 @@ class Manager:
             self._make_controller()
             return
         state = read_storage(original)
-        if not isinstance(state.get("memory"), dict):
-            raise ValueError("Format de stockage incompatible")
+        memory = _restore_echoes(state)
         validate(state.get("config"))
         if type(state.get("revision")) is not int or state["revision"] < 0:
             raise ValueError("Révision de configuration invalide")
         rooms = {r["id"]: r for r in state["config"]["rooms"]}
-        if not state["memory"].keys() <= rooms.keys() or not all(
-            valid_memory(state["memory"].get(key), STRATEGIES[room["strategy"]])
+        if not memory.keys() <= rooms.keys() or not all(
+            valid_memory(memory.get(key), STRATEGIES[room["strategy"]])
             for key, room in rooms.items()
         ):
             raise ValueError("Journal de pilotage incomplet ou invalide")
@@ -121,7 +197,7 @@ class Manager:
         ):
             raise ValueError("État de pilotage invalide")
         self.config = state["config"]
-        self.memory = state["memory"]
+        self.memory = memory
         self.revision = state["revision"]
         self._make_controller()
         self.ctrl.enabled = state["enabled"]
@@ -206,9 +282,16 @@ class Manager:
                 # The controller replaces journal records, never edits them in place.
                 "memory": self.memory.copy(),
             }
-            await self.hass.async_add_executor_job(
-                partial(
-                    save_json, str(self.path), state, private=True, atomic_writes=True
+            _store_echoes(state)
+            await finish_mutation(
+                self.hass.async_add_executor_job(
+                    partial(
+                        save_json,
+                        str(self.path),
+                        state,
+                        private=True,
+                        atomic_writes=True,
+                    )
                 )
             )
 
@@ -225,12 +308,18 @@ class Manager:
         rooms = [room if r["id"] == key else r for r in self.config["rooms"]]
         config = {**self.config, "rooms": rooms}
         validate(config)
+        await finish_mutation(self._save_edit(config, room))
+
+    async def _save_edit(self, config, room=None):
+        """Publish a lightweight edit only after its new revision is durable."""
         async with self.ctrl.lock:
             await self.persist(new_config=config)
             self.config = self.ctrl.config = config
-            planner.room = room
+            if room is not None:
+                self.ctrl.planners[room["id"]].room = room
             self.revision += 1
-        await self.ctrl.async_recalculate(key)
+        if room is not None:
+            await self.ctrl.async_recalculate(room["id"])
         self.notify()
 
     async def start(self, activating=()):
@@ -268,14 +357,9 @@ class Manager:
             return
         if all(self.config[k] == config[k] for k in config.keys() - {OUTDOOR}):
             # Observation sensors never change the controller or its pending orders.
-            async with self.ctrl.lock:
-                await self.persist(new_config=config)
-                self.config = self.ctrl.config = {
-                    **config,
-                    "rooms": self.config["rooms"],
-                }
-                self.revision += 1
-            self.notify()
+            await finish_mutation(
+                self._save_edit({**config, "rooms": self.config["rooms"]})
+            )
             return
         old = {r["id"]: r for r in self.config["rooms"]}
         kept = set()
@@ -293,10 +377,13 @@ class Manager:
                 kept.add(key)
         candidate = Controller(self.hass, config, {}, self.persist, self.notify)
         await candidate.async_prepare()
+        await finish_mutation(self._activate(candidate, old, kept, activating))
+
+    async def _activate(self, candidate, old, kept, activating):
         await self.stop()
         previous = self.config, self.memory, self.revision
         stopped = self.ctrl
-        self.config = config
+        self.config = candidate.config
         self.ctrl = candidate
         candidate.enabled = stopped.enabled
         candidate.forced = {

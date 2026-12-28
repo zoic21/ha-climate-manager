@@ -15,7 +15,7 @@ Les plages hachurées sont libres. Si aucune règle ni aucun profil forcé ne do
 - Toucher une plage libre ou utiliser **+** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
 - Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation, puis valider. Les deux parties gardent la même cible jusqu’à modification. Si la journée est complète, **+** propose directement de diviser un créneau.
 - **Copier** remplace les créneaux des jours sélectionnés. Choisir les jours un par un ou utiliser **Lun. – ven.** ou **Week-end**, puis confirmer.
-- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. La copie retrouve les profils par leur nom dans la pièce de destination et conserve leurs températures locales. Les températures fixes restent inchangées. Créer les éventuels profils manquants dans la destination avant la copie.
+- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. La copie retrouve les profils par leur nom dans la pièce de destination et conserve leurs températures locales. Les créneaux à température fixe reprennent la valeur de la semaine source, même si la destination avait une autre température. Créer les éventuels profils manquants dans la destination avant la copie.
 
 Les copies sont indépendantes. **Valider** met à jour le brouillon. **Enregistrer** applique les modifications. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
 

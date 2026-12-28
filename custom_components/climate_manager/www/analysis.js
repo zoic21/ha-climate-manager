@@ -209,7 +209,7 @@ const css = `
 .inspection .sheet-top{padding:6px 0;gap:6px}
 .inspection .dates,.inspection .event-selector,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
 .inspection .dates{margin-left:auto;--ha-icon-button-size:44px}
-.inspection .dates ha-selector{width:172px;min-width:0}
+.inspection .dates ha-selector{width:172px;min-width:0;height:56px}
 .inspection .dates ha-icon-button,.inspection .event-selector{color:var(--primary-color)}
 .inspection .keys{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-top:1px solid var(--divider-color)}
 .inspection .keys ha-button::part(base){padding:8px 12px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
@@ -278,6 +278,7 @@ const css = `
 
 function durationLabel(ms) {
   const minutes = Math.round(ms / 60000);
+  if (ms > 0 && !minutes) return "< 1 min";
   return Math.floor(minutes / 60) + " h " + String(minutes % 60).padStart(2, "0");
 }
 
@@ -599,7 +600,8 @@ function showHeating(panel, host, signal, ui) {
     el("div", "tools", panel.allRooms(open), el("div", "weekdays", ...periods), buffers.size ? summary : null),
     el("div", "compare-grid axis", el("span", "", "Pièce"), el("div", "scale", ...ticks), el("span", "totals", "Chauffe")),
     ...rows,
-    el("div", "legend", ...legend.map((name, i) => el("small", "", el("span", classes[i]), name))),
+    el("div", "legend", ...legend.map((name, i) => el("small", "", el("span", classes[i]), name)),
+      el("small", "", "Chauffe en % du temps connu")),
     notice,
   );
   host.replaceChildren(el("style", "", css), card);
@@ -696,6 +698,310 @@ function showHeating(panel, host, signal, ui) {
   });
 }
 
+const pointsFor = (history, id, map) =>
+  Array.from(history.get(id) || [], ([t, s]) => [t, known(s) ? map(s) : null]).sort(
+    (a, b) => a[0] - b[0],
+  );
+const sequence = (points, until) => {
+  if (!points.length) return points;
+  return [...points, [until, points.at(-1)[1]]];
+};
+
+function projectDecisions(history, decision, roomId) {
+  const decisions = pointsFor(history, decision, (s) =>
+    s.a?.room_id === roomId ? { ...s.a, source: s.s } : null,
+  );
+  const snapshots = decisions.filter(([, s]) => s);
+  const target = [];
+  for (const [t, s] of decisions) {
+    const degrees = s ? numeric(setpoint(s)) : null;
+    const last = target.at(-1)?.[1];
+    if (degrees === last) continue;
+    // ECharts ends a step at the preceding sample when it encounters null.
+    // Hold the last setpoint up to the gap, never across it.
+    if (degrees === null && last != null) target.push([t, last]);
+    target.push([t, degrees]);
+  }
+  return { target, snapshots, events: journalEvents(snapshots) };
+}
+
+function projectSeries(history, { room, sensors, humidity, inputs, target, start, until, ui }) {
+  const readings = new Map([...inputs].map((id) => [id, pointsFor(history, id, (s) => numeric(s.s))]));
+  const air = sensors.temperature
+    ? pointsFor(history, sensors.temperature, (s) => ui.sensorTemperature(s.s, s.a))
+    : pointsFor(history, room.climate, (s) => numeric(s.a?.current_temperature));
+  const wet = humidity
+    ? pointsFor(history, humidity, (s) => numeric(s.s))
+    : pointsFor(history, room.climate, (s) => numeric(s.a?.current_humidity));
+  const activity = pointsFor(history, room.climate, ui.heatingAction);
+  const heating = heatWindow(activity, start, until);
+  const series = [
+    ["temp", "Température", "#238acf", air, "mdi:thermometer"],
+    ["target", "Consigne", "#e58b25", target, "mdi:thermostat"],
+    ["humidity", "Humidité", "#39aa9a", wet, "mdi:water-percent"],
+    ["heat", "Chauffe", "#e47556", activity, "mdi:fire"],
+  ]
+    .filter(([, , , points]) => points.some(([, v]) => v !== null))
+    .map(([id, name, color, points, glyph]) => ({
+      id,
+      glyph,
+      name,
+      color,
+      points,
+      data: sequence(points, until),
+      format: (v) =>
+        id === "heat"
+          ? durationLabel(heating.heatedMs)
+          : v == null
+            ? "—"
+            : id === "humidity"
+              ? Math.round(v) + " %"
+              : ui.temp(Math.round(v * 10) / 10),
+    }));
+  return { readings, series, heating };
+}
+
+function renderChart(chart, visible, { stamp, heating, start, end, time }) {
+  const heat = visible.find((s) => s.id === "heat");
+  const areas = heatingAreas(
+    heat ? heating.spans : [],
+    visible.find((s) => s.id === "target")?.points ?? [],
+    heat?.color,
+  );
+  const max = Math.min(end, Date.now());
+  const min = Math.max(start, Math.min(max - 3600000, ...visible.map((s) => s.points[0][0])));
+  const ink = "#788b98";
+  const humidities = visible.find((s) => s.id === "humidity")?.points;
+  const lower = humidities?.reduce((v, [, n]) => (n == null ? v : Math.min(v, n)), 100);
+  const upper = humidities?.reduce((v, [, n]) => (n == null ? v : Math.max(v, n)), 0);
+  const labels = { hideOverlap: true, fontSize: 13 };
+  chart.options = {
+    animation: false,
+    useUTC: true,
+    grid: { top: 23, bottom: 9, left: 6, right: 7, containLabel: true },
+    xAxis: {
+      type: "time",
+      min,
+      max,
+      axisLabel: { ...labels, formatter: time },
+      axisPointer: { label: { formatter: ({ value }) => time(value) } },
+      splitNumber: 6,
+    },
+    yAxis: [
+      {
+        type: "value",
+        scale: true,
+        axisLabel: { ...labels, formatter: "{value} °C" },
+        splitNumber: 4,
+        minInterval: 0.5,
+        min: ({ min }) => Math.floor(min - 0.4),
+        max: ({ max }) => Math.ceil(max + 0.4),
+        show: visible.some((s) => s.id === "target" || s.id === "temp"),
+      },
+      {
+        type: "value",
+        scale: true,
+        axisLabel: { ...labels, formatter: "{value} %" },
+        minInterval: 1,
+        min: lower == null ? 0 : Math.max(0, Math.floor(lower - 4)),
+        max: upper == null ? 100 : Math.min(100, Math.ceil(upper + 4)),
+        splitNumber: 3,
+        splitLine: { show: false },
+        show: visible.some((s) => s.id === "humidity"),
+      },
+      { type: "value", show: false, min: 0, max: 1 },
+    ],
+    tooltip: {
+      trigger: "axis",
+      confine: true,
+      axisPointer: { type: "line" },
+      order: "seriesAsc",
+    },
+  };
+  chart.data = visible.map((s) => ({
+    id: s.id,
+    name: s.name,
+    type: "line",
+    data: s.data,
+    showSymbol: s.id !== "heat" && s.points.length === 1,
+    symbolSize: 6,
+    connectNulls: false,
+    step: s.id === "target" || s.id === "heat" ? "end" : false,
+    sampling: s.id === "temp" || s.id === "humidity" ? "minmax" : undefined,
+    yAxisIndex: s.id === "humidity" ? 1 : s.id === "heat" ? 2 : 0,
+    color: s.color,
+    lineStyle: {
+      width: s.id === "heat" ? 0 : s.id === "humidity" ? 1.5 : 2.4,
+      type: s.id === "target" ? "dashed" : "solid",
+      opacity: s.id === "humidity" ? 0.6 : 1,
+    },
+    markArea: areas[s.id],
+    tooltip: {
+      valueFormatter: (v) =>
+        s.id === "heat" ? (v == null ? "—" : v ? "Oui" : "Non") : s.format(v),
+    },
+  }));
+  chart.data.push({
+    id: "cursor",
+    type: "line",
+    silent: true,
+    showSymbol: false,
+    yAxisIndex: 2,
+    data: [
+      [stamp, 0],
+      [stamp, 1],
+    ],
+    lineStyle: { color: ink, width: 1.5 },
+    endLabel: {
+      show: true,
+      formatter: time(stamp),
+      position: "top",
+      align: stamp - min > (max - min) * 0.8 ? "right" : "left",
+      offset: [0, -10],
+      color: ink,
+      fontSize: 13,
+    },
+    tooltip: { show: false },
+  });
+}
+
+function describe(c, slot, { states, profile, readings, t }) {
+  if (c.alias) return c.alias;
+  const entity = c.entity_id;
+  const id = Array.isArray(entity) ? entity[0] : entity;
+  const label = states[id]?.attributes.friendly_name || id;
+  const state = (v) => ({ on: "actif", off: "inactif" })[v] || String(v);
+  if (id === "schedule.internal") {
+    const expected = c.attribute === "target" ? profile(c.state) : state(c.state);
+    if (c.attribute === "target" && c.state === slot)
+      return "Créneau " + profile(slot) + " actif sur le planning interne";
+    return (
+      "Planning interne · " +
+      expected +
+      " demandé · " +
+      (slot == null ? "plage libre" : c.attribute === "target" ? profile(slot) : "actif")
+    );
+  }
+  if (c.condition === "numeric_state" && label) {
+    const at = (entity) => {
+      const values = readings.get(entity);
+      return values?.[indexAt(values, t)]?.[1];
+    };
+    const reading = c.attribute || c.value_template ? null : at(id);
+    const bound = (v) => at(v) ?? states[v]?.attributes.friendly_name ?? v;
+    const unit = states[id]?.attributes.unit_of_measurement || "";
+    return [
+      label,
+      reading != null ? reading + " " + unit : null,
+      c.above != null ? "> " + bound(c.above) : null,
+      c.below != null ? "< " + bound(c.below) : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  if (c.condition === "state" && label)
+    return label + (c.attribute ? " · " + c.attribute : "") + " · " + state(c.state);
+  return (
+    {
+      and: "Groupe ET",
+      or: "Groupe OU",
+      not: "Groupe NON",
+      template: "Modèle Home Assistant",
+      time: "Horaire",
+      sun: "Soleil",
+      zone: "Zone",
+      device: "Appareil",
+    }[c.condition] ||
+    c.condition ||
+    "Condition Home Assistant"
+  );
+}
+function renderChecks(context, title, items, codes, slot, variant) {
+  const { room, commonRules, s, el, note, icon, profile, temp, button, priority } = context;
+  const group = el("div", "checks", el("h3", "", title));
+  items.forEach((item, j) => {
+    const code = codes[j],
+      held = code === outcome.held || code === outcome.heldUnavailable,
+      match = code === outcome.match || held;
+    const shared = !!item.targets;
+    const applied = match && (variant || (shared
+      ? s.source !== "gap" && s.analysis.base[0] !== "schedule"
+      : s.source === "rule"));
+    const label = held ? "Maintenue"
+      : applied
+      ? variant
+        ? "Retenue"
+        : shared && s.source === "rule" ? "Avant règle locale" : "Appliquée"
+      : match
+        ? item.minimum ? "Minimum atteint" : "Sans anticipation"
+        : code == null
+          ? "Non évaluée"
+          : code === outcome.noSlot
+            ? "Plage libre"
+            : code === outcome.unavailable
+              ? "Indisponible"
+              : "Non retenue";
+    const data = el("div", "rule-info");
+    if (held) {
+      const reason = code === outcome.heldUnavailable ? "Donnée indisponible." : "Conditions non remplies.";
+      data.append(note(reason + " Durée minimale de " + item.min_duration + " min en cours."));
+    } else if (code === outcome.noSlot)
+      data.append(
+        note("Aucun créneau actif pour ce profil."),
+      );
+    else if (code === outcome.unavailable) data.append(note("Entrée indisponible ou condition en erreur."));
+    else if (code == null) data.append(note(codes.at(-1) === outcome.unavailable
+      ? "Une règle précédente a suspendu l’envoi des consignes."
+      : "Évaluation arrêtée à la première correspondance."));
+    else {
+      const conditions = [item.conditions].flat().filter((c) => c.enabled !== false);
+      conditions.forEach((c, k) => {
+        const pass = match || k < code,
+          skipped = !match && k > code;
+        const sign = icon(pass ? "mdi:check" : skipped ? "mdi:minus" : "mdi:close");
+        sign.classList.add(pass ? "pass" : skipped ? "skipped" : "issue");
+        const text = el("span", "", describe(c, slot, context));
+        const result = pass ? "Validée" : skipped ? "Non évaluée" : "Échouée";
+        text.setAttribute("aria-label", result + " · " + text.textContent);
+        data.append(el("div", "outcome", sign, text, skipped ? note(result) : null));
+      });
+      if (match && !variant && item.minimum && s.source === "gap") {
+        data.append(note("La consigne du thermostat est déjà supérieure au minimum."));
+      } else if (match && !variant) {
+        const target = shared ? item.targets[room.id] : item.profil || item.temperature;
+        const action = item.minimum ? "Minimum" : target === null ? "Planning"
+          : typeof target === "string" ? profile(target) : "Température fixe";
+        const [before, after] = shared ? [s.analysis.planned, s.analysis.base[1]] : [s.analysis.base[1], s.target];
+        data.append(
+          el(
+            "div",
+            "outcome",
+            el("span", "spacer", action),
+            el("span", "amount", temp(before) + " → " + temp(after)),
+          ),
+        );
+      }
+    }
+    data.hidden = !match;
+    const trigger = button(variant ? item.name : item.nom, () => {
+      data.hidden = !data.hidden;
+      update();
+    }, priority(variant ? j : (shared ? commonRules : room.rules).indexOf(item)));
+    trigger.className = "rule-button";
+    const result = el("small", applied ? "matched" : "", label);
+    result.slot = "end";
+    const chevron = icon("mdi:chevron-down", "end");
+    const update = () => {
+      trigger.setAttribute("aria-expanded", String(!data.hidden));
+      chevron.icon = data.hidden ? "mdi:chevron-down" : "mdi:chevron-up";
+    };
+    update();
+    trigger.append(result, chevron);
+    group.append(trigger, data);
+  });
+  return group;
+}
+
 export function showAnalysis(panel, room, host, signal, ui) {
   if (!room) return showHeating(panel, host, signal, ui);
   const {
@@ -707,7 +1013,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
     note,
     symbol,
     roomIcon,
-    priority,
     temp,
     profile,
     temperatureColor,
@@ -822,68 +1127,14 @@ export function showAnalysis(panel, room, host, signal, ui) {
   chart.addEventListener("chart-select", (e) => {
     if (Number.isFinite(e.detail?.start)) onSelect(Math.min(e.detail.start, Date.now()));
   });
-  const pointsFor = (id, map) =>
-    Array.from(history.get(id) || [], ([t, s]) => [t, known(s) ? map(s) : null]).sort(
-      (a, b) => a[0] - b[0],
-    );
-  const sequence = (points, until) => {
-    if (!points.length) return points;
-    return [...points, [until, points.at(-1)[1]]];
-  };
-
   function update() {
     if (signal.aborted) return;
     const until = Math.min(end, Date.now());
-    readings = new Map([...inputs].map((id) => [id, pointsFor(id, (s) => numeric(s.s))]));
-    const air = sensors.temperature
-      ? pointsFor(sensors.temperature, (s) => ui.sensorTemperature(s.s, s.a))
-      : pointsFor(room.climate, (s) => numeric(s.a?.current_temperature));
-    const wet = humidity
-      ? pointsFor(humidity, (s) => numeric(s.s))
-      : pointsFor(room.climate, (s) => numeric(s.a?.current_humidity));
-    const activity = pointsFor(room.climate, ui.heatingAction);
     // Keep decision references stable across ambient sensor updates.
-    if (!target) {
-      const decisions = pointsFor(decision, (s) =>
-        s.a?.room_id === room.id ? { ...s.a, source: s.s } : null,
-      );
-      snapshots = decisions.filter(([, s]) => s);
-      events = journalEvents(snapshots);
-      target = [];
-      for (const [t, s] of decisions) {
-        const degrees = s ? numeric(setpoint(s)) : null;
-        const last = target.at(-1)?.[1];
-        if (degrees === last) continue;
-        // ECharts ends a step at the preceding sample when it encounters null.
-        // Hold the last setpoint up to the gap, never across it.
-        if (degrees === null && last != null) target.push([t, last]);
-        target.push([t, degrees]);
-      }
-    }
-    heating = heatWindow(activity, start, until);
-    series = [
-      ["temp", "Température", "#238acf", air, "mdi:thermometer"],
-      ["target", "Consigne", "#e58b25", target, "mdi:thermostat"],
-      ["humidity", "Humidité", "#39aa9a", wet, "mdi:water-percent"],
-      ["heat", "Chauffe", "#e47556", activity, "mdi:fire"],
-    ]
-      .filter(([, , , points]) => points.some(([, v]) => v !== null))
-      .map(([id, name, color, points, glyph]) => ({
-        id,
-        glyph,
-        name,
-        color,
-        points,
-        data: sequence(points, until),
-        format: (v) =>
-          id === "heat"
-            ? durationLabel(heating.heatedMs)
-            : v == null
-              ? "—"
-              : id === "humidity"
-                ? Math.round(v) + " %"
-                : temp(Math.round(v * 10) / 10),
-      }));
+    if (!target) ({ target, snapshots, events } = projectDecisions(history, decision, room.id));
+    ({ readings, series, heating } = projectSeries(history, {
+      room, sensors, humidity, inputs, target, start, until, ui,
+    }));
     if (series.length && series.every((s) => hidden.has(s.id))) hidden.clear();
     const i = selected === null ? events.length - 1 : indexAt(events, selected);
     const lastPage = Math.floor(Math.max(0, events.length - 1) / pageSize);
@@ -931,7 +1182,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
           return b;
         }),
       );
-      renderChart(stamp);
+      renderChart(chart, series.filter((s) => !hidden.has(s.id)), { stamp, heating, start, end, time });
     }
     // Ambient samples should not rebuild the journal or collapse an open rule.
     const current = selected === null ? snapshots.at(-1) : snapshots[indexAt(snapshots, stamp)];
@@ -943,110 +1194,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
     renderDecision(i, current);
   }
 
-  function renderChart(stamp) {
-    const visible = series.filter((s) => !hidden.has(s.id));
-    const heat = visible.find((s) => s.id === "heat");
-    const areas = heatingAreas(
-      heat ? heating.spans : [],
-      visible.find((s) => s.id === "target")?.points ?? [],
-      heat?.color,
-    );
-    const max = Math.min(end, Date.now());
-    const min = Math.max(start, Math.min(max - 3600000, ...visible.map((s) => s.points[0][0])));
-    const ink = "#788b98";
-    const humidities = visible.find((s) => s.id === "humidity")?.points;
-    const lower = humidities?.reduce((v, [, n]) => (n == null ? v : Math.min(v, n)), 100);
-    const upper = humidities?.reduce((v, [, n]) => (n == null ? v : Math.max(v, n)), 0);
-    const labels = { hideOverlap: true, fontSize: 13 };
-    chart.options = {
-      animation: false,
-      useUTC: true,
-      grid: { top: 23, bottom: 9, left: 6, right: 7, containLabel: true },
-      xAxis: {
-        type: "time",
-        min,
-        max,
-        axisLabel: { ...labels, formatter: time },
-        axisPointer: { label: { formatter: ({ value }) => time(value) } },
-        splitNumber: 6,
-      },
-      yAxis: [
-        {
-          type: "value",
-          scale: true,
-          axisLabel: { ...labels, formatter: "{value} °C" },
-          splitNumber: 4,
-          minInterval: 0.5,
-          min: ({ min }) => Math.floor(min - 0.4),
-          max: ({ max }) => Math.ceil(max + 0.4),
-          show: visible.some((s) => s.id === "target" || s.id === "temp"),
-        },
-        {
-          type: "value",
-          scale: true,
-          axisLabel: { ...labels, formatter: "{value} %" },
-          minInterval: 1,
-          min: lower == null ? 0 : Math.max(0, Math.floor(lower - 4)),
-          max: upper == null ? 100 : Math.min(100, Math.ceil(upper + 4)),
-          splitNumber: 3,
-          splitLine: { show: false },
-          show: visible.some((s) => s.id === "humidity"),
-        },
-        { type: "value", show: false, min: 0, max: 1 },
-      ],
-      tooltip: {
-        trigger: "axis",
-        confine: true,
-        axisPointer: { type: "line" },
-        order: "seriesAsc",
-      },
-    };
-    chart.data = visible.map((s) => ({
-      id: s.id,
-      name: s.name,
-      type: "line",
-      data: s.data,
-      showSymbol: s.id !== "heat" && s.points.length === 1,
-      symbolSize: 6,
-      connectNulls: false,
-      step: s.id === "target" || s.id === "heat" ? "end" : false,
-      sampling: s.id === "temp" || s.id === "humidity" ? "minmax" : undefined,
-      yAxisIndex: s.id === "humidity" ? 1 : s.id === "heat" ? 2 : 0,
-      color: s.color,
-      lineStyle: {
-        width: s.id === "heat" ? 0 : s.id === "humidity" ? 1.5 : 2.4,
-        type: s.id === "target" ? "dashed" : "solid",
-        opacity: s.id === "humidity" ? 0.6 : 1,
-      },
-      markArea: areas[s.id],
-      tooltip: {
-        valueFormatter: (v) =>
-          s.id === "heat" ? (v == null ? "—" : v ? "Oui" : "Non") : s.format(v),
-      },
-    }));
-    chart.data.push({
-      id: "cursor",
-      type: "line",
-      silent: true,
-      showSymbol: false,
-      yAxisIndex: 2,
-      data: [
-        [stamp, 0],
-        [stamp, 1],
-      ],
-      lineStyle: { color: ink, width: 1.5 },
-      endLabel: {
-        show: true,
-        formatter: time(stamp),
-        position: "top",
-        align: stamp - min > (max - min) * 0.8 ? "right" : "left",
-        offset: [0, -10],
-        color: ink,
-        fontSize: 13,
-      },
-      tooltip: { show: false },
-    });
-  }
   function name(s) {
     if (s.source === "disabled") return sources.disabled;
     if (s.source === "forced") return sources.forced + " · " + (s.profile_name || profile(s.profile));
@@ -1105,141 +1252,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
       el("div", "detail-heading", el("h2", "", "Journal des décisions"), pages),
       el("ha-list-nav", "", ...entries),
     );
-  }
-  function describe(c, slot, t) {
-    if (c.alias) return c.alias;
-    const entity = c.entity_id;
-    const id = Array.isArray(entity) ? entity[0] : entity;
-    const label = panel.ha.states[id]?.attributes.friendly_name || id;
-    const state = (v) => ({ on: "actif", off: "inactif" })[v] || String(v);
-    if (id === "schedule.internal") {
-      const expected = c.attribute === "target" ? profile(c.state) : state(c.state);
-      if (c.attribute === "target" && c.state === slot)
-        return "Créneau " + profile(slot) + " actif sur le planning interne";
-      return (
-        "Planning interne · " +
-        expected +
-        " demandé · " +
-        (slot == null ? "plage libre" : c.attribute === "target" ? profile(slot) : "actif")
-      );
-    }
-    if (c.condition === "numeric_state" && label) {
-      const at = (entity) => {
-        const values = readings.get(entity);
-        return values?.[indexAt(values, t)]?.[1];
-      };
-      const reading = c.attribute || c.value_template ? null : at(id);
-      const bound = (v) => at(v) ?? panel.ha.states[v]?.attributes.friendly_name ?? v;
-      const unit = panel.ha.states[id]?.attributes.unit_of_measurement || "";
-      return [
-        label,
-        reading != null ? reading + " " + unit : null,
-        c.above != null ? "> " + bound(c.above) : null,
-        c.below != null ? "< " + bound(c.below) : null,
-      ]
-        .filter(Boolean)
-        .join(" ");
-    }
-    if (c.condition === "state" && label)
-      return label + (c.attribute ? " · " + c.attribute : "") + " · " + state(c.state);
-    return (
-      {
-        and: "Groupe ET",
-        or: "Groupe OU",
-        not: "Groupe NON",
-        template: "Modèle Home Assistant",
-        time: "Horaire",
-        sun: "Soleil",
-        zone: "Zone",
-        device: "Appareil",
-      }[c.condition] ||
-      c.condition ||
-      "Condition Home Assistant"
-    );
-  }
-  function checks(title, items, codes, t, slot, s, variant) {
-    const group = el("div", "checks", el("h3", "", title));
-    items.forEach((item, j) => {
-      const code = codes[j],
-        held = code === outcome.held || code === outcome.heldUnavailable,
-        match = code === outcome.match || held;
-      const shared = !!item.targets;
-      const applied = match && (variant || (shared
-        ? s.source !== "gap" && s.analysis.base[0] !== "schedule"
-        : s.source === "rule"));
-      const label = held ? "Maintenue"
-        : applied
-        ? variant
-          ? "Retenue"
-          : shared && s.source === "rule" ? "Avant règle locale" : "Appliquée"
-        : match
-          ? item.minimum ? "Minimum atteint" : "Sans anticipation"
-          : code == null
-            ? "Non évaluée"
-            : code === outcome.noSlot
-              ? "Plage libre"
-              : code === outcome.unavailable
-                ? "Indisponible"
-                : "Non retenue";
-      const data = el("div", "rule-info");
-      if (held) {
-        const reason = code === outcome.heldUnavailable ? "Donnée indisponible." : "Conditions non remplies.";
-        data.append(note(reason + " Durée minimale de " + item.min_duration + " min en cours."));
-      } else if (code === outcome.noSlot)
-        data.append(
-          note("Aucun créneau actif pour ce profil."),
-        );
-      else if (code === outcome.unavailable) data.append(note("Entrée indisponible ou condition en erreur."));
-      else if (code == null) data.append(note(codes.at(-1) === outcome.unavailable
-        ? "Une règle précédente a suspendu l’envoi des consignes."
-        : "Évaluation arrêtée à la première correspondance."));
-      else {
-        const conditions = [item.conditions].flat().filter((c) => c.enabled !== false);
-        conditions.forEach((c, k) => {
-          const pass = match || k < code,
-            skipped = !match && k > code;
-          const sign = icon(pass ? "mdi:check" : skipped ? "mdi:minus" : "mdi:close");
-          sign.classList.add(pass ? "pass" : skipped ? "skipped" : "issue");
-          const text = el("span", "", describe(c, slot, t));
-          const result = pass ? "Validée" : skipped ? "Non évaluée" : "Échouée";
-          text.setAttribute("aria-label", result + " · " + text.textContent);
-          data.append(el("div", "outcome", sign, text, skipped ? note(result) : null));
-        });
-        if (match && !variant && item.minimum && s.source === "gap") {
-          data.append(note("La consigne du thermostat est déjà supérieure au minimum."));
-        } else if (match && !variant) {
-          const target = shared ? item.targets[room.id] : item.profil || item.temperature;
-          const action = item.minimum ? "Minimum" : target === null ? "Planning"
-            : typeof target === "string" ? profile(target) : "Température fixe";
-          const [before, after] = shared ? [s.analysis.planned, s.analysis.base[1]] : [s.analysis.base[1], s.target];
-          data.append(
-            el(
-              "div",
-              "outcome",
-              el("span", "spacer", action),
-              el("span", "amount", temp(before) + " → " + temp(after)),
-            ),
-          );
-        }
-      }
-      data.hidden = !match;
-      const trigger = button(variant ? item.name : item.nom, () => {
-        data.hidden = !data.hidden;
-        update();
-      }, priority(variant ? j : (shared ? panel.saved.common_rules : room.rules).indexOf(item)));
-      trigger.className = "rule-button";
-      const result = el("small", applied ? "matched" : "", label);
-      result.slot = "end";
-      const chevron = icon("mdi:chevron-down", "end");
-      const update = () => {
-        trigger.setAttribute("aria-expanded", String(!data.hidden));
-        chevron.icon = data.hidden ? "mdi:chevron-down" : "mdi:chevron-up";
-      };
-      update();
-      trigger.append(result, chevron);
-      group.append(trigger, data);
-    });
-    return group;
   }
   function renderDecision(i, snapshot) {
     const active = events[i] ?? snapshot;
@@ -1330,12 +1342,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
     } else if (s.source === "forced") {
       body.push(note("Le profil forcé est prioritaire sur le planning et les règles."));
     } else if (a && (a.definition === info.definition || (!a.common && a.definition === info.local_definition))) {
+      const proof = { ...ui, states: panel.ha.states, readings, room, commonRules: panel.saved.common_rules, t, s };
       if (room.plans.length > 1)
-        body.push(checks("Variantes", room.plans.slice(1), a.variants, t, a.standard, s, true));
+        body.push(renderChecks(proof, "Variantes", room.plans.slice(1), a.variants, a.standard, true));
       if (a.base && a.common && common.length)
-        body.push(checks("Règles communes", common, a.common, t, a.slot, s, false));
+        body.push(renderChecks(proof, "Règles communes", common, a.common, a.slot, false));
       if (a.base && local.length && a.rules?.length)
-        body.push(checks("Règles par ordre de priorité", local, a.rules, t, a.slot, s, false));
+        body.push(renderChecks(proof, "Règles par ordre de priorité", local, a.rules, a.slot, false));
       if (a.base && (!a.common || !common.length) && !local.length)
         body.push(el("div", "checks", note(sources[s.source] || name(s))));
     } else

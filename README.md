@@ -116,7 +116,7 @@ Dans **Donnée indisponible**, choisissez entre **Passer à la règle suivante**
 
 ### Comment la consigne est choisie
 
-En Auto, la première ligne applicable de ce tableau a la priorité. Un minimum relève une consigne plus basse. Sur une plage libre sans autre consigne, le minimum est comparé au réglage du thermostat.
+En Auto, une ouverture confirmée reste prioritaire. Après le maintien éventuel, une donnée obligatoire indisponible suspend aussi l’envoi du profil forcé. Lorsque les données le permettent, la première ligne applicable du tableau a la priorité. Un minimum relève une consigne plus basse. Sur une plage libre sans autre consigne, le minimum est comparé au réglage du thermostat.
 
 | Priorité | Situation | Consigne |
 |---|---|---|
@@ -147,6 +147,8 @@ Les boutons **−** et **+** règlent directement la consigne affichée sur la c
 Si la consigne indiquée par le thermostat diffère de celle affichée en grand, une pastille bleue avec une horloge précise le réglage de la vanne, par exemple **Vanne à 18,5 °C**. Elle disparaît dès que les deux consignes concordent.
 
 En **Auto**, l’icône de la pièce est verte au repos. Pendant la chauffe ou le préchauffage, un cercle orange entoure l’icône et une flamme accompagne la mention **En chauffe** sous le nom de la pièce. Si une pastille occupe cette ligne, la flamme apparaît sur l’icône. L’icône reste grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
+
+Le passage en **Manuel** peut avoir lieu avant que Home Assistant signale un échec de l’appel au thermostat. La vanne peut encore répondre. Vérifiez le mode et la consigne relevée, puis sélectionnez **Auto** pour reprendre le suivi si nécessaire. Avec une durée indéfinie, la pièce peut rester en Manuel après cet échec.
 
 ### Durée d’une consigne manuelle
 

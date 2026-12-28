@@ -1,6 +1,8 @@
 """Black-box controller regressions using HA's event bus and a simulated valve."""
 
+import asyncio
 import json
+import threading
 import time
 from copy import deepcopy
 from datetime import timedelta
@@ -646,3 +648,105 @@ async def test_joint_idle_and_setpoint_echo_keeps_inertia(climate_server):
     assert model.summary()["gain"] == pytest.approx(0.3)
     assert model.summary()["lag"] == 10
     assert model.summary()["overshoot"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation", ["replace", "rollback", "profile", "outdoor", "force", "pause", "mode"]
+)
+async def test_cancel_during_journal_write(
+    rig, config, tmp_path, monkeypatch, operation
+):
+    """Cancellation waits for the real worker and any restore or activation."""
+    hass, journal, *_ = rig
+    (tmp_path / ".storage").mkdir(exist_ok=True)
+    manager = Manager(hass, "cancel")
+    await manager.load()
+    await manager.start()
+    release = threading.Event()
+    started = asyncio.Event()
+    original = manager_module.save_json
+    loop = asyncio.get_running_loop()
+    try:
+        await manager.replace(0, config)
+        await hass.async_block_till_done()
+        old = manager.ctrl
+        assert orders(journal) == ["set_temperature"]
+        journal.clear()
+        candidate = deepcopy(config)
+        candidate["rooms"].append(
+            dict(config["rooms"][0], id="new", name="Autre", climate="climate.new")
+        )
+        hass.states.async_set(
+            "climate.new", "heat", dict(hass.states.get("climate.office").attributes)
+        )
+
+        def write(*args, **kwargs):
+            if not release.is_set():
+                loop.call_soon_threadsafe(started.set)
+                assert release.wait(5)
+                if operation == "rollback":
+                    raise OSError("no space")
+            original(*args, **kwargs)
+
+        async def edit():
+            async with manager.lock:
+                match operation:
+                    case "profile":
+                        await manager.set_temperature("office", "home", 21)
+                    case "outdoor":
+                        await manager.replace(
+                            1, dict(config, outdoor_temperature_sensor="sensor.air")
+                        )
+                    case "force":
+                        await old.async_force("office", "night")
+                    case "pause":
+                        await old.async_enable(False)
+                    case "mode":
+                        await old.async_mode("office", True)
+                    case _:
+                        await manager.replace(1, candidate)
+
+        monkeypatch.setattr(manager_module, "save_json", write)
+        task = asyncio.create_task(edit())
+        await asyncio.wait_for(started.wait(), 5)
+        for _ in range(2):
+            task.cancel()
+            await asyncio.sleep(0)
+            assert manager.lock.locked() and manager._writes.locked()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await hass.async_block_till_done()
+        restored = Manager(hass, "cancel")
+        await restored.load()
+        assert manager.active and manager.ctrl._active
+        assert restored.config == manager.config
+        assert restored.memory == manager.memory
+        assert restored.ctrl.enabled == manager.ctrl.enabled == (operation != "pause")
+        assert (
+            restored.ctrl.forced
+            == manager.ctrl.forced
+            == ({"office": "night"} if operation == "force" else {})
+        )
+        assert manager.ctrl.status["office"]["manual"] == (operation == "mode")
+        assert (
+            restored.revision
+            == manager.revision
+            == (2 if operation in ("replace", "profile", "outdoor") else 1)
+        )
+        assert len(manager.ctrl._listeners) == 2
+        if old is not manager.ctrl:
+            assert not old._active and not old._listeners
+        if operation == "replace":
+            assert manager.config == candidate
+            assert "sent" in restored.memory["new"]
+            assert (
+                orders(journal) == ["set_temperature"]
+                and journal[-1][1]["entity_id"] == "climate.new"
+            )
+        elif operation == "rollback":
+            assert manager.config == config and not orders(journal)
+    finally:
+        release.set()
+        await manager.stop()

@@ -24,7 +24,31 @@ def test_reject_unsupported_storage(version):
 
 
 @pytest.mark.asyncio
-async def test_bad_journal_is_never_replaced(conditions_hass):
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"order": {"hvac_mode": "heat"}},
+        {"echoes": []},
+        {"echoes": [{"echo": {"hvac_mode": "off"}, "until": 20}] * 2},
+        {
+            "echoes": [
+                {"echo": {"hvac_mode": "off"}, "until": 20},
+                {"echo": {"hvac_mode": "heat", "temperature": 17}, "until": True},
+            ]
+        },
+        {
+            "echoes": [
+                {"echo": {"hvac_mode": "off"}, "until": 20},
+                {
+                    "echo": {"hvac_mode": "heat", "temperature": 17},
+                    "until": 30,
+                    "extra": 1,
+                },
+            ]
+        },
+    ],
+)
+async def test_bad_journal_is_never_replaced(conditions_hass, record):
     hass = conditions_hass
     manager = Manager(hass, "invalid")
     data = {
@@ -33,7 +57,7 @@ async def test_bad_journal_is_never_replaced(conditions_hass):
         "enabled": False,
         "forced": {},
         "config": mode_config(room(0)),
-        "memory": {"room_0": {"order": {"hvac_mode": "heat"}}},
+        "memory": {"room_0": record},
     }
     await hass.async_add_executor_job(lambda: manager.path.parent.mkdir(exist_ok=True))
     await hass.async_add_executor_job(manager.path.write_text, json.dumps(data))

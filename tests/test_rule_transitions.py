@@ -1,5 +1,6 @@
 """Cross-check rule priority, manual overrides and empty schedule transitions."""
 
+import json
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -265,14 +266,15 @@ async def test_min_duration_and_higher_priority(conditions_hass, scope):
 
         hass.states.async_set("input_boolean.priority", "off")
         hass.states.async_set("input_boolean.dry", "on")
-        assert group.select(hass.states.get, "idle", MONDAY.timestamp())
+        selected, blocked = group.select(hass.states.get, "idle", MONDAY.timestamp())
+        assert selected["nom"] == "Séchage" and not blocked
         assert group.hold is None
         assert at(0) == 19
         hass.states.async_set("input_boolean.dry", "off")
         assert at(2) == 19
         hass.states.async_set("input_boolean.priority", "on")
         assert (
-            group.select(hass.states.get, "idle", MONDAY.timestamp())["nom"]
+            group.select(hass.states.get, "idle", MONDAY.timestamp())[0]["nom"]
             == "Prioritaire"
         )
         assert group.hold is not None
@@ -284,3 +286,42 @@ async def test_min_duration_and_higher_priority(conditions_hass, scope):
         hass.states.async_set("input_boolean.dry", "off")
         assert at(14) == 19
         assert at(15) == 18
+
+
+async def test_restart_with_multiple_cancelled_orders(climate_server, monkeypatch):
+    hass, entry, _ = climate_server
+    now = dt_util.now().replace(microsecond=0) + timedelta(days=1)
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    r = dict(setup_rooms(hass)[0], rules=[])
+    orders = log_orders(hass)
+    manager = entry.runtime_data
+    await manager.replace(0, {"rooms": [r], "common_rules": []})
+    for target in (19, 20, 21):
+        await manager.set_temperature(r["id"], "idle", target)
+        now += timedelta(seconds=10)
+    await hass.async_block_till_done()
+    raw = json.loads(await hass.async_add_executor_job(manager.path.read_text))
+    record = raw["memory"][r["id"]]
+    assert set(record) == {
+        "echo",
+        "until",
+        "order",
+        "previous",
+        "before",
+        "sent",
+        "step",
+    }
+    assert record["echo"]["temperature"] == 20
+    assert raw["older_echoes"][r["id"]][0]["echo"]["temperature"] == 19
+    assert orders == [19, 20, 21]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    ctrl = entry.runtime_data.ctrl
+    hass.states.async_set(
+        r["climate"],
+        "heat",
+        dict(hass.states.get(r["climate"]).attributes, temperature=19),
+    )
+    await hass.async_block_till_done()
+    assert not ctrl.status[r["id"]]["manual"] and orders == [19, 20, 21]

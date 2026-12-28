@@ -118,7 +118,11 @@ def register(hass):
         "reset_learning": learning_fields,
         "recalculate_learning": learning_fields,
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
-        "mode": {probatio.Required("room_id"): str, probatio.Required("manual"): bool},
+        "mode": {
+            probatio.Required("room_id"): str,
+            probatio.Required("manual"): bool,
+            probatio.Optional("revision"): int,
+        },
         "manual_temperature": {
             probatio.Required("room_id"): str,
             probatio.Required("revision"): int,
@@ -236,6 +240,10 @@ async def handle(hass, connection, msg):
                 if action == "save":
                     await manager.replace(msg["revision"], msg["config"])
                 elif action == "mode":
+                    if "revision" in msg and msg["revision"] != manager.revision:
+                        raise ValueError(
+                            "Configuration modifiée. Actualisez le panneau."
+                        )
                     await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
                 result = _panel_state(manager, user)
         if action == "recalculate_learning":
@@ -252,13 +260,24 @@ async def handle(hass, connection, msg):
         elif action == "manual_temperature":
             # The controller handles this user service call like any other
             # manual override. Only the device state confirms the new target.
-            await hass.services.async_call(
-                "climate",
-                "set_temperature",
-                command,
-                blocking=True,
-                context=connection.context(msg),
-            )
+            try:
+                await hass.services.async_call(
+                    "climate",
+                    "set_temperature",
+                    command,
+                    blocking=True,
+                    context=connection.context(msg),
+                )
+            except Unauthorized:
+                raise
+            except HomeAssistantError, OSError, ValueError, TypeError, KeyError:
+                _LOGGER.exception("Manual temperature service failed")
+                connection.send_error(
+                    msg["id"],
+                    "service_failed",
+                    "Échec de l’appel au thermostat. Vérifiez le mode et la consigne relevée.",
+                )
+                return
             result = None
         elif action == "export_rule":
             result = {

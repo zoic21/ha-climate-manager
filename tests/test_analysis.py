@@ -105,6 +105,10 @@ async def test_history(climate_server, monkeypatch, engine, width):
     record("climate.room_1", "heat", {"hvac_action": "heating"}, 600)
     record("climate.room_1", "heat", {"hvac_action": "idle"}, 660)
     record("climate.room_1", "unavailable", {}, 720)
+    record("climate.room_3", "heat", {"hvac_action": "heating"}, 600)
+    record("climate.room_3", "unavailable", {}, 600.25)
+    record("climate.room_4", "heat", {"hvac_action": "idle"}, 600)
+    record("climate.room_4", "unavailable", {}, 601)
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
 
@@ -196,6 +200,12 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(rows.first.locator(".heating")).to_have_count(2)
         await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
+        await expect(rows.nth(3).locator(".totals strong")).to_have_text("< 1 min")
+        await expect(rows.nth(3).locator(".totals small")).to_have_text("100 %")
+        await expect(rows.nth(4).locator(".totals strong")).to_have_text("0 h 00")
+        await expect(panel.locator(".heat-view .legend")).to_contain_text(
+            "% du temps connu"
+        )
         await rows.first.locator(".heat-track").click()
         await panel.locator("ha-chart-base").wait_for()
         await expect(panel.locator(".thermal")).to_be_visible()
@@ -317,6 +327,13 @@ async def test_history(climate_server, monkeypatch, engine, width):
         # A single click opens HA's calendar, including on mobile. Cancelling
         # must preserve the current history stream and the selected decision.
         date_input = panel.locator(".dates ha-date-input")
+        visible = await date_input.bounding_box()
+        arrows = panel.locator(".dates > ha-icon-button")
+        await expect(arrows).to_have_count(2)
+        for arrow in await arrows.all():
+            rect = await arrow.bounding_box()
+            assert min(rect["width"], rect["height"]) >= 44
+            assert abs(rect["y"] + rect["height"] / 2 - (visible["y"] + 28)) <= 1
         await date_input.click()
         picker = page.locator("ha-dialog-date-picker")
         calendar = picker.locator("calendar-date")

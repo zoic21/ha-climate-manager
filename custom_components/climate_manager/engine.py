@@ -103,7 +103,6 @@ class Rules:
         self.items = items
         self.hold = None
         self.codes = []
-        self.missing = False
 
     def select(self, get_state, slot, stamp, deadlines=None):
         """Previewing a slot must never start, cancel or extend a live hold."""
@@ -136,8 +135,8 @@ class Rules:
                 selected = rule
                 break
         if not preview:
-            self.codes, self.hold, self.missing = codes, hold, missing
-        return selected
+            self.codes, self.hold = codes, hold
+        return selected, missing
 
 
 class Planner:
@@ -279,6 +278,27 @@ class Planner:
                 change, following = boundary, next_slots[0]
         return plan, slot, change, following
 
+    def _allows_lead(self, get_state, following, due, status, *, heating):
+        """Use known hold deadlines at the boundary, with current external inputs."""
+        common, blocked = self.common.select(get_state, following, due)
+        if blocked or common:
+            return False
+        local, blocked = self.local.select(get_state, following, due)
+        if blocked or not local:
+            return not blocked
+        if not heating:
+            return False
+        target = status["next_target"]
+        future = self.strategy.decide(
+            self.room["profiles"],
+            "schedule",
+            status["next_profile"],
+            target,
+            local,
+            None,
+        )
+        return future.base_target == target
+
     def _preheat(self, now, get_state, predict, change, following, status, deadlines):
         """Start early only for the next scheduled rise, subject to future rules."""
         stamp = now.timestamp()
@@ -291,16 +311,9 @@ class Planner:
         if stamp < due - limit:
             deadlines.append(due - limit)
             return None
-        if self.common.select(get_state, following, stamp):
+        if not self._allows_lead(get_state, following, due, status, heating=True):
             return None
         profile, target = status["next_profile"], status["next_target"]
-        rule = self.local.select(get_state, following, stamp)
-        if rule:
-            future = self.strategy.decide(
-                room["profiles"], "schedule", profile, target, rule, None
-            )
-            if future.base_target != target:
-                return None
         deadlines.append((int(stamp) // 300 + 1) * 300)
         info = predict(room, stamp, due, target, limit)
         status["preheat"] = info
@@ -351,7 +364,7 @@ class Planner:
             "contact": None,
             "window": None,
         }
-        common = self.common.select(get_state, slot, stamp, deadlines)
+        common, common_missing = self.common.select(get_state, slot, stamp, deadlines)
         self.common_name = common["nom"] if common else None
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
@@ -371,15 +384,15 @@ class Planner:
                 profile, target = candidate, value
                 source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
-        if self.common.missing:
+        if common_missing:
             self.local.hold = None
             self.local.codes = []
         else:
-            match = self.local.select(get_state, slot, stamp, deadlines)
-        if self.common.missing or self.local.missing:
+            match, local_missing = self.local.select(get_state, slot, stamp, deadlines)
+        if common_missing or local_missing:
             status["error"] = status["error"] or (
                 "Donnée de règle commune indisponible"
-                if self.common.missing
+                if common_missing
                 else "Condition de la pièce indisponible"
             )
             Decision("pending").publish(status)
@@ -440,11 +453,9 @@ class Planner:
                 deadlines.append(window)
             else:
                 deadlines.append((int(stamp) // 300 + 1) * 300)
-                if (
-                    not self.common.select(get_state, following, stamp)
-                    and not self.local.select(get_state, following, stamp)
-                    and stop(room, stamp, change, target, next_target)
-                ):
+                if self._allows_lead(
+                    get_state, following, change.timestamp(), status, heating=False
+                ) and stop(room, stamp, change, target, next_target):
                     decision = Decision(
                         "prestop",
                         next_profile,
@@ -476,15 +487,31 @@ def manual_hold(memory, now, duration, auto_target):
     }, until
 
 
-def _late_echo(memory, now):
-    """Remember only a cancelled order's value and original confirmation limit."""
-    if "sent" in memory:
-        until = memory["sent"] + CHECKS[-1]
-        if now < until:
-            return {"echo": memory["order"], "until": until}
-    if now < memory.get("until", 0):
-        return {"echo": memory["echo"], "until": memory["until"]}
-    return {}
+def _live_echoes(memory, now):
+    """Filter independently, including older journals with a single echo."""
+    if "echo" in memory:
+        if now < memory["until"]:
+            return [{"echo": memory["echo"], "until": memory["until"]}]
+        return []
+    return [item for item in memory.get("echoes", ()) if now < item["until"]]
+
+
+def _echo_record(echoes):
+    """Keep the original journal shape whenever one watch suffices."""
+    if len(echoes) == 1:
+        return echoes[0]
+    return {"echoes": echoes} if echoes else {}
+
+
+def _late_echo(memory, echoes, now, target=None):
+    """Only sent commands have a deadline. Returning to a target cancels its watch."""
+    if "sent" in memory and (until := memory["sent"] + CHECKS[-1]) > now:
+        echoes = [item for item in echoes if item["echo"] != memory["order"]]
+        echoes.append({"echo": memory["order"], "until": until})
+    echoes = [item for item in echoes if item["echo"] != target]
+    if not echoes:
+        return {}, None
+    return _echo_record(echoes), min(item["until"] for item in echoes)
 
 
 def control(
@@ -498,17 +525,22 @@ def control(
     target = status["command"]
     # End the previous order, including its retries. A free interval has no
     # expected valve setting against which to detect a manual override.
+    echoes = _live_echoes(memory, now)
     if status.get("source") == "gap" and not memory.get("manual"):
-        echo = _late_echo(memory, now)
-        return echo, None, echo.get("until")
+        echo, wake = _late_echo(memory, echoes, now)
+        return echo, None, wake
+    if len(echoes) != len(memory.get("echoes", ())) + ("echo" in memory):
+        memory = {
+            k: v for k, v in memory.items() if k not in ("echo", "until", "echoes")
+        }
+        memory.update(_echo_record(echoes))
     old = memory.get("order")
     pending = "sent" in memory
-    watching = "until" in memory and now < memory["until"]
     divergent = (
         actual is not None
         and old is not None
         and actual != old
-        and not (watching and actual == memory["echo"])
+        and not any(actual == item["echo"] for item in echoes)
         and (
             not pending
             or actual
@@ -520,7 +552,7 @@ def control(
         )
     )
     if resume and (not pending or divergent):
-        memory, old, pending = {}, None, False
+        memory, old, pending, echoes = {}, None, False, []
     elif divergent or memory.get("manual"):
         hold, until = manual_hold(memory, now, duration, auto_target)
         if hold is not None:
@@ -551,11 +583,9 @@ def control(
         if actual != target and elapsed < 1800:
             status["error"] = "Ordre non confirmé après 120 s"
             return memory, None, memory["sent"] + 1800
-    echo = _late_echo(memory, now)
-    if echo.get("echo") == target:
-        echo = {}
+    echo, wake = _late_echo(memory, echoes, now, target)
     if actual == target:
-        return {"order": target, **echo}, None, echo.get("until")
+        return {"order": target, **echo}, None, wake
     return (
         {
             "order": target,

@@ -9,6 +9,7 @@ import pytest
 import yaml
 from benchmark_conditions import room, setup_rooms
 from homeassistant.components import frontend
+from homeassistant.core import Context
 from homeassistant.exceptions import Unauthorized
 from homeassistant.loader import async_get_integration
 
@@ -21,6 +22,7 @@ async def request(hass, action, *, user=None, **kwargs):
     result = asyncio.get_running_loop().create_future()
     conn = SimpleNamespace(
         user=user or SimpleNamespace(is_admin=True),
+        context=lambda _: Context(user_id="tester"),
         async_handle_exception=lambda _, error: result.set_exception(error),
         send_result=lambda _, value: result.set_result(value),
         send_error=lambda _, code, error: result.set_exception(
@@ -398,3 +400,61 @@ async def test_rule_yaml_is_admin_only_and_never_applies_a_draft(climate_server)
         await request(hass, "import_rule", yaml=text, rooms=rooms, room_id="unknown")
     assert manager.config == {"rooms": rooms, "common_rules": []}
     assert manager.revision == 1
+
+
+@pytest.mark.asyncio
+async def test_stale_mode_after_reassignment_and_failed_manual_service(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    first, second = setup_rooms(hass)[:2]
+    first.update(rules=[], manual_duration="indefinite")
+    await manager.replace(0, {"rooms": [first], "common_rules": []})
+    replacement = dict(first, climate=second["climate"])
+    await manager.replace(1, {"rooms": [replacement], "common_rules": []})
+    key = first["id"]
+    guest = SimpleNamespace(
+        is_admin=False, permissions=SimpleNamespace(check_entity=lambda *_: True)
+    )
+    for user in (None, guest):
+        with pytest.raises(ValueError, match="Configuration modifiée"):
+            await request(hass, "mode", room_id=key, manual=True, revision=1, user=user)
+    assert not manager.ctrl.status[key]["manual"]
+
+    async def fail(call):
+        raise ValueError("thermostat")
+
+    hass.services.async_register("climate", "set_temperature", fail)
+    with pytest.raises(ValueError, match="invalid_config"):
+        await request(
+            hass,
+            "manual_temperature",
+            room_id=key,
+            temperature=19,
+            auto_target=17,
+            revision=2,
+        )
+    assert not manager.ctrl.status[key]["manual"]
+    with pytest.raises(ValueError, match="service_failed"):
+        await request(
+            hass,
+            "manual_temperature",
+            room_id=key,
+            temperature=19,
+            auto_target=18,
+            revision=2,
+        )
+    await hass.async_block_till_done()
+    state = manager.ctrl.status[key]
+    assert state["manual"] and state["manual_until"] is None and state["actual"] == 18
+    climate = second["climate"]
+    hass.states.async_set(
+        climate, "heat", dict(hass.states.get(climate).attributes, temperature=19)
+    )
+    await hass.async_block_till_done()
+    state = manager.ctrl.status[key]
+    assert state["manual"] and state["actual"] == 19
+    setup_rooms(hass)
+    reply = await request(
+        hass, "mode", room_id=key, manual=False, revision=2, user=guest
+    )
+    assert not reply["status"][key]["manual"]

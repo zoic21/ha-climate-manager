@@ -684,3 +684,70 @@ async def test_local_minimum_in_gap_does_not_create_a_scheduled_rise(conditions_
         assert decision["target"] == 18 and "preheat" not in decision
     finally:
         planner.conditions.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("minutes", "required", "expected"),
+    [(1, True, "schedule"), (5, True, "preheat"), (1, False, "preheat")],
+)
+async def test_preview_uses_hold_deadline_and_preserves_live_trace(
+    conditions_hass, minutes, required, expected
+):
+    hass = conditions_hass
+    r = dict(room(0), preheat=True)
+    r["plans"][0]["week"][0] = [
+        dict(start=0, end=420, target="idle"),
+        dict(start=420, end=1440, target="home"),
+    ]
+    r["rules"] = [
+        dict(
+            nom="Minimum Éco",
+            minimum=True,
+            temperature=17,
+            min_duration=minutes,
+            conditions=[
+                dict(
+                    condition="state",
+                    entity_id="schedule.internal",
+                    attribute="target",
+                    state="idle",
+                )
+            ],
+        ),
+        dict(
+            nom="Interrompre",
+            required=required,
+            temperature=16,
+            conditions=[
+                dict(condition="state", entity_id="switch.missing", state="on")
+            ],
+        ),
+    ]
+    config = {"rooms": [r], "common_rules": []}
+    validate(config)
+    planner = Planner(config, r)
+    await planner.prepare(hass)
+    try:
+
+        def at(t, forced=None):
+            return planner.evaluate(
+                t, hass.states.get, forced, predict=lambda *_: {"state": "ready"}
+            )[0]
+
+        before = DUE - timedelta(minutes=2)
+        assert at(before)["source"] == expected
+        assert planner.explain()["rules"] == [-1] and planner.local.hold == (
+            0,
+            before.timestamp() + minutes * 60,
+        )
+        hass.states.async_set("switch.missing", "off")
+        assert at(before)["source"] == "preheat"
+        hass.states.async_set("switch.missing", "unavailable")
+        due = at(DUE, "home")
+        if minutes == 1 and required:
+            assert due["source"] == "pending" and due["command"] is None
+        else:
+            assert due["source"] == "forced"
+    finally:
+        planner.conditions.close()

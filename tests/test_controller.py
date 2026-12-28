@@ -521,3 +521,82 @@ async def test_stop_during_journal_write_does_not_count_an_unsent_order(clock):
     assert not calls
     assert "sent" in persisted[0]
     assert ctrl.memory["a"] == persisted[-1] == before
+
+
+@pytest.mark.parametrize("first", [19, "off"])
+def test_distinct_late_echoes_expire_independently(first):
+    memory = {}
+    for now, target in enumerate((first, 20, 21)):
+        memory, sent, wake = cycle(memory, 18, now * 10, target)
+        assert (sent, wake) == (command(target), now * 10 + 30)
+        assert valid_memory(memory, Heating())
+    assert cycle(memory, first, 25, 21)[1:] == (None, 50)
+    assert cycle(memory, first, 50, 21)[1:] == (command(21), 110)
+    assert cycle(memory, first, 120, 21)[0]["manual"]
+    assert not cycle(memory, 20, 120, 21)[0].get("manual")
+    assert cycle(memory, 20, 130, 21)[0]["manual"]
+    gap, sent, wake = cycle(memory, 18, 25, None, source="gap")
+    assert not sent and wake == 120
+    assert cycle(gap, 18, 120, None, source="gap")[2] == 130
+    assert cycle(gap, 18, 140, None, source="gap") == ({}, None, None)
+    again = cycle(memory, 18, 30, first)[0]
+    assert valid_memory(again, Heating()) and len(again["echoes"]) == 2
+    assert cycle(again, 18, 31, None, source="gap")[2] == 130
+
+
+@pytest.mark.asyncio
+async def test_user_beats_echo_and_shutdown_compensates_during_write(clock):
+    ctrl, hass, attrs, calls, _ = clock
+    await ctrl.async_force("a", "night")
+    await ctrl.async_force("a", "home")
+    await hass.async_block_till_done()
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=17),
+        context=Context(user_id="user"),
+    )
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual"]
+    previous = ctrl.memory["a"]
+    started, release = asyncio.Event(), asyncio.Event()
+    journal = []
+
+    async def write():
+        journal.append(ctrl.memory["a"])
+        started.set()
+        await release.wait()
+
+    ctrl.save = write
+    task = asyncio.create_task(ctrl.async_mode("a", False))
+    await asyncio.wait_for(started.wait(), 3)
+    task.cancel()
+    stopped = asyncio.create_task(ctrl.async_stop())
+    await asyncio.sleep(0)
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await stopped
+    await hass.async_block_till_done()
+    assert len(journal) == 2 and journal[-1] == ctrl.memory["a"] == previous
+    assert calls == [17, 21]
+
+
+@pytest.mark.parametrize("value", [7, 16.3, 26])
+def test_legacy_readings_survive_conversion_to_multiple_echoes(value):
+    memory = {
+        "echo": command(value),
+        "until": 90,
+        "order": command(9),
+        "before": command(18),
+        "sent": 1,
+        "step": 0,
+        "previous": command(17),
+        "intermediate": command(15),
+    }
+    assert valid_memory(memory, Heating())
+    result, sent, _ = cycle(memory, 18, 2, 20)
+    assert valid_memory(result, Heating()) and sent == command(20)
+    assert cycle(result, value, 3, 20)[1] is None
+    single = cycle(result, 18, 90, 20)[0]
+    assert valid_memory(single, Heating()) and single["echo"] == command(9)

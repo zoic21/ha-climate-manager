@@ -1002,6 +1002,23 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         ).to_have_count(0)
         assert manager.revision == revision
 
+        if width < 600:
+            add = panel.get_by_role("button", name="Ajouter une règle", exact=True)
+            await add.scroll_into_view_if_needed()
+            assert await panel.evaluate("""p => {
+                const root = p.shadowRoot;
+                const add = [...root.querySelectorAll("ha-icon-button")].find(b => b.label === "Ajouter une règle");
+                const r = add.getBoundingClientRect();
+                const hit = root.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return add === hit || add.contains(hit);
+            }""")
+            await panel.locator(".page").evaluate("n => n.scrollTop = n.scrollHeight")
+            last = panel.get_by_role("button", name=re.compile("^Règles communes")).last
+            await last.focus()
+            await expect(last).to_be_in_viewport(ratio=1)
+            assert (await last.bounding_box())["y"] + (await last.bounding_box())[
+                "height"
+            ] <= (await save.bounding_box())["y"]
         # Nuit is now unused. Removing it only changes the draft.
         await night.click()
         await delete.click()
@@ -2429,7 +2446,7 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         dialog = panel.locator("ha-dialog")
         await dialog.get_by_text("Ne pas appliquer", exact=True).click()
         await page.screenshot(path=tmp_path / "exclude.png")
-        await dialog.get_by_role("button", name="Appliquer").click()
+        await dialog.get_by_role("button", name="Choisir").click()
         await expect(dialog).to_have_count(0)
         await expect(exceptions).to_contain_text("Ne pas appliquer")
 
@@ -2446,14 +2463,14 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await expect(exceptions).to_contain_text("Ne pas appliquer")
         await exceptions.locator("ha-list-item-button").click()
         await dialog.get_by_text("Profil commun · Éco", exact=True).click()
-        await dialog.get_by_role("button", name="Appliquer").click()
+        await dialog.get_by_role("button", name="Choisir").click()
         await expect(dialog).to_have_count(0)
         await expect(exceptions.locator("ha-list-item-button")).to_have_count(0)
         await expect(drawer).to_contain_text("3 pièces sur 3")
         await exceptions.get_by_role("button", name="Ajouter une exception").click()
         await exceptions.locator("ha-dropdown-item").filter(has_text="Bureau 1").click()
         await dialog.get_by_text("Température fixe", exact=True).click()
-        await dialog.get_by_role("button", name="Appliquer").click()
+        await dialog.get_by_role("button", name="Choisir").click()
         await expect(dialog).to_have_count(0)
         await expect(exceptions).to_contain_text("Température fixe · 19 °C")
         await validate.click()
@@ -2688,6 +2705,21 @@ async def test_manual_policy_and_countdown(
         await expect(timer).not_to_have_text(await timer.inner_text())
         await fits(panel, editing=False)
         await page.screenshot(path=tmp_path / "countdown.png")
+        await panel.evaluate("""p => {
+            p.navigate(1,0);
+            p.edit(() => p.config.rooms[0].profiles.home.temperature = 22);
+            p.navigate(0);
+        }""")
+        await expect(timer).to_have_text(re.compile(r"4[45] min \d+ s"))
+        await expect(timer).not_to_have_text(await timer.inner_text())
+        await expect(card.locator(".mode")).to_have_js_property("disabled", True)
+        await expect(card.locator(".timeline")).to_have_count(0)
+        await timer.evaluate("t => t.dataset.until = 0")
+        await expect(timer).to_be_hidden()
+        await panel.evaluate("p => p.reload()")
+        await panel.get_by_role("button", name="Abandonner").click()
+        await expect(timer).to_be_visible()
+        await expect(card.locator(".mode")).to_have_js_property("disabled", False)
         await card.locator(".mode").click()
         await expect(timer).to_have_count(0)
         await browser.close()
@@ -3059,4 +3091,369 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
         assert manager.config["rooms"][0]["rules"] == [*rooms[0]["rules"], local]
         assert manager.config["common_rules"] == [updated]
         assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_configuration_scope_and_delayed_notifications(
+    climate_server, monkeypatch
+):
+    """Use real saves and the subscription while the panel is awaiting another reply."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:1]
+    rule = dict(
+        nom="Test",
+        conditions=[dict(condition="state", entity_id="switch.plug_0", state="on")],
+        targets={"room_0": "home"},
+    )
+    await manager.replace(0, {"rooms": rooms, "common_rules": [rule]})
+    await hass.async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = await browser.new_page(
+            viewport={"width": 1440, "height": 920}, service_workers="block"
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url, path="/config")
+        dialog = panel.locator("ha-dialog")
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        await panel.evaluate("""p => {
+            window.outdoor = value => p.main.querySelector("ha-form").dispatchEvent(
+                new CustomEvent("value-changed", {detail:{value:{outdoor_temperature_sensor:value}}}));
+            p.ruleEditor(null, 0);
+            outdoor("sensor.exterieur");
+        }""")
+        assert await panel.evaluate("p => p.dirty && !p.detail.modified")
+        await panel.evaluate("p => p.closeDetail()")
+        await expect(save).to_be_visible()
+        assert (
+            await panel.evaluate("p => p.config.outdoor_temperature_sensor")
+            == "sensor.exterieur"
+        )
+        await panel.evaluate("p => {p.ruleEditor(null, 0); outdoor('sensor.air')}")
+        await (
+            panel.locator(".drawer")
+            .get_by_role("textbox", name="Nom de la règle")
+            .fill("Partagée")
+        )
+        await (
+            panel.locator(".drawer")
+            .get_by_role("button", name="Valider", exact=True)
+            .click()
+        )
+        await expect(save).to_be_visible()
+        assert manager.revision == 1
+        await save.click()
+        await expect(panel).to_have_js_property("revision", 2)
+        assert not await panel.evaluate("p => p.conflict || p.dirty")
+        assert manager.config["outdoor_temperature_sensor"] == "sensor.air"
+        assert manager.config["common_rules"][0]["nom"] == "Partagée"
+        await panel.evaluate("""p => {
+            p.navigate(4);
+            p.ruleEditor(null, 0);
+        }""")
+        await (
+            panel.locator(".drawer")
+            .get_by_role("textbox", name="Nom de la règle")
+            .fill("Perdue")
+        )
+        await panel.get_by_role("button", name="Importer YAML").click()
+        await dialog.get_by_role("button", name="Annuler").click()
+        await expect(dialog).to_have_count(0)
+        assert await panel.evaluate("p => p.detail.modified")
+        await panel.get_by_role("button", name="Importer YAML").click()
+        async with page.expect_file_chooser() as chooser:
+            await dialog.get_by_role("button", name="Abandonner").click()
+        await (await chooser.value).set_files([])
+        await expect(dialog).to_have_count(0)
+        assert not await panel.evaluate("p => p.dirty || p.detail")
+        # A fresh entry in the form while the file is being read must survive.
+        await panel.evaluate("""p => p.importYaml({size:1, text:async () => {
+            outdoor("sensor.late"); return "invalid";
+        }})""")
+        assert await panel.evaluate(
+            "p => p.dirty && p.config.outdoor_temperature_sensor === 'sensor.late'"
+        )
+        await panel.evaluate("p => p.reload()")
+        await dialog.get_by_role("button", name="Abandonner").click()
+        await expect(dialog).to_have_count(0)
+        await expect(save).to_be_hidden()
+        await panel.evaluate("""p => {
+            window.delayExport = async () => {
+                let resume;
+                const waiting = new Promise(resolve => resume = resolve);
+                const receive = p.receive.bind(p);
+                p.receive = (token, update) => {
+                    const result = receive(token, update);
+                    if (update.revision > p.revision) resume();
+                    return result;
+                };
+                const call = p.call.bind(p);
+                p.call = async (command, args) => {
+                    const reply = await call(command,args);
+                    if (command === "export") {
+                        const config = structuredClone(p.saved);
+                        config.rooms[0].name += " B";
+                        await call("save",{revision:p.revision,config});
+                        await waiting;
+                    }
+                    return reply;
+                };
+                try { await p.exportYaml(); }
+                finally { p.call = call; p.receive = receive; }
+            };
+        }""")
+        await panel.evaluate("() => delayExport()")
+        await expect(panel).to_have_js_property("revision", 3)
+        # Status may change without a new configuration revision. Simulate an
+        # older notification arriving while a current response is in flight.
+        assert await panel.evaluate("""async p => {
+            const state = await p.call("get");
+            const changed = structuredClone(state);
+            changed.status.room_0.manual = !state.status.room_0.manual;
+            await p.request(async token => {
+                p.receive(token, changed);
+                return state;
+            });
+            return p.status.room_0.manual === state.status.room_0.manual;
+        }""")
+        await panel.evaluate("() => { outdoor('sensor.local'); return delayExport(); }")
+        await expect(panel.get_by_role("button", name="Recharger")).to_be_visible()
+        assert (
+            await panel.evaluate("p => p.config.outdoor_temperature_sensor")
+            == "sensor.local"
+        )
+        assert manager.revision == 4
+        # Simulate the missing notification of a stale save. No draft may be replaced.
+        await panel.evaluate(
+            "p => { p.conflict = false; p.notice.hidden = true; return p.commit(); }"
+        )
+        await expect(panel.get_by_role("button", name="Recharger")).to_be_visible()
+        assert manager.revision == 4 and await panel.evaluate("p => p.dirty")
+        assert await panel.evaluate("""async p => {
+            const token = p.session;
+            await p.request(async () => {
+                const state = await p.call("get");
+                p.session = {};
+                return state;
+            });
+            const kept = p.dirty && p.revision === 3 && !p.busy;
+            p.session = token;
+            p.setBusy(token, false);
+            return kept;
+        }""")
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 390), ("webkit", 320)])
+async def test_variant_and_import_draft_safety(
+    climate_server, monkeypatch, engine, width
+):
+    """Cover distinct temperatures, variant navigation and the narrow import footer."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    first, source = rooms
+    first["profiles"]["idle"]["temperature"] = 18.5
+    source["profiles"]["idle"]["temperature"] = 20
+    first["plans"][0]["week"][0] = [dict(start=0, end=60, target=18.5)]
+    source["plans"][0]["week"][0] = [
+        dict(start=0, end=60, target=23),
+        dict(start=60, end=120, target="idle"),
+    ]
+    internal = dict(
+        condition="state",
+        entity_id="schedule.internal",
+        attribute="target",
+        state="idle",
+        alias="Semaine",
+    )
+    first["plans"].append(
+        dict(name="Présence", conditions=[internal], week=[[] for _ in range(7)])
+    )
+    first["rules"] = [dict(nom="Test", temperature=18, conditions=[dict(internal)])]
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    await hass.async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            has_touch=True,
+            is_mobile=True,
+            service_workers="block",
+            color_scheme="dark" if width == 320 else "light",
+            locale="fr-FR",
+        )
+        page.set_default_timeout(12000)
+        panel = await open_panel(page, hass, url, path="/schedules")
+        dialog = panel.locator("ha-dialog")
+
+        async def answer(name):
+            await dialog.get_by_role("button", name=name, exact=True).click()
+            await expect(dialog).to_have_count(0)
+
+        await panel.evaluate("""p => {
+            window.week = () => {
+                const [r, source] = p.config.rooms;
+                p.copyWeek(r, r.plans[0], [source]);
+            };
+            window.variant = () => {
+                const r = p.config.rooms[0];
+                p.variant(r, r.plans[1]);
+            };
+            p.navigate(2, 0, {plan:0});
+            week();
+        }""")
+        await expect(dialog).to_contain_text("températures fixes de la semaine source")
+        await answer("Annuler")
+        assert not await panel.evaluate("p => p.dirty")
+        await panel.evaluate("""p => {
+            p.config.rooms[1].profiles.idle.name = "Absent ici";
+            week();
+        }""")
+        await answer("Copier")
+        await expect(panel.get_by_text("Créez d’abord", exact=False)).to_be_visible()
+        assert not await panel.evaluate("p => p.dirty")
+        await panel.evaluate("""p => {
+            p.config.rooms[1].profiles.idle.name = "Éco";
+            week();
+        }""")
+        await answer("Copier")
+        assert await panel.evaluate(
+            "p => p.config.rooms[0].plans[0].week[0].map(s=>s.target)"
+        ) == [23, "idle"]
+        assert (
+            await panel.evaluate("p => p.config.rooms[0].profiles.idle.temperature")
+            == 18.5
+        )
+        assert first["plans"][0]["week"][0][0]["target"] == 18.5
+        await panel.evaluate("() => variant()")
+        await expect(panel.locator(".schedule-conditions")).to_have_text(
+            "Planning de la pièce · profil Éco"
+        )
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await expect(panel.locator(".profiles-view")).to_be_visible()
+        await panel.get_by_role("button", name="Reprendre", exact=True).click()
+        await expect(panel.locator(".schedule")).to_be_visible()
+        await panel.evaluate("() => variant()")
+        name = panel.get_by_role("textbox", name="Nom de la variante")
+        await name.fill("")
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await answer("Annuler")
+        await expect(page).to_have_url(url + "/climate-manager/schedules/room_0")
+        await expect(name).to_have_value("")
+        await panel.get_by_role("button", name="Retour au planning").click()
+        await answer("Annuler")
+        await name.fill("Brouillon temporaire")
+        await page.go_back()
+        await answer("Annuler")
+        await expect(name).to_have_value("Brouillon temporaire")
+        await panel.get_by_role("button", name="Retour au planning").click()
+        await answer("Abandonner")
+        assert (
+            await panel.evaluate("p => p.config.rooms[0].plans[1].name") == "Présence"
+        )
+        await panel.evaluate("""p => {
+            p.navigate(1,0);
+            p.edit(() => p.config.rooms[0].profiles.idle.name="Réduit");
+            p.ruleEditor(p.config.rooms[0],0);
+        }""")
+        await expect(panel.locator(".schedule-conditions")).to_contain_text(
+            "profil Réduit"
+        )
+        await panel.evaluate("p => p.closeDetail()")
+        await panel.evaluate("p => p.navigate(2)")
+        await expect(
+            panel.get_by_text("Brouillon · semaine standard", exact=False)
+        ).to_be_visible()
+        await expect(panel.locator(".save-reminder")).to_be_visible()
+        assert manager.revision == 1
+        await panel.evaluate("p => p.reload()")
+        await answer("Abandonner")
+        await expect(panel).to_have_js_property("dirty", False)
+        await panel.evaluate("""async p => {
+            p.navigate(4);
+            const {yaml} = await p.call("export");
+            await p.importYaml(new File([yaml],"configuration.yaml"));
+        }""")
+        await expect(dialog).to_have_js_property("headerTitle", "Importer le YAML ?")
+        await expect(
+            dialog.get_by_role("button", name="Charger le brouillon")
+        ).to_be_in_viewport(ratio=1)
+        await expect(dialog.get_by_role("button", name="Annuler")).to_be_in_viewport(
+            ratio=1
+        )
+        assert await dialog.locator("ha-dialog-footer ha-button").evaluate_all(r"""buttons => buttons.length === 2 && buttons.every(b => {
+            const text = [...b.childNodes].find(n => n.nodeType===Node.TEXT_NODE);
+            const range = document.createRange();
+            return [...text.data.matchAll(/\S+/g)].every(word => {
+                range.setStart(text,word.index);
+                range.setEnd(text,word.index + word[0].length);
+                return range.getClientRects().length === 1;
+            });
+        })""")
+        await panel.evaluate("""p => p.main.querySelector("ha-form").dispatchEvent(
+            new CustomEvent("value-changed",{detail:{value:{outdoor_temperature_sensor:"sensor.recent"}}}))""")
+        await answer("Charger le brouillon")
+        assert (
+            await panel.evaluate("p => p.config.outdoor_temperature_sensor")
+            == "sensor.recent"
+        )
+        assert manager.revision == 1
+        await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_service_error_keeps_reported_mode_and_target(
+    climate_server, monkeypatch
+):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], rules=[], manual_duration="indefinite")
+    climate = room["climate"]
+    attrs = dict(hass.states.get(climate).attributes, target_temp_step=0.5)
+    hass.states.async_set(climate, "heat", attrs)
+    await manager.replace(0, {"rooms": [room], "common_rules": []})
+
+    async def fail(call):
+        raise ValueError("Échec du thermostat")
+
+    hass.services.async_register("climate", "set_temperature", fail)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = await browser.new_page(
+            viewport={"width": 1280, "height": 920}, service_workers="block"
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url)
+        card = panel.locator("ha-card.compact")
+        message = card.locator(".adjustment-error")
+        await panel.evaluate("p => p.adjust(p.config.rooms[0],18,5)")
+        await expect(message).to_contain_text("réservé à la reprise")
+        await expect(message).to_contain_text("Mode Auto")
+        await card.get_by_role(
+            "button", name="Augmenter la consigne · Bureau 0"
+        ).click()
+        await expect(message).to_contain_text("Échec de l’appel au thermostat")
+        await expect(message).to_contain_text("Mode Manuel · Consigne relevée 18 °C")
+        hass.states.async_set(climate, "heat", dict(attrs, temperature=18.5))
+        await expect(message).to_contain_text("Mode Manuel · Consigne relevée 18,5 °C")
+        await expect(card.locator(".setpoint strong")).to_have_text("18,5 °C")
+        setup_rooms(hass)
+        await card.locator(".mode").click()
+        await expect(card.locator(".mode")).to_have_text("Auto")
+        await expect(message).to_have_count(0)
         await browser.close()

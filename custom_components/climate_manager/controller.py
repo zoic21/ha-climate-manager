@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from enum import Enum, auto
 from functools import partial
 from math import isclose
 
@@ -39,6 +40,33 @@ DEVICE_FIELDS = (
     "temperature",
 )
 USER_ACTIONS = {"set_temperature", "set_hvac_mode", "turn_on", "turn_off", "toggle"}
+
+
+async def finish_mutation(work):
+    """Keep the caller's locks until the write and its consequences have settled."""
+    task = asyncio.ensure_future(work)
+    cancelled = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as exc:
+            # Even a second cancellation must not interrupt recovery.
+            cancelled = exc
+        except Exception:
+            break
+    if cancelled:
+        try:
+            task.result()
+        except Exception as exc:
+            raise cancelled from exc
+        raise cancelled
+    return task.result()
+
+
+class JournalResult(Enum):
+    PROCEED = auto()
+    ABORT = auto()
+    SUSPEND = auto()
 
 
 def _check_device(hass, device, strategy, actual, command):
@@ -227,7 +255,7 @@ class Controller:
         if not manual:
             self._blocked.discard(room_id)
         self._override[room_id] = manual
-        await self._refresh(room_id)
+        await finish_mutation(self._refresh(room_id))
 
     def manual_command(self, key, temperature, auto_target=None):
         """Check the current room and valve again before a manual adjustment."""
@@ -265,6 +293,9 @@ class Controller:
 
     async def async_enable(self, enabled):
         """Cancel pending orders on pause. Keep individual manual holds."""
+        await finish_mutation(self._set_enabled(enabled))
+
+    async def _set_enabled(self, enabled):
         async with self.lock:
             if self.enabled == enabled:
                 return
@@ -283,6 +314,9 @@ class Controller:
         self.notify()
 
     async def async_force(self, key, profile):
+        await finish_mutation(self._set_forced(key, profile))
+
+    async def _set_forced(self, key, profile):
         async with self.lock:
             if (
                 profile is not None
@@ -497,88 +531,109 @@ class Controller:
                 deadline = min(deadline, check)
             self._arm(key, deadline)
             if memory != previous:
-                # Only a journal write can stall the next room in this batch.
-                if self._changed and self._batch_timer is None:
-                    self._batch_timer = self.hass.loop.call_later(
-                        MAX_BATCH_WAIT, self._flush_batch
+                await finish_mutation(
+                    self._commit_cycle(
+                        key, status, actual, stamp, previous, memory, send, resume
                     )
-                self.memory[key] = memory
-                try:
-                    await self.save()
-                    if send is not None and (
-                        not self._active or key in self._queued or key in self._override
-                    ):
-                        # The next evaluation (including after a reload) must
-                        # not count an order that never reached the valve.
-                        self.memory[key] = previous
-                        if resume:
-                            # Roll back the unsent order, not the user's return
-                            # to Auto. A newer explicit action still wins.
-                            self._override.setdefault(key, False)
-                        await self.save()
-                        return
-                except HomeAssistantError, OSError:
-                    _LOGGER.exception(
-                        "Échec du journal pour %s, pilotage suspendu", climate
-                    )
-                    self._blocked.add(key)
-                    self.memory[key] = memory = {"manual": True, "blocked": True}
-                    send = None
-            if not self._active:
-                return
-            if key in self._blocked:
-                status.pop("wait_reason", None)
-                status["manual_until"] = None
-                status["error"] = (
-                    "Journal inaccessible. Vérifiez le stockage puis réactivez Auto."
                 )
-            if send is not None:
-                try:
-                    await self._dispatch(climate, send)
-                    if (
-                        status["source"] == "preheat"
-                        and status["preheat"]["state"] == "ready"
-                    ):
-                        self.learning.sent(key, status["preheat"], stamp)
-                        status["preheat"].update(state="active", start=stamp)
-                except (HomeAssistantError, ValueError) as exc:
-                    _LOGGER.warning("Échec de commande %s : %s", climate, exc)
-                    status["error"] = "Échec de transmission"
-            # A matching echo ends the visible wait, but the journal stays
-            # open for late replies until the last verification deadline.
-            status.update(
-                manual=bool(memory.get("manual")),
-                pending="sent" in memory
-                and actual != memory["order"]
-                and stamp < memory["sent"] + CHECKS[-1],
-                fault=status["error"] is not None and "wait_reason" not in status,
+            else:
+                self._publish_cycle(key, status, actual, stamp, memory)
+
+    async def _write_journal(self, key, previous, memory, send, resume):
+        """Compensate an interrupted dispatch before the next cycle can run."""
+        if self._changed and self._batch_timer is None:
+            self._batch_timer = self.hass.loop.call_later(
+                MAX_BATCH_WAIT, self._flush_batch
             )
-            if not status["manual"]:
-                self._requested_temperature.pop(key, None)
-            if not self.enabled or status["manual"] or status["error"]:
-                status.pop("preheat", None)
-            if not self.enabled:
-                Decision("disabled").publish(status)
-            elif status["manual"]:
-                Decision("manual").publish(status)
-            if status["fault"] or not self.enabled or status["manual"]:
-                status["wait_until"] = None
-                status["contact"] = None
-                status["window"] = None
-            if status["source"] == "prestop":
-                planner.last_stop = status["next"]
-            for field in ("profile", "next_profile"):
-                profile = planner.room["profiles"].get(status[field])
-                status[field + "_name"] = profile["name"] if profile else None
-            # A forced profile can mask changes to the underlying schedule.
-            # Publish both snapshots together, even across a slow journal write.
-            analysis = planner.explain()
-            if self.status.get(key) != status or self.analysis.get(key) != analysis:
-                self.analysis[key] = analysis
-                self.status[key] = status
-                self._changed = True
-            if self._changed and not self._queued:
-                self._flush_batch()
+        self.memory[key] = memory
+        try:
+            await self.save()
+            if send is not None and (
+                not self._active or key in self._queued or key in self._override
+            ):
+                self.memory[key] = previous
+                if resume:
+                    # Restore Auto, unless a newer explicit action superseded it.
+                    self._override.setdefault(key, False)
+                await self.save()
+                return JournalResult.ABORT
+        except HomeAssistantError, OSError:
+            _LOGGER.exception(
+                "Échec du journal pour %s, pilotage suspendu",
+                self.planners[key].room["climate"],
+            )
+            self._blocked.add(key)
+            self.memory[key] = {"manual": True, "blocked": True}
+            return JournalResult.SUSPEND
+        return JournalResult.PROCEED
+
+    async def _commit_cycle(
+        self, key, status, actual, stamp, previous, memory, send, resume
+    ):
+        result = await self._write_journal(key, previous, memory, send, resume)
+        if result is JournalResult.ABORT or not self._active:
+            return
+        if result is JournalResult.SUSPEND:
+            send = None
+        if send is not None:
+            climate = self.planners[key].room["climate"]
+            try:
+                await self._dispatch(climate, send)
+                if (
+                    status["source"] == "preheat"
+                    and status["preheat"]["state"] == "ready"
+                ):
+                    self.learning.sent(key, status["preheat"], stamp)
+                    status["preheat"].update(state="active", start=stamp)
+            except (HomeAssistantError, ValueError) as exc:
+                _LOGGER.warning("Échec de commande %s : %s", climate, exc)
+                status["error"] = "Échec de transmission"
+        if self._active:
+            self._publish_cycle(key, status, actual, stamp, self.memory[key])
+
+    def _publish_cycle(self, key, status, actual, stamp, memory):
+        planner = self.planners[key]
+        if key in self._blocked:
+            status.pop("wait_reason", None)
+            status["manual_until"] = None
+            status["error"] = (
+                "Journal inaccessible. Vérifiez le stockage puis réactivez Auto."
+            )
+        # A matching echo ends the visible wait, but the journal stays
+        # open for late replies until the last verification deadline.
+        status.update(
+            manual=bool(memory.get("manual")),
+            pending="sent" in memory
+            and actual != memory["order"]
+            and stamp < memory["sent"] + CHECKS[-1],
+            fault=status["error"] is not None and "wait_reason" not in status,
+        )
+        if not status["manual"]:
+            self._requested_temperature.pop(key, None)
+        if not self.enabled or status["manual"] or status["error"]:
+            status.pop("preheat", None)
+        if not self.enabled:
+            Decision("disabled").publish(status)
+        elif status["manual"]:
+            Decision("manual").publish(status)
+        if status["fault"] or not self.enabled or status["manual"]:
+            status["wait_until"] = None
+            status["contact"] = None
+            status["window"] = None
+        if status["source"] == "prestop":
+            planner.last_stop = status["next"]
+        for field in ("profile", "next_profile"):
+            profile = planner.room["profiles"].get(status[field])
+            status[field + "_name"] = profile["name"] if profile else None
+        # A forced profile can mask changes to the underlying schedule.
+        # Publish both snapshots together, even across a slow journal write.
+        analysis = planner.explain()
+        if self.status.get(key) != status or self.analysis.get(key) != analysis:
+            self.analysis[key] = analysis
+            self.status[key] = status
+            self._changed = True
+        if self._changed and not self._queued:
+            self._flush_batch()
 
     @callback
     def _flush_batch(self):
