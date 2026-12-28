@@ -28,6 +28,8 @@ Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le vol
 
 Au premier redémarrage, Climate Manager sauvegarde le fichier de pilotage existant dans `.storage/climate_manager.<identifiant>.v4.bak`, puis convertit la configuration enregistrée. Les identifiants, profils, plannings, règles locales, avances, dérogations, forçages et le journal des commandes sont conservés. L’historique d’apprentissage reste dans son stockage séparé. La copie de secours contient le journal de l’ancienne version et ne s’importe pas dans le panneau.
 
+Si vous utilisez déjà une préversion 1.3, le premier démarrage conserve aussi le fichier précédent avec le suffixe `.v5.bak`. Le réglage de reprise Auto des règles communes disparaît. Chaque pièce suit par défaut le prochain changement de consigne automatique. Une pièce déjà en Manuel garde sa dérogation et prend comme référence la première consigne automatique connue.
+
 Vérifiez **Configuration → Règles communes**. Les anciens réglages deviennent des règles modifiables. **Vacances** ne cible que les pièces qui avaient cette association. **Absence** et **Nuit** retrouvent leurs profils respectifs. **Autres états** conserve le planning sans anticipation pour les valeurs qui n’étaient pas reconnues. Vous pouvez modifier ces règles ou les supprimer. Une association sans mode configuré ou sans date de retour configurée reste désactivée. Faites un nouvel export YAML après la migration.
 
 ### Ajouter l’intégration
@@ -86,7 +88,7 @@ Dans **Configuration → Règles communes**, touchez **+**. Donnez un nom à la 
 
 Dans **Pièces et consignes**, choisissez un profil commun pour toutes les pièces ou réglez chaque pièce séparément. Chaque profil garde sa température locale, même si les noms sont identiques. **Ne pas appliquer** exclut une pièce. **Planning sans anticipation** garde les créneaux à leur heure prévue. Une nouvelle pièce reste exclue jusqu’à ce que vous l’ajoutiez à la règle.
 
-Dans **Options**, choisissez le comportement en cas de donnée manquante, la reprise automatique et, si nécessaire, un **Retour programmé**. **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
+Dans **Options**, choisissez le comportement en cas de donnée manquante et, si nécessaire, un **Retour programmé**. **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
 ### Comment la consigne est choisie
 
@@ -122,7 +124,17 @@ Si la consigne indiquée par le thermostat diffère de celle affichée en grand,
 
 En **Auto**, l’icône de la pièce est verte au repos. Pendant la chauffe ou le préchauffage, un cercle orange entoure l’icône et une flamme accompagne la mention **En chauffe** sous le nom de la pièce. Si une pastille occupe cette ligne, la flamme apparaît sur l’icône. L’icône reste grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
 
-Dans **Vue d’ensemble**, désactiver l’interrupteur **Auto** passe la pièce en **Manuel** et suspend le suivi, y compris les commandes liées aux fenêtres. La carte affiche alors la consigne relevée sur le thermostat. Réactiver l’interrupteur rétablit le suivi. Un changement de cible du planning, l’entrée ou la sortie d’une règle commune avec **Reprendre en Auto après 1 min** ou le retour du thermostat à 5 °C en mode chauffage peuvent aussi rétablir le suivi. La valeur de 5 °C est réservée à cette reprise. Si la règle revient à son état initial avant une minute, la pièce reste en Manuel. Pour suspendre les commandes dans toute la maison, désactiver **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
+### Durée d’une consigne manuelle
+
+Dans **Pièces → Pilotage → Consigne manuelle**, choisissez quand la pièce revient en Auto. Le réglage s’applique aux boutons **−** et **+**, aux modifications sur le thermostat et au passage en Manuel par l’interrupteur.
+
+- **Jusqu’au prochain changement de consigne automatique** (par défaut). Climate Manager compare la température prévue après application du planning, des règles communes, des règles locales et du profil forcé. Si la consigne passe de 19 à 21 °C, la pièce revient en Auto, même si vous aviez déjà réglé 21 °C à la main. Deux profils à 19 °C laissent la pièce en Manuel. Les avances thermiques temporaires et une donnée indisponible ne déclenchent pas à elles seules la reprise.
+- **Pendant une durée définie**. Indiquez la durée en minutes. Chaque nouveau réglage manuel relance le décompte visible sur la tuile. Un redémarrage conserve le temps écoulé. À l’échéance, la pièce applique la consigne automatique du moment.
+- **Jusqu’au retour en Auto**. La pièce reste en Manuel, même lors d’un départ en vacances.
+
+En Manuel, la carte affiche la consigne relevée sur le thermostat. Le pilotage de la pièce est suspendu, y compris les commandes liées aux fenêtres. Réactivez **Auto** à tout moment pour reprendre le suivi. En chauffage, une consigne confirmée de **5 °C** reste réservée à cette reprise. Pour suspendre toutes les commandes, désactivez **Pilotage global**. Le thermostat peut garder la consigne déjà reçue.
+
+### Démarrage et ouvrants
 
 Climate Manager attend la fin du démarrage de Home Assistant, puis **60 secondes** avant d’envoyer des commandes automatiques. Le bandeau bleu de la **Vue d’ensemble** affiche le temps restant. Les réglages manuels restent disponibles. À la fin du décompte, chaque pièce est réévaluée avec les derniers états connus, par exemple celui de la prise du bureau. Modifier la configuration ou recharger l’intégration ne relance pas le décompte.
 
@@ -191,7 +203,7 @@ Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’he
 
 La pièce passe de **En attente** à **En apprentissage** dès le premier cycle mesuré. Pour afficher **Apprentissage terminé**, il faut au moins cinq cycles distincts avec une hausse dans les derniers 0,5 °C sous la consigne. La vitesse médiane de cette tranche et celle de l’ensemble des cycles doivent être positives. Les stagnations et les baisses restent visibles et entrent dans le calcul des médianes. Le compteur d’**Analyse** suit les mêmes critères. Une baisse de confiance seule ne remet pas en cause l’apprentissage.
 
-Si l’observation est suspendue, le motif reste visible sous le statut, même lorsque les trois sections sont repliées. La reprise Auto d’une règle commune impose 60 secondes de stabilité. La mesure reprend dans le même cycle si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
+Si l’observation est suspendue, le motif reste visible sous le statut, même lorsque les trois sections sont repliées. Un changement de règle conserve le cycle en cours si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 
 **Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Dans **Pièces**, ouvrez **Informations** sur la fiche de la pièce pour consulter la vitesse du cycle en cours. Une sonde de pièce configurée remplace la mesure du thermostat. Si sa mesure initiale était déjà plus ancienne que la durée écoulée jusqu’au premier relevé de chauffe, le calcul repart de ce relevé frais.
 
@@ -242,14 +254,14 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 
 L’import accepte uniquement le **format YAML version 4**. Seule la configuration locale enregistrée est migrée au redémarrage. Conservez un nouvel export après la mise à jour.
 
-Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, l’anticipation de la chauffe et l’avance fixe du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
+Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, la durée de maintien des consignes manuelles, l’anticipation de la chauffe et l’avance fixe du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.
 3. Cliquer sur **Charger le brouillon**. Vérifier les réglages dans les différents onglets. Recharger la page avant l’enregistrement permet encore d’abandonner l’import.
 4. Arrêter les éventuels anciens automatismes, puis cliquer sur **Enregistrer** pour **remplacer toute la configuration**. Les pièces absentes du fichier seront retirées.
 
-Le chargement du brouillon ne déclenche aucune commande. À l’enregistrement, les nouvelles pièces démarrent en Auto. Les pièces qui conservent leur identifiant et leur thermostat gardent leur mode de suivi.
+Le chargement du brouillon ne déclenche aucune commande. À l’enregistrement, les nouvelles pièces démarrent en Auto. Les dérogations en cours restent associées au même identifiant et au même thermostat. Le nouveau réglage de durée s’applique dès l’enregistrement.
 
 ## Périmètre de la V1
 

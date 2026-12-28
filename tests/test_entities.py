@@ -202,7 +202,9 @@ async def test_commands_precedence_and_persistence(house):
     await call(FORCE, "select_option", option="Nuit")
     await call(RECALC, "press")
     await call(ALL, "press")
-    assert len(orders) == 1
+    assert len(orders) == 2 and orders[-1] == ("climate.bureau", 17)
+    assert hass.states.get(AUTO).state == "on"
+    await call(AUTO, "turn_off")
     await call(AUTO, "turn_on")
     assert orders[-1] == ("climate.bureau", 17)
     await call(FORCE, "select_option", option="Auto")

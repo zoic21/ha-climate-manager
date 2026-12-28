@@ -127,7 +127,6 @@ class Rules:
         codes, delays = [], {}
         selected = None
         missing = False
-        unavailable = False
         back = None
         for index, (rule, test) in enumerate(self.items):
             date = rule.get("return_entity")
@@ -163,7 +162,6 @@ class Rules:
                 matched = active
             if code == UNAVAILABLE:
                 missing |= rule.get("required", False)
-                unavailable |= rule.get("resume", False)
             codes.append(code)
             if matched:
                 if date:
@@ -174,13 +172,6 @@ class Rules:
             # Drop timers for rules hidden by a higher priority match.
             self.codes, self.delays = codes, delays
             self.missing, self.back = missing, back
-            # A return date alone must not end a manual override. Rules sharing
-            # the same presence conditions share a transition in that case.
-            priority = len(codes) - 1 if selected else len(self.items)
-            trigger = (
-                selected["conditions"] if selected and selected.get("resume") else None
-            )
-            self.resume = None if unavailable else (priority, trigger)
         return selected
 
 
@@ -430,6 +421,7 @@ class Planner:
         )
         self.selected = slot
         self.base = None
+        self.auto_target = None
         self.closed = False
         status = {
             "plan": plan,
@@ -474,6 +466,10 @@ class Planner:
         decision = self.strategy.decide(
             profiles, source, profile, target, match, forced, name
         )
+        # A manual adjustment can itself interrupt anticipation. Compare the
+        # resolved schedule and rules, independently of temporary thermal leads.
+        if not status["error"]:
+            self.auto_target = decision.base_target
         if (
             room.get("preheat")
             and predict
@@ -524,16 +520,36 @@ class Planner:
         return status, slot, min(deadlines)
 
 
-def control(memory, actual, status, now, resume=False):
+def manual_hold(memory, now, duration, auto_target):
+    """Keep the original start and the last reliable automatic reference on disk."""
+    if duration == "next":
+        baseline = memory.get("auto_target")
+        if auto_target is None:
+            auto_target = baseline
+        elif baseline is not None and baseline != auto_target:
+            return None, None
+    else:
+        auto_target = None
+    since = memory.get("since", now)
+    until = since + duration * 60 if isinstance(duration, int) else None
+    if until is not None and now >= until:
+        return None, None
+    return {
+        "manual": True,
+        "since": since,
+        "auto_target": auto_target,
+    }, until
+
+
+def control(
+    memory, actual, status, now, resume=False, *, duration="next", auto_target=None
+):
     """Advance the order state machine, returning (new memory, command, wake time).
 
     A pending order remains open for its whole confirmation window. A late echo
     of the starting value is expected. An unrelated setpoint belongs to the user.
     """
     target = status["command"]
-    if memory.get("manual") and not resume:
-        return memory, None, None
-
     old = memory.get("order")
     pending = "sent" in memory
     # A → B → A before B was acknowledged. A is already reported, so no
@@ -556,8 +572,12 @@ def control(memory, actual, status, now, resume=False):
     )
     if resume and (not pending or divergent):
         memory, old, pending, watching = {}, None, False, False
-    elif divergent:
-        return {"manual": True}, None, None
+    elif divergent or memory.get("manual"):
+        hold, until = manual_hold(memory, now, duration, auto_target)
+        if hold is not None:
+            status["manual_until"] = until
+            return hold, None, until
+        memory = {}
 
     if actual is None or status["error"] or target is None:
         # Keep absolute checkpoints during contact, mode and recovery holds.

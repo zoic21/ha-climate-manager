@@ -41,7 +41,11 @@ def test_confirm_deadlines_are_absolute_even_after_late_echoes():
         memory, sent, scheduled = cycle(memory, actual, now)
         assert (sent, scheduled) == (command(expected), wake)
     assert memory == {"order": command(20.5)}
-    assert cycle(memory, 22, 126) == ({"manual": True}, None, None)
+    assert cycle(memory, 22, 126) == (
+        {"manual": True, "auto_target": None, "since": 126},
+        None,
+        None,
+    )
 
 
 def test_missed_intervals_do_not_cause_bursts_or_loop_at_timeout():
@@ -60,7 +64,7 @@ def test_new_target_gets_own_deadlines_and_tolerates_previous_reply():
     memory, sent, wake = cycle(memory, 18, 10, target="off")
     assert (sent, wake) == (command("off"), 40)
     assert cycle(memory, 20.5, 20, target="off")[1:] == (None, 40)
-    assert cycle(memory, 22, 20, target="off")[0] == {"manual": True}
+    assert cycle(memory, 22, 20, target="off")[0]["manual"]
 
 
 @pytest_asyncio.fixture
@@ -125,16 +129,13 @@ async def clock(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mode_needs_one_stable_minute(clock):
+async def test_new_target_resumes_immediately(clock):
     ctrl, hass, _, calls, advance = clock
     await ctrl.async_mode("a", True)
     hass.states.async_set(
         "input_select.mode", "Absent", timestamp=dt_util.now().timestamp()
     )
     await hass.async_block_till_done()
-    await advance(59)
-    assert ctrl.status["a"]["manual"] and not calls
-    await advance(1)
     assert not ctrl.status["a"]["manual"]
     assert calls == [16]
     await advance(30)
@@ -142,8 +143,9 @@ async def test_mode_needs_one_stable_minute(clock):
 
 
 @pytest.mark.asyncio
-async def test_brief_mode_change_keeps_manual(clock):
+async def test_indefinite_manual_survives_mode_changes(clock):
     ctrl, hass, _, calls, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = "indefinite"
     await ctrl.async_mode("a", True)
     for mode in ("Absent", "Présent"):
         hass.states.async_set(
@@ -303,8 +305,9 @@ async def test_startup_at_five_and_ambient_reading_do_not_reset_timer(clock):
 
 
 @pytest.mark.asyncio
-async def test_pending_manual_resume_with_open_window(clock):
+async def test_manual_expiry_with_open_window(clock):
     ctrl, hass, _, calls, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = 1
     await ctrl.async_mode("a", True)
     ctrl.planners["a"].room["contacts"] = ["binary_sensor.window"]
     hass.states.async_set("binary_sensor.window", "on")
@@ -346,8 +349,8 @@ def test_return_to_reported_value_preserves_only_the_cancelled_order(initial, la
     assert send is None and due == 121
     assert cycle(memory, initial, 16, target=initial) == (memory, None, 121)
     # A different user adjustment, or even the same value after expiry, wins.
-    assert cycle(memory, 23, 16, target=initial)[0] == {"manual": True}
-    assert cycle(memory, late, 121, target=initial)[0] == {"manual": True}
+    assert cycle(memory, 23, 16, target=initial)[0]["manual"]
+    assert cycle(memory, late, 121, target=initial)[0]["manual"]
     assert cycle(memory, initial, 121, target=initial) == (
         {"order": command(initial)},
         None,
@@ -356,3 +359,119 @@ def test_return_to_reported_value_preserves_only_the_cancelled_order(initial, la
     correction, send, due = cycle(memory, late, 16, target=initial)
     assert send == command(initial) and due == 46
     assert cycle(correction, late, 17, target=initial)[1:] == (None, 46)
+
+
+@pytest.mark.asyncio
+async def test_timed_manual_restarts_on_valve_change_not_room_temperature(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = 10
+    start = dt_util.now().timestamp()
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=23))
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual_until"] == start + 600
+    await advance(120)
+    hass.states.async_set("input_select.mode", "Absent")
+    hass.states.async_set(
+        "climate.a", "heat", dict(attrs, temperature=23, current_temperature=19)
+    )
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual_until"] == start + 600
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=22))
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual_until"] == start + 720
+    await advance(599)
+    assert ctrl._timers["a"][0] == start + 720
+    assert ctrl.status["a"]["manual"] and not calls
+    await advance(1)
+    assert not ctrl.status["a"]["manual"] and calls == [16]
+    assert ctrl.status["a"]["manual_until"] is None
+
+
+@pytest.mark.asyncio
+async def test_manual_timer_survives_outage_and_explicit_auto_cancels_it(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = 5
+    await ctrl.async_mode("a", True)
+    until = ctrl.status["a"]["manual_until"]
+    await advance(100)
+    hass.states.async_set("climate.a", "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=23),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    await advance(30)
+    assert ctrl.status["a"]["manual_until"] == until and not calls
+    await ctrl.async_mode("a", False)
+    await hass.async_block_till_done()
+    assert calls == [20]
+    assert ctrl.status["a"]["manual_until"] is None
+    assert not ctrl.status["a"]["manual"]
+
+
+@pytest.mark.asyncio
+async def test_user_service_restarts_timer_and_global_pause_never_sends(clock):
+    ctrl, hass, _, calls, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = 5
+    await ctrl.async_mode("a", True)
+    await advance(100)
+    await hass.services.async_call(
+        "climate",
+        "set_temperature",
+        {"entity_id": "climate.a", "temperature": 22},
+        context=Context(user_id="user"),
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual_until"] == dt_util.now().timestamp() + 300
+    await ctrl.async_enable(False)
+    hass.states.async_set("input_select.mode", "Absent")
+    await advance(360)
+    assert calls == [22]
+    await ctrl.async_enable(True)
+    await hass.async_block_till_done()
+    assert not ctrl.status["a"]["manual"] and calls == [22, 16]
+
+
+@pytest.mark.asyncio
+async def test_manual_confirmation_does_not_restart_the_timer(clock):
+    ctrl, hass, attrs, _, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = 2
+    user = Context(user_id="user")
+    await hass.services.async_call(
+        "climate",
+        "set_temperature",
+        {"entity_id": "climate.a", "temperature": 22},
+        context=user,
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    until = dt_util.now().timestamp() + 120
+    assert ctrl.status["a"]["manual_until"] == until
+    await advance(20)
+    hass.states.async_set(
+        "climate.a", "heat", dict(attrs, temperature=22), context=user
+    )
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual_until"] == until
+    await advance(30)
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=21))
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual_until"] == until + 50
+
+
+@pytest.mark.asyncio
+async def test_resume_compares_automatic_targets_not_the_valve(clock):
+    ctrl, hass, attrs, calls, _ = clock
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=17))
+    await hass.async_block_till_done()
+    await ctrl.async_recalculate()
+    assert ctrl.status["a"]["manual"] and not calls
+    assert ctrl.memory["a"]["auto_target"] == 20
+    hass.states.async_set("input_select.mode", "Nuit")
+    await hass.async_block_till_done()
+    assert not ctrl.status["a"]["manual"]
+    assert ctrl.status["a"]["target"] == 17 and not calls

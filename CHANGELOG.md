@@ -1,5 +1,12 @@
 # Climate Manager
 
+## En développement
+
+- Dans **Pièces → Pilotage**, choisissez la durée d’une consigne manuelle. Par défaut, seul un changement de température automatique rétablit le suivi. Vous pouvez aussi fixer une durée en minutes ou conserver le Manuel jusqu’à une reprise explicite.
+- La tuile affiche le temps restant. Un nouveau réglage relance le décompte et un redémarrage conserve l’échéance.
+- Les règles communes perdent l’option de reprise Auto et la minute d’attente associée. Leurs délais configurés restent actifs. En cas de donnée manquante, les deux comportements possibles apparaissent directement dans **Options**.
+- Au redémarrage, les pièces existantes utilisent la reprise au prochain changement de consigne. Les dérogations en cours, les règles et l’apprentissage sont conservés.
+
 ## 1.3.0-dev.2
 
 - Dans **Analyse**, le message **Observation suspendue** et son motif restent visibles sous le statut, même lorsque les trois sections sont repliées.

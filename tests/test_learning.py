@@ -18,8 +18,9 @@ from test_integration import request
 from custom_components.climate_manager import learning
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.const import OUTDOOR
-from custom_components.climate_manager.controller import DEVICE_WAIT, MODE_WAIT
+from custom_components.climate_manager.controller import DEVICE_WAIT
 from custom_components.climate_manager.learning import (
+    MODE_WAIT,
     _degrees,
     _observe,
     learning_store,
@@ -656,9 +657,7 @@ def test_hold_rechecks_activity_before_resuming_and_preserves_a_continuous_rest(
 
 
 @pytest.mark.asyncio
-async def test_house_mode_hold_preserves_learning_in_all_rooms(
-    climate_server, monkeypatch
-):
+async def test_same_target_common_rule_does_not_pause_learning(climate_server):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     rooms = setup_rooms(hass) + [make_room(7)]
@@ -691,7 +690,6 @@ async def test_house_mode_hold_preserves_learning_in_all_rooms(
                             "state": "Absent",
                         }
                     ],
-                    "resume": True,
                     "targets": {room["id"]: "away" for room in rooms},
                 }
             ],
@@ -708,18 +706,7 @@ async def test_house_mode_hold_preserves_learning_in_all_rooms(
         model.observe(Reading(start + 6 * MINUTE, 17.2, 18, True))
     hass.states.async_set("input_select.mode", "Absent")
     await hass.async_block_till_done()
-    for data in learning.summary().values():
-        assert data["ready"] and data["count"] == 8
-        assert data["pause_reason"] == "Stabilisation de la règle commune"
-        assert not data["observing"] and data["live_heat"] is None
     assert all(not status["fault"] for status in manager.ctrl.status.values())
-
-    now = dt_util.now() + timedelta(seconds=61)
-    monkeypatch.setattr(
-        "custom_components.climate_manager.controller.dt_util.now", lambda: now
-    )
-    await manager.ctrl.async_recalculate()
-    await hass.async_block_till_done()
     for data in learning.summary().values():
         assert data["observing"] and data["pause_reason"] is None
         assert data["started"] == start and data["count"] == 8 and data["ready"]

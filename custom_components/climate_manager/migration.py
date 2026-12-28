@@ -29,7 +29,6 @@ def upgrade_house(document):
             "nom": name,
             "conditions": conditions,
             "targets": targets,
-            "resume": True,
             "required": True,
         }
         if role:
@@ -58,3 +57,18 @@ def upgrade_house(document):
         {**r, "assignments": {"idle": r["assignments"]["idle"]}} for r in rooms
     ]
     return {**document, "config": config}
+
+
+def upgrade_manual(document):
+    """Retire the common-rule option without changing targets, order or holds."""
+    config = document.get("config")
+    require(isinstance(config, dict), "Configuration manquante")
+    rules = config.get("common_rules")
+    require(isinstance(rules, list), "Règles communes manquantes")
+    clean = []
+    for rule in rules:
+        require(isinstance(rule, dict), "Règle commune invalide")
+        rule = rule.copy()
+        require(type(rule.pop("resume", False)) is bool, "Option de règle invalide")
+        clean.append(rule)
+    return {**document, "config": {**config, "common_rules": clean}}

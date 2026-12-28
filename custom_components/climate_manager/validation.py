@@ -39,7 +39,10 @@ def _list(value):
 def _validate_room(room, legacy):
     require(
         isinstance(room, dict)
-        and room.keys() - MEASUREMENTS - {"preheat", "preheat_max", "prestop"} == ROOM,
+        and room.keys()
+        - MEASUREMENTS
+        - {"preheat", "preheat_max", "prestop", "manual_duration"}
+        == ROOM,
         "Champs de pièce manquants ou inconnus",
     )
     require(
@@ -57,6 +60,12 @@ def _validate_room(room, legacy):
         not room.get("temperature_sensor")
         or room["temperature_sensor"] != room.get("humidity_sensor"),
         "Choisissez deux capteurs distincts pour la température et l’humidité",
+    )
+    duration = room.get("manual_duration", "next")
+    require(
+        duration in ("next", "indefinite")
+        or (type(duration) is int and 1 <= duration < 2**53),
+        "Durée manuelle invalide, choisissez une durée en minutes entières positives",
     )
     contacts = _list(room["contacts"])
     require(
@@ -194,7 +203,7 @@ def _validate_rule(rule, fields, *, enabled=True):
 def _validate_common(rule, rooms):
     require(isinstance(rule, dict), "Règle commune invalide")
     enabled = rule.get("enabled", True)
-    flags = {"enabled", "resume", "required"}
+    flags = {"enabled", "required"}
     _validate_rule(
         rule, flags | {"targets", "return_entity", "origin"}, enabled=enabled
     )

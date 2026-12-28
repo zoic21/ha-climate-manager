@@ -30,7 +30,6 @@ STARTUP_DELAY = timedelta(seconds=60)
 # Publish partial results if another room's journal write is slow.
 MAX_BATCH_WAIT = 0.05
 DEVICE_WAIT = "En attente de stabilisation"
-MODE_WAIT = "Stabilisation de la règle commune"
 DEVICE_FIELDS = (
     "hvac_modes",
     "supported_features",
@@ -105,11 +104,10 @@ class Controller:
         self._queued = set()
         self._changed = False
         self._batch_timer = None
-        self._last_inputs = {}
-        self._mode_holds = {}
-        self._resume_inputs = {}
+        self._at_resume = set()
         self._ready_at = {}
         self._override = {}
+        self._requested_temperature = {}
         self._blocked = set()
         self.startup_until = None
 
@@ -117,25 +115,25 @@ class Controller:
         """Keep pending holds while replacing listeners after a panel edit."""
         for key in kept:
             planner, old = self.planners[key], previous.planners[key]
-            if planner.shared == old.shared and planner.room == {
-                **old.room,
-                "name": planner.room["name"],
-            }:
+            # Editing the manual policy must not restart pending rule delays.
+            if planner.shared == old.shared and all(
+                planner.room.get(k) == old.room.get(k)
+                for k in (planner.room.keys() | old.room.keys())
+                - {"name", "manual_duration"}
+            ):
                 planner.local.delays = old.local.delays.copy()
                 planner.common.delays = old.common.delays.copy()
                 planner.last_stop = old.last_stop
                 if key in previous.status:
                     self.status[key] = previous.status[key]
-                if key in previous._last_inputs:
-                    self._last_inputs[key] = previous._last_inputs[key]
+            if key in previous._at_resume:
+                self._at_resume.add(key)
             if key in previous._ready_at:
                 self._ready_at[key] = previous._ready_at[key]
-            if planner.shared == old.shared and key in previous._resume_inputs:
-                self._resume_inputs[key] = previous._resume_inputs[key]
-                if key in previous._mode_holds:
-                    self._mode_holds[key] = previous._mode_holds[key]
             if key in previous._override:
                 self._override[key] = previous._override[key]
+            if key in previous._requested_temperature:
+                self._requested_temperature[key] = previous._requested_temperature[key]
 
     async def async_prepare(self):
         """Validate and bind the new conditions before retiring a working controller."""
@@ -337,12 +335,30 @@ class Controller:
                     self._ready_at.pop(key, None)
                 elif before in MISSING and old:
                     self._ready_at[key] = new.last_changed.timestamp() + 30
-                if self.enabled and after not in MISSING and new.context.user_id:
-                    strategy = planner.strategy
-                    reported = strategy.reported(new)
-                    if before != after or reported != strategy.reported(old):
-                        self._override[key] = not strategy.is_resume(reported)
+                if self.enabled and after not in MISSING:
+                    self._valve_change(key, planner.strategy, old, new)
             self._queue(key)
+
+    def _valve_change(self, key, strategy, old, new):
+        """Distinguish another adjustment from a delayed service confirmation."""
+        reported, prior = strategy.reported(new), strategy.reported(old)
+        if old and old.state == new.state and reported == prior:
+            return
+        requested = self._requested_temperature.pop(key, None)
+        if requested is not None and requested == setpoint(reported):
+            return
+        if new.context.user_id:
+            self._override[key] = not strategy.is_resume(reported)
+        elif (
+            self.memory.get(key, {}).get("manual")
+            and self.startup_until is None
+            and key not in self._ready_at
+            and reported is not None
+            and prior is not None
+            and not strategy.is_resume(reported)
+        ):
+            # A physical adjustment has no Home Assistant user context.
+            self._override.setdefault(key, True)
 
     @callback
     def _service(self, event):
@@ -364,6 +380,7 @@ class Controller:
                     args
                 ):
                     continue  # Resume only once the device reports the requested state.
+                self._requested_temperature[key] = args.get("temperature")
                 self._override[key] = True
                 self._queue(key)
 
@@ -384,47 +401,16 @@ class Controller:
         self._timers[key] = deadline, timer
 
     def _stabilize(self, key, stamp, status, deadline):
-        """Keep both wake-ups, displaying only the hold that ends last."""
-        # Only a change of an opted-in rule can resume Auto, never a noisy
-        # input that leaves the active rule unchanged or an unavailable sensor.
-        after = self.planners[key].common.resume
-        before = self._resume_inputs.get(key, after)
-        self._resume_inputs[key] = after
-        if before is None or after is None:
-            self._mode_holds.pop(key, None)
-        elif before[1] != after[1]:
-            pending = self._mode_holds.pop(key, None)
-            origin = pending[0] if pending and stamp < pending[1] else before
-            # A higher-priority rule without Auto can mask and unmask a
-            # presence rule (e.g. humidity). Neither change should release Manual.
-            winner = min(origin, after, key=lambda item: item[0])
-            if winner[1] and after[1] != origin[1]:
-                self._mode_holds[key] = origin, stamp + 60
-        mode = self._mode_holds.get(key)
+        """Ignore provisional readings while a thermostat comes back online."""
         ready = self._ready_at.get(key)
-        changed = mode is not None and stamp >= mode[1]
-        if changed:
-            del self._mode_holds[key]
-        elif mode:
-            deadline = min(deadline, mode[1])
-        if ready is not None:
-            if stamp >= ready:
-                del self._ready_at[key]
-                ready = None
-            else:
-                deadline = min(deadline, ready)
-
-        # A confirmed opening can stop heating even during a mode change.
-        if mode and not changed and status["target"] != "off":
-            ready = max(ready or 0, mode[1])
-        if ready and not status["error"]:
-            device = key in self._ready_at
-            status.update(
-                wait_reason="device" if device else "mode",
-                error=DEVICE_WAIT if device else MODE_WAIT,
-                wait_until=ready,
-            )
-        return changed, deadline
+        if ready is None:
+            return deadline
+        if stamp >= ready:
+            del self._ready_at[key]
+            return deadline
+        if not status["error"]:
+            status.update(wait_reason="device", error=DEVICE_WAIT, wait_until=ready)
+        return min(deadline, ready)
 
     async def _refresh(self, key):
         async with self.lock:
@@ -438,7 +424,7 @@ class Controller:
             strategy = planner.strategy
             learning = self.learning if self.enabled else None
             previous_rules = planner.common.codes, planner.local.codes
-            status, slot, deadline = planner.evaluate(
+            status, _, deadline = planner.evaluate(
                 now,
                 state,
                 self.forced.get(key),
@@ -450,15 +436,19 @@ class Controller:
             actual = strategy.reported(device)
             status["actual"] = setpoint(actual)
 
-            mode_changed, deadline = self._stabilize(key, stamp, status, deadline)
+            deadline = self._stabilize(key, stamp, status, deadline)
             # Show provisional readings, but never infer a manual change or a
             # 5 °C resume from them. Explicit user actions take precedence.
             stable = self.startup_until is None and key not in self._ready_at
             at_resume = stable and strategy.is_resume(actual)
-            last_slot, was_resume = self._last_inputs.get(key, (slot, False))
-            self._last_inputs[key] = slot, at_resume
-            resume = mode_changed or slot != last_slot or (at_resume and not was_resume)
-            status.update(enabled=self.enabled, forced=self.forced.get(key))
+            resume = at_resume and key not in self._at_resume
+            if at_resume:
+                self._at_resume.add(key)
+            else:
+                self._at_resume.discard(key)
+            status.update(
+                enabled=self.enabled, forced=self.forced.get(key), manual_until=None
+            )
             if not status["error"]:
                 status["error"] = _check_device(
                     self.hass, device, strategy, actual, status["command"]
@@ -468,15 +458,24 @@ class Controller:
             override = self._override.pop(key, None)
             if key in self._blocked:
                 memory, send, check = {"manual": True, "blocked": True}, None, None
-            elif override is True:
-                memory, send, check = {"manual": True}, None, None
             elif not self.enabled:
-                memory = {} if override is False else previous
+                memory = previous
+                if override is not None:
+                    memory = {"manual": True} if override else {}
                 send = check = None
             else:
-                resume = resume or override is False
+                if override is not None:
+                    resume = not override
                 memory, send, check = control(
-                    previous, actual if stable else None, status, stamp, resume
+                    {"manual": True} if override else previous,
+                    actual if stable else None,
+                    status,
+                    stamp,
+                    resume,
+                    duration=planner.room.get("manual_duration", "next"),
+                    auto_target=planner.auto_target
+                    if self.startup_until is None
+                    else None,
                 )
             if (
                 send is not None
@@ -521,6 +520,7 @@ class Controller:
                 return
             if key in self._blocked:
                 status.pop("wait_reason", None)
+                status["manual_until"] = None
                 status["error"] = (
                     "Journal inaccessible. Vérifiez le stockage puis réactivez Auto."
                 )
@@ -545,6 +545,8 @@ class Controller:
                 and stamp < memory["sent"] + CHECKS[-1],
                 fault=status["error"] is not None and "wait_reason" not in status,
             )
+            if not status["manual"]:
+                self._requested_temperature.pop(key, None)
             if not self.enabled or status["manual"] or status["error"]:
                 status.pop("preheat", None)
             if not self.enabled:

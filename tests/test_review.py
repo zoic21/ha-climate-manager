@@ -143,6 +143,7 @@ def orders(journal):
 @pytest.mark.asyncio
 async def test_manual_survives_reload_and_profile_change(rig, config):
     hass, journal, start, stop = rig
+    config["rooms"][0]["manual_duration"] = "indefinite"
     controller = await start()
     assert orders(journal) == ["set_temperature"]
     assert journal[0][0] == "save"
@@ -454,15 +455,15 @@ async def test_failed_activation_cannot_silently_enable_heating(
 
 
 @pytest.mark.asyncio
-async def test_renaming_room_preserves_house_mode_stabilization(rig, config, tmp_path):
-    """A harmless label edit must not skip the house mode's 60 s hold."""
+async def test_renaming_room_preserves_rule_delay(rig, config, tmp_path):
+    """A harmless label edit must not skip the configured activation delay."""
     hass, journal, *_ = rig
     (tmp_path / ".storage").mkdir(exist_ok=True)
     valve(hass, temperature=20.5)
     config["common_rules"] = [
         {
             "nom": "Absence",
-            "resume": True,
+            "activation": 1,
             "targets": {"office": "away"},
             "conditions": [
                 {
@@ -489,7 +490,8 @@ async def test_renaming_room_preserves_house_mode_stabilization(rig, config, tmp
         await manager.replace(manager.revision, renamed)
         await hass.async_block_till_done()
         assert not orders(journal)
-        assert manager.ctrl.status["office"]["error"]
+        assert manager.ctrl.planners["office"].common.delays[0][1] is not None
+        assert manager.ctrl.status["office"]["error"] is None
     finally:
         await manager.stop()
 

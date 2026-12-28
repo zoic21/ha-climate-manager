@@ -110,7 +110,7 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ### Versions et évolutions
 
-L’API WebSocket (v6), le fichier YAML (v4) et le stockage local (v5) évoluent indépendamment. Au redémarrage, seul le stockage local v4 est converti en v5 après validation. La copie de secours porte le suffixe `.v4.bak`. Une version inconnue est refusée. Le journal des commandes reste local.
+L’API WebSocket (v6), le fichier YAML (v4) et le stockage local (v6) évoluent indépendamment. Au redémarrage, la conversion du stockage v4 ou v5 conserve une copie du fichier initial avec le suffixe `.v4.bak` ou `.v5.bak`. L’ancienne option `resume` disparaît des règles communes lors de la conversion et à la lecture des premiers exports YAML v4. Une version inconnue est refusée. Le journal des commandes reste local.
 
 ### Exporter et restaurer la configuration
 
@@ -132,14 +132,12 @@ L’import valide les réglages, les conditions locales et les règles communes 
       "nom": "Séjour prolongé",
       "conditions": [{"condition": "state", "entity_id": "input_boolean.presence", "state": "off"}],
       "targets": {"atelier": "vacances"},
-      "return_entity": "input_datetime.retour_vacances",
-      "resume": true
+      "return_entity": "input_datetime.retour_vacances"
     },
     {
       "nom": "Absence",
       "conditions": [{"condition": "state", "entity_id": "input_boolean.presence", "state": "off"}],
-      "targets": {"atelier": "away"},
-      "resume": true
+      "targets": {"atelier": "away"}
     }
   ],
   "outdoor_temperature_sensor": "sensor.temperature_exterieure",
@@ -150,6 +148,7 @@ L’import valide les réglages, les conditions locales et les règles communes 
       "climate": "climate.atelier",
       "contacts": ["binary_sensor.atelier_fenetre"],
       "delay": 2,
+      "manual_duration": 60,
       "strategy": "heating",
       "assignments": {"idle": "idle"},
       "profiles": {
@@ -195,6 +194,7 @@ L’import valide les réglages, les conditions locales et les règles communes 
 - Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage. L’ancien champ `water_temperature_sensor` est ignoré au chargement du stockage. L’omettre dans les sauvegardes WebSocket.
 - Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. La sonde de température choisie sert aussi à l’apprentissage et à l’anticipation. À défaut, le calcul utilise la mesure du thermostat.
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
+- `manual_duration` est facultatif. La valeur `"next"` (par défaut) conserve le Manuel jusqu’au prochain changement de température automatique après arbitrage des règles et du profil forcé, avant les avances thermiques. La valeur `"indefinite"` attend une reprise explicite. Un entier strictement positif indique une durée en minutes depuis le dernier réglage manuel. Une modification de durée s’applique à la dérogation en cours.
 - `prestop` est un booléen facultatif désactivé par défaut. Il autorise la baisse anticipée du planning de 30 minutes au maximum, indépendamment de `preheat`.
 - Deux clés facultatives par pièce configurent l’anticipation de la chauffe. `preheat` est un booléen désactivé par défaut. `preheat_max` est une durée en heures, de 0,5 à 4 par demi-heure, avec 2 par défaut. En l’absence d’estimation fiable, le retour de vacances conserve le réglage `advance`.
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
@@ -216,7 +216,6 @@ Pour chaque pièce, le moteur sélectionne la première règle commune applicabl
 | `enabled` | Vrai par défaut. Une règle désactivée peut être incomplète. Elle ne crée aucun abonnement. |
 | `activation`, `deactivation` | Délais en minutes entières de 0 à 1440. |
 | `minimum` | Faux par défaut. Relève uniquement une cible inférieure. Incompatible avec une cible nulle ou un retour programmé. |
-| `resume` | Faux par défaut. Un changement de règle stable pendant 60 secondes peut lever le Manuel. Deux règles de présence identiques avec ou sans date de retour partagent le même déclenchement. |
 | `required` | Faux par défaut. Si vrai, suspend la commande sur condition indisponible après le délai éventuel. |
 | `return_entity` | Assistant `input_datetime` avec date et heure. La règle n’agit que pour un retour futur. Le calcul utilise l’apprentissage de chaque pièce ou l’avance fixe `advance`. |
 | `origin` | Les règles issues de la migration gardent les valeurs historiques `night`, `away` ou `vacation` du capteur d’origine. Omettre ce champ pour une nouvelle règle. |
@@ -268,9 +267,10 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `source`, `profile`, `profile_name`, `rule` | Origine de la cible, clé et nom du profil, nom de la règle le cas échéant. Le nom vaut `null` sans profil. |
 | `target`, `actual` | Consigne calculée et consigne rapportée par le thermostat. Une valeur peut être numérique, `"off"` ou `null`. |
 | `manual`, `pending`, `error` | Dérogation manuelle, confirmation en attente, éventuel diagnostic. |
+| `manual_until` | Échéance du maintien manuel en secondes Unix ou `null` en l’absence de décompte. Disponible aussi dans la vue d’ensemble non administrateur. |
 | `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
-| `wait_reason` | Champ facultatif identifiant une attente liée à la stabilisation d’une règle commune (`mode`), au thermostat (`device`) ou aux ouvrants (`contact`). Les anciennes décisions restent lisibles. |
+| `wait_reason` | Champ facultatif identifiant une attente liée au thermostat (`device`) ou aux ouvrants (`contact`). Les anciennes décisions restent lisibles. |
 | `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
 | `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
 | `window` | Ouvrant concerné par `contact`, sous la forme `{"name":"Baie du séjour","open":true}`, ou `null`. Le booléen `open` indique l’état lu. Si `source` vaut `window`, l’ouverture est confirmée et un éventuel `wait_until` concerne la stabilisation du thermostat. |

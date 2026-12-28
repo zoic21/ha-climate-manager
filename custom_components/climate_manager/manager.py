@@ -29,6 +29,15 @@ def valid_memory(record, strategy):
     if not record:
         return True
     if record.get("manual") is True:
+        if record.keys() == {"manual", "since", "auto_target"}:
+            return (
+                type(record["since"]) in (int, float)
+                and 0 <= record["since"] < 1e11
+                and (
+                    record["auto_target"] is None
+                    or strategy.valid_temperature(record["auto_target"])
+                )
+            )
         return record.keys() == {"manual"} or (
             record.keys() == {"manual", "blocked"} and record["blocked"] is True
         )
@@ -111,8 +120,10 @@ class Manager:
             self.ctrl.enabled = state["enabled"]
             self.ctrl.forced = forced
             if state is not original:
-                # The last 1.2 journal stays available even after a new command.
-                backup = self.path.with_name(self.path.name + ".v4.bak")
+                # Keep the original journal for each storage upgrade.
+                backup = self.path.with_name(
+                    self.path.name + f".v{original['version']}.bak"
+                )
                 await self.hass.async_add_executor_job(
                     partial(
                         save_json,

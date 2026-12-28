@@ -78,7 +78,7 @@ async def test_upgrade_persists_once_preserving_journal_and_learning(climate_ser
         assert manager.memory == old["memory"]
         assert manager.learning.data()["room_0"]["history"] == history
         stored = json.loads(await hass.async_add_executor_job(path.read_text))
-        assert stored == {**old, "version": 5, "config": current}
+        assert stored == {**old, "version": 6, "config": current}
         assert json.loads(await hass.async_add_executor_job(backup.read_text)) == old
         assert await hass.config_entries.async_unload(entry.entry_id)
 
@@ -138,7 +138,7 @@ def shared(targets, **options):
         {"targets": {"other": "home"}},
         {"targets": {"room_0": "missing"}},
         {"targets": {"room_0": 29}},
-        {"resume": 1},
+        {"resume": True},
         {"required": "yes"},
         {"enabled": None},
         {"activation": -1},
@@ -243,24 +243,20 @@ async def test_no_silent_fallback_or_early_heat_on_migrated_unknown_state(
 
 
 @pytest.mark.asyncio
-async def test_resume_only_for_opted_in_rules_and_valid_changes(
-    climate_server, monkeypatch
+async def test_manual_policy_belongs_to_room_and_ignores_invalid_targets(
+    climate_server,
 ):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:2]
     hass.states.async_set("input_boolean.work", "off")
-    now = dt_util.now()
-    monkeypatch.setattr(
-        "custom_components.climate_manager.controller.dt_util.now", lambda: now
-    )
+    rooms[1]["manual_duration"] = "indefinite"
     await manager.replace(
         0,
         {
             "rooms": rooms,
             "common_rules": [
-                shared({"room_0": "home"}, resume=True),
-                shared({"room_1": "home"}),
+                shared({"room_0": "home", "room_1": "home"}, required=True),
             ],
         },
     )
@@ -271,21 +267,17 @@ async def test_resume_only_for_opted_in_rules_and_valid_changes(
         hass.states.async_set("input_boolean.work", state)
         await hass.async_block_till_done()
 
-    await set_work("on")
     await set_work("unavailable")
+    assert all(s["manual"] for s in manager.ctrl.status.values())
     await set_work("off")
-    now += timedelta(minutes=2)
-    await manager.ctrl.async_recalculate()
     assert all(s["manual"] for s in manager.ctrl.status.values())
     await set_work("on")
-    now += timedelta(seconds=60)
-    await manager.ctrl.async_recalculate()
     assert not manager.ctrl.status["room_0"]["manual"]
     assert manager.ctrl.status["room_1"]["manual"]
 
 
 @pytest.mark.asyncio
-async def test_humidity_cannot_resume_manual_by_masking_presence(
+async def test_rule_changes_at_the_same_temperature_keep_manual(
     climate_server, monkeypatch
 ):
     hass, entry, _ = climate_server
@@ -298,7 +290,7 @@ async def test_humidity_cannot_resume_manual_by_masking_presence(
         "custom_components.climate_manager.controller.dt_util.now", lambda: now
     )
     humidity = shared(
-        {"room_0": 19},
+        {"room_0": 21},
         nom="Séchage",
         conditions=[
             {
@@ -312,7 +304,7 @@ async def test_humidity_cannot_resume_manual_by_masking_presence(
         0,
         {
             "rooms": [r],
-            "common_rules": [humidity, shared({"room_0": "home"}, resume=True)],
+            "common_rules": [humidity, shared({"room_0": "home"})],
         },
     )
     await manager.ctrl.async_mode("room_0", True)
@@ -352,7 +344,7 @@ async def test_another_room_edit_preserves_pending_delay(climate_server, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_edit_return_date_does_not_resume_manual(climate_server, monkeypatch):
+async def test_edit_return_date_resumes_on_changed_target(climate_server, monkeypatch):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     r = setup_rooms(hass)[1]
@@ -377,4 +369,106 @@ async def test_edit_return_date_does_not_resume_manual(climate_server, monkeypat
         await hass.async_block_till_done()
         now += timedelta(seconds=61)
         await manager.ctrl.async_recalculate()
-        assert manager.ctrl.status["room_1"]["manual"]
+        assert not manager.ctrl.status["room_1"]["manual"]
+
+
+@pytest.mark.asyncio
+async def test_v5_upgrade_keeps_manual_and_only_removes_resume(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    rule = shared({r["id"]: "home"}, required=True, activation=5)
+    hass.states.async_set("input_boolean.work", "off")
+    await manager.replace(0, {"rooms": [r], "common_rules": [rule]})
+    await hass.config_entries.async_unload(entry.entry_id)
+    path = manager.path
+    raw = json.loads(await hass.async_add_executor_job(path.read_text))
+    raw["version"] = 5
+    raw["config"]["common_rules"][0]["resume"] = True
+    raw["memory"][r["id"]] = {"manual": True}
+    await hass.async_add_executor_job(path.write_text, json.dumps(raw))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    restored = entry.runtime_data
+    assert restored.config["common_rules"] == [rule]
+    assert restored.ctrl.status[r["id"]]["manual"]
+    assert restored.memory[r["id"]]["auto_target"] == 19
+    backup = path.with_name(path.name + ".v5.bak")
+    assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
+    assert _parse(export_yaml(raw["config"])) == restored.config
+
+
+@pytest.mark.asyncio
+async def test_timer_restored_without_extending_on_reload(climate_server, monkeypatch):
+    hass, entry, _ = climate_server
+    r = setup_rooms(hass)[0]
+    now = dt_util.now()
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    r.update(manual_duration=45, rules=[])
+    config = {"common_rules": [], "rooms": [r]}
+    assert _parse(export_yaml(config)) == config
+    manager = entry.runtime_data
+    await manager.replace(0, config)
+    key = r["id"]
+    await manager.ctrl.async_mode(key, True)
+    until = now.timestamp() + 2700
+    assert manager.ctrl.status[key]["manual_until"] == until
+    now += timedelta(minutes=10)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    ctrl = entry.runtime_data.ctrl
+    assert ctrl.status[key]["manual_until"] == until
+    assert ctrl.status[key]["manual"]
+    now += timedelta(minutes=36)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert not entry.runtime_data.ctrl.status[key]["manual"]
+    assert entry.runtime_data.ctrl.status[key]["manual_until"] is None
+
+
+@pytest.mark.asyncio
+async def test_local_rule_and_schedule_use_resolved_target(climate_server, monkeypatch):
+    hass, entry, _ = climate_server
+    now = dt_util.now().replace(hour=8, minute=0, second=0, microsecond=0) + timedelta(
+        days=1
+    )
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    r = setup_rooms(hass)[0]
+    r["rules"] = r["rules"][:1]
+    r["plans"][0]["week"] = [
+        [
+            {"start": 540, "end": 600, "target": 18},
+            {"start": 600, "end": 660, "target": "home"},
+        ]
+        for _ in range(7)
+    ]
+    manager = entry.runtime_data
+    await manager.replace(0, {"rooms": [r], "common_rules": []})
+    ctrl = manager.ctrl
+    key = r["id"]
+    await ctrl.async_mode(key, True)
+    now += timedelta(hours=1)
+    await ctrl.async_recalculate()
+    assert ctrl.status[key]["manual"]  # Éco and the fixed slot are both 18 °C.
+    hass.states.async_set("switch.plug_0", "on")
+    await hass.async_block_till_done()
+    assert not ctrl.status[key]["manual"] and ctrl.status[key]["target"] == 21
+    await ctrl.async_mode(key, True)
+    now += timedelta(hours=1)
+    hass.states.async_set("switch.plug_0", "off")
+    await hass.async_block_till_done()
+    assert ctrl.status[key]["manual"]  # The planning takes over at 21 °C.
+    now += timedelta(hours=1)
+    await ctrl.async_recalculate()
+    assert not ctrl.status[key]["manual"] and ctrl.status[key]["target"] == 18
+
+
+@pytest.mark.parametrize(
+    "duration", [True, False, 0, -1, 0.5, None, "60", "timed", [], 2**53]
+)
+def test_bad_manual_duration_rejected(duration):
+    with pytest.raises(ValueError, match="Durée manuelle"):
+        validate(
+            {"common_rules": [], "rooms": [dict(room(0), manual_duration=duration)]}
+        )

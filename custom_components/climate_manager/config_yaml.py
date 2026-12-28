@@ -6,6 +6,7 @@ import yaml
 
 from .conditions import Conditions, common_rules, require
 from .formats import YAML
+from .migration import upgrade_manual
 from .validation import validate
 
 MAX_BYTES = 1024 * 1024
@@ -64,6 +65,8 @@ def _parse(text):
         json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
     except (TypeError, ValueError, OverflowError, RecursionError) as err:
         raise ValueError("Valeur YAML incompatible avec la configuration.") from err
+    # Early v4 exports included the retired rule-level resume option.
+    data = upgrade_manual(data)
     validate(data["config"])
     return data["config"]
 

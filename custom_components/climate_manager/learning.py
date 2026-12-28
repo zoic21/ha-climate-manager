@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, device_key
-from .controller import DEVICE_WAIT, MODE_WAIT
+from .controller import DEVICE_WAIT
 from .preheat import Comfort
 from .thermal import MAX_GAP, MAX_RECORDS, Reading, RoomModel
 
@@ -34,6 +34,7 @@ HEATING_VERSION = 1
 HISTORY_DAYS = 7
 ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
 # Older Recorder events only contain the display text.
+MODE_WAIT = "Stabilisation de la règle commune"
 LEGACY_WAITS = {
     DEVICE_WAIT: "device",
     MODE_WAIT: "mode",
@@ -142,8 +143,7 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
     if point is None:
         return model.interrupt(reason)
 
-    # A rule with Auto enabled holds commands for one minute. Keep the last
-    # confirmed reading only while the same physical interval continues.
+    # Historical decisions can include the former one-minute rule hold.
     if mode_transition:
         previous = model.previous
         if not (

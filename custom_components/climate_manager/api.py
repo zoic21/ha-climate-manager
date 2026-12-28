@@ -23,6 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 _CARD_FIELDS = (
     "enabled",
     "manual",
+    "manual_until",
     "target",
     "actual",
     "source",

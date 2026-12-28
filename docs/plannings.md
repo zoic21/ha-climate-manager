@@ -36,9 +36,10 @@ Sans correspondance, le planning s’applique. Le bureau reprend ses horaires ha
 **Délais** fonctionne comme pour une règle de pièce. **Options** regroupe les autres réglages.
 
 - **Règle activée** permet de suspendre la règle sans la supprimer.
-- **Reprendre en Auto après 1 min** attend une minute de stabilité à l’entrée ou à la sortie de la règle. Une modification momentanée ou une indisponibilité ne lève pas le Manuel. Réservez ce choix aux changements qui justifient d’interrompre une dérogation.
-- **Suspendre si une donnée manque** bloque les nouvelles commandes si une condition évaluée est indisponible après le délai éventuel. Une ouverture confirmée reste prioritaire en Auto.
+- **Si une condition est indisponible**, choisissez **Suspendre l’envoi des consignes** ou **Passer à la règle suivante**. Le délai de désactivation reste applicable. Une ouverture confirmée reste prioritaire en Auto.
 - **Retour programmé** utilise un `input_datetime` avec date et heure. La règle est ignorée sans date future valide. Placez-la avant la règle d’absence habituelle. L’avance se règle par pièce dans **Pilotage**. Un retour nécessite une consigne, sans minimum.
+
+Réglez la durée des consignes manuelles dans **Pièces → Pilotage**. Par défaut, la fin d’une règle à 18 °C suivie d’un créneau à 18 °C conserve le Manuel. Un créneau à 20 °C rétablit l’Auto dès le changement.
 
 ## Saisir une condition
 

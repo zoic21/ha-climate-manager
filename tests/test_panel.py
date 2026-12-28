@@ -2364,7 +2364,10 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
         assert not any(
             msg["type"] in ("history/stream", "climate_manager/save") for msg in sent
         )
-        await drawer.get_by_role("button", name="Voir l’analyse").click()
+        # On mobile the native sheet slides back in on the second opening.
+        analysis = drawer.get_by_role("button", name="Voir l’analyse")
+        await expect(analysis).to_be_in_viewport(ratio=0.95)
+        await analysis.click()
         await expect(page).to_have_url(url + "/climate-manager/analysis/" + key)
         await expect(panel.locator(".thermal-room")).to_have_count(1)
         assert any(
@@ -2445,7 +2448,10 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await page.screenshot(path=tmp_path / "common.png")
         await drawer.locator("summary").filter(has_text="Options").click()
         options = drawer.locator(".rule-settings details[open]")
-        await options.locator("ha-switch").nth(1).click()
+        await expect(
+            options.get_by_text("Reprendre en Auto après 1 min")
+        ).to_have_count(0)
+        await options.get_by_text("Suspendre l’envoi des consignes").click()
         await options.locator("ha-switch").last.click()
         await expect(options.locator("ha-entity-picker")).to_be_visible()
         await options.locator("ha-switch").last.click()
@@ -2461,7 +2467,9 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await page.screenshot(path=tmp_path / "saved.png")
         (rule,) = manager.config["common_rules"]
         assert (
-            rule["targets"] == {"room_0": "home", "room_1": "jour"} and rule["resume"]
+            rule["targets"] == {"room_0": "home", "room_1": "jour"}
+            and rule["required"]
+            and "resume" not in rule
         )
         assert "return_entity" not in rule
         assert manager.ctrl.status["room_0"]["source"] == "common"
@@ -2482,4 +2490,65 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await save.click()
         await expect(save).to_be_hidden()
         assert not manager.config["common_rules"] and not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 320)])
+async def test_manual_policy_and_countdown(
+    climate_server, monkeypatch, engine, width, tmp_path
+):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    await manager.replace(0, {**manager.config, "rooms": [r]})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+            locale="fr-FR",
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url)
+        await panel.get_by_role("button", name="Réglages").first.click()
+        await panel.get_by_role("button", name="Pilotage").click()
+        drawer = panel.locator(".drawer")
+        duration = drawer.get_by_role("spinbutton", name="Durée (min)")
+        await expect(drawer.locator("ha-radio-group")).to_have_js_property(
+            "value", "next"
+        )
+        await expect(duration).to_have_count(0)
+        await drawer.get_by_text("Pendant une durée définie").click()
+        await duration.fill("45")
+        await page.screenshot(path=tmp_path / "duration.png")
+        await fits(panel)
+        await drawer.get_by_text("Jusqu’au retour en Auto", exact=True).click()
+        await expect(duration).to_have_count(0)
+        await drawer.get_by_text("Pendant une durée définie").click()
+        await expect(duration).to_have_value("45")
+        await drawer.get_by_role("button", name="Valider", exact=True).click()
+        assert "manual_duration" not in manager.config["rooms"][0]
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config["rooms"][0]["manual_duration"] == 45
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
+        card = panel.locator("ha-card.compact").first
+        await card.locator(".mode").click()
+        timer = card.locator(".reason time")
+        await expect(timer).to_be_visible()
+        await expect(timer).to_have_text(re.compile(r"4[45] min \d+ s"))
+        await expect(timer).not_to_have_text(await timer.inner_text())
+        await fits(panel, editing=False)
+        await page.screenshot(path=tmp_path / "countdown.png")
+        await card.locator(".mode").click()
+        await expect(timer).to_have_count(0)
         await browser.close()

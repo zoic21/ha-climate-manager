@@ -575,6 +575,7 @@ ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 
 .reason .valve{margin:0 0 0 auto}
 .reason>.source::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--room-color)}
 .reason>.suspended{color:var(--secondary-text-color);--mdc-icon-size:17px}
+.reason>.suspended.wait{flex-wrap:wrap;gap:4px}
 .mini-info{display:grid;align-content:start;gap:12px;margin:15px 0}
 .mini-info .track{height:7px;border-radius:4px}
 .mini-info .track.suspended{--room-color:var(--secondary-text-color)}
@@ -1280,9 +1281,11 @@ class ClimateManagerPanel extends HTMLElement {
         step = 1000;
         const minutes = Math.floor(left / 60);
         const seconds = left % 60;
-        time.textContent = time.parentElement.classList.contains("window-pill")
-          ? minutes + ":" + String(seconds).padStart(2, "0")
-          : (minutes ? minutes + " min " : "") + seconds + " s";
+        if (time.parentElement.classList.contains("window-pill"))
+          time.textContent = minutes + ":" + String(seconds).padStart(2, "0");
+        else if (minutes >= 60)
+          time.textContent = Math.floor(minutes / 60) + " h " + minutes % 60 + " min " + seconds + " s";
+        else time.textContent = (minutes ? minutes + " min " : "") + seconds + " s";
       }
       this.clockTimer = setTimeout(
         () => tick(localTime(this.formatter, new Date())),
@@ -1518,9 +1521,11 @@ class ClimateManagerPanel extends HTMLElement {
       : s.source === "schedule" && name ? name
       : name && name !== source ? name + " · " + source : source;
     const reason = row(
-      suspended
-        ? el("span", "suspended", icon("mdi:pause-circle-outline"), paused ? "Aucune commande" : planLabel)
-        : el("span", "source", caption),
+      !paused && s.manual && s.manual_until
+        ? el("span", "suspended wait", icon("mdi:timer-outline"), "Retour en Auto dans ", countdown(s.manual_until))
+        : suspended
+          ? el("span", "suspended", icon("mdi:pause-circle-outline"), paused ? "Aucune commande" : planLabel)
+          : el("span", "source", caption),
       contact ? valve : null,
     );
     reason.classList.add("reason");
@@ -1534,7 +1539,7 @@ class ClimateManagerPanel extends HTMLElement {
       bar.setAttribute("aria-label", [planLabel, s.plan, days[today.day]].join(" · "));
       info.append(bar);
     }
-    let next = "Aucun changement prévu";
+    let next = s.manual_until ? "Aucun changement au planning" : "Aucun changement prévu";
     if (s.next) {
       const when = localTime(this.formatter, new Date(s.next));
       const day = when.date === today.date ? "" : days[when.day].slice(0, 3).toLowerCase() + ". ";
@@ -1594,9 +1599,9 @@ class ClimateManagerPanel extends HTMLElement {
     });
     return input;
   }
-  pick(label, value, pairs, set, required = true) {
+  pick(label, value, pairs, set, required = true, mode = "dropdown") {
     const options = pairs.map(([value, label]) => ({ value, label }));
-    return this.selector(label, { select: { options, mode: "dropdown" } }, value, set, required);
+    return this.selector(label, { select: { options, mode } }, value, set, required);
   }
   code(value, set) {
     const editor = el("ha-code-editor");
@@ -1891,6 +1896,8 @@ class ClimateManagerPanel extends HTMLElement {
   pilot(r, creating = false) {
     const data = { name: r.name, climate: r.climate };
     let stop = !!r.prestop, enabled = !!r.preheat, maximum = r.preheat_max ?? 2, advance = r.advance;
+    let policy = Number.isInteger(r.manual_duration) ? "timed" : r.manual_duration ?? "next";
+    let minutes = policy === "timed" ? r.manual_duration : 60;
     this.openDetail(
       creating ? "Ajouter une pièce" : "Pilotage",
       () => [
@@ -1905,6 +1912,21 @@ class ClimateManagerPanel extends HTMLElement {
             data.climate = climate || "";
           },
         ),
+        el("h3", "", "Consigne manuelle"),
+        this.pick("Durée de maintien", policy, [
+          ["next", "Jusqu’au prochain changement de consigne automatique"],
+          ["timed", "Pendant une durée définie"],
+          ["indefinite", "Jusqu’au retour en Auto"],
+        ], (value) => {
+          policy = value;
+          this.render();
+        }, true, "list"),
+        ...(policy === "timed" ? [
+          field("Durée (min)", minutes, (value) => (minutes = value), {
+            type: "number", min: 1, step: 1, required: true,
+          }),
+          note("Chaque réglage manuel relance le décompte."),
+        ] : []),
         el("h3", "", "Anticipation de la chauffe"),
         this.selector("Anticipation intelligente", { boolean: {} }, enabled, (value) => {
           enabled = value;
@@ -1937,6 +1959,10 @@ class ClimateManagerPanel extends HTMLElement {
           return "Indiquez le nom de la pièce et le thermostat.";
         if (rooms.some((o) => o !== r && o.climate === data.climate))
           return "Ce thermostat appartient déjà à une pièce.";
+        if (policy === "timed" && (!Number.isSafeInteger(minutes) || minutes < 1))
+          return "Indiquez une durée en minutes entières positives.";
+        if (policy === "next") delete r.manual_duration;
+        else r.manual_duration = policy === "timed" ? minutes : policy;
         Object.assign(r, data, { name: data.name.trim() });
         r.advance = advance;
         if (stop) r.prestop = true;
@@ -2146,16 +2172,13 @@ class ClimateManagerPanel extends HTMLElement {
     ];
   }
   commonOptions(rule) {
-    const toggle = (label, key) => this.selector(label, { boolean: {} }, !!rule[key], (v) => {
-      rule[key] = v;
-    });
     const date = "return_entity" in rule;
     return [
       this.selector("Règle activée", { boolean: {} }, rule.enabled !== false, (v) => { rule.enabled = v; }),
-      toggle("Reprendre en Auto après 1 min", "resume"),
-      note("À l’activation ou à la fin de la règle, le pilotage reprend après une minute de stabilité, même en Manuel."),
-      toggle("Suspendre si une donnée manque", "required"),
-      note("Sans cette option, une condition indisponible laisse la priorité à la règle suivante après le délai éventuel."),
+      this.pick("Si une condition est indisponible", rule.required ? "pause" : "skip", [
+        ["pause", "Suspendre l’envoi des consignes"],
+        ["skip", "Passer à la règle suivante"],
+      ], (value) => { rule.required = value === "pause"; }, true, "list"),
       this.selector("Retour programmé", { boolean: {} }, date, (v) => {
         if (v) rule.return_entity = "";
         else delete rule.return_entity;
@@ -2257,7 +2280,7 @@ class ClimateManagerPanel extends HTMLElement {
           ),
           delays(),
           common ? section("Options", "mdi:tune-variant", "var(--primary-color)",
-            () => [rule.enabled === false ? "Désactivée" : "Activée", rule.resume && "Reprise Auto", rule.return_entity && "Retour programmé"].filter(Boolean).join(" · "),
+            () => [rule.enabled === false ? "Désactivée" : "Activée", rule.return_entity && "Retour programmé"].filter(Boolean).join(" · "),
             ...this.commonOptions(rule),
           ) : null,
         ),

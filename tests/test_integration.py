@@ -40,6 +40,7 @@ async def test_overview_permissions(climate_server):
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:2]
     office, other = rooms
+    other["manual_duration"] = 30
     office.update(
         temperature_sensor="sensor.wall",
         humidity_sensor="sensor.private",
@@ -96,6 +97,10 @@ async def test_overview_permissions(climate_server):
         user.permissions.check_entity = lambda entity, policy: True
         reply = await request(hass, "mode", user=user, room_id=other["id"], manual=True)
         assert reply["status"][other["id"]]["manual"]
+        assert (
+            reply["status"][other["id"]]["manual_until"]
+            == manager.memory[other["id"]]["since"] + 1800
+        )
         assert "config" not in reply and "analysis" not in reply
         assert reply["rooms"][1]["can_control"]
         assert "today" not in reply["rooms"][1]
