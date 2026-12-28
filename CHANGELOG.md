@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.6
+
+- Dans les règles communes et celles des pièces, **Délais** distingue **Appliquer après** et **Arrêter après**. Le résumé indique quand la règle commence et quand elle s’arrête.
+- À 0 min, l’effet est immédiat. Un exemple montre comment ignorer les changements trop courts. Dès que vous réglez un délai, le volet explique ce qui se passe si la situation s’inverse pendant le décompte.
+- Si un retour est programmé, le volet rappelle que le délai d’arrêt ne prolonge pas la règle au-delà de la date de retour.
+- Les réglages existants et le fonctionnement du chauffage restent inchangés.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.5
 
 - Dans les règles communes et celles des pièces, **Délais** et **Donnée indisponible** ont chacun leur ligne. Le volet explique quand la règle s’active ou s’arrête et ce que fera le thermostat si une donnée manque. Les réglages existants sont conservés.
