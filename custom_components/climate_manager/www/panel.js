@@ -2223,6 +2223,16 @@ class ClimateManagerPanel extends HTMLElement {
     let id = rule.return_entity;
     const picker = this.selector("Date et heure de retour", { entity: { filter: { domain: "input_datetime" } } },
       id, (v) => { id = v; apply.disabled = !v; }, true);
+    // HA can accept a choice before its popover finishes opening. Closing it
+    // that early drops the selection. Let HA handle it once the picker is ready.
+    picker.addEventListener("value-changed", (event) => {
+      const field = event.composedPath()[0];
+      if (field.localName !== "ha-picker-combo-box" || field.shown !== false) return;
+      event.stopPropagation();
+      picker.addEventListener("picker-opened", () => requestAnimationFrame(() => {
+        if (field.isConnected && field.shown) field.dispatchEvent(event);
+      }), { once: true });
+    }, true);
     const remove = button("Retirer le retour", () => {
       remove.closest("ha-dialog").open = false;
       this.edit(() => { delete rule.return_entity; });

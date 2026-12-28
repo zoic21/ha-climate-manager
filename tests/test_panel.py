@@ -2529,10 +2529,10 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         "required": True,
     }
 
-    def set_return(day, **attrs):
-        date = datetime(2026, 12, day, 18, tzinfo=ZoneInfo("Europe/Paris"))
+    def set_return(day, *, target=entity, hour=18, **attrs):
+        date = datetime(2026, 12, day, hour, tzinfo=ZoneInfo("Europe/Paris"))
         hass.states.async_set(
-            entity,
+            target,
             date.strftime("%Y-%m-%d %H:%M:%S"),
             {
                 "friendly_name": "Retour de vacances",
@@ -2619,6 +2619,31 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         await dialog.get_by_role("button", name="Annuler").click()
         await expect(dialog).to_have_count(0)
         assert not await panel.evaluate("el => el.detail.modified || el.dirty")
+
+        # Hold HA's open notification to reproduce a click during the animation.
+        alternate = "input_datetime.alternate"
+        set_return(31, target=alternate, hour=19, friendly_name="Autre retour")
+        await condition.click()
+        await picker.evaluate("""el => {
+            el.addEventListener("wa-after-show", event => {
+                event.stopPropagation();
+                const popup = event.composedPath()[0];
+                el.finishOpening = () => popup.dispatchEvent(event);
+                el.setAttribute("data-opening", "");
+            }, {capture: true, once: true});
+        }""")
+        await picker.click()
+        await expect(picker).to_have_attribute("data-opening", "")
+        await (
+            picker.get_by_role("option").get_by_text("Autre retour", exact=True).click()
+        )
+        await picker.evaluate("el => el.finishOpening()")
+        await expect(picker).to_have_js_property("value", alternate)
+        await dialog.get_by_role("button", name="Appliquer").click()
+        await expect(condition).to_contain_text("Autre retour")
+        await expect(condition).to_contain_text("31 décembre 2026 à 19:00")
+        assert manager.config["common_rules"] == [rule]
+
         await delays.click()
         stop = drawer.get_by_role("spinbutton", name="Arrêter après")
         await stop.fill("10")
