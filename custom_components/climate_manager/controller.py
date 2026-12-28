@@ -19,9 +19,9 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .conditions import local_rules, number
+from .conditions import MISSING, local_rules, number
 from .const import DOMAIN
-from .engine import CHECKS, MISSING, Planner, control
+from .engine import CHECKS, Planner, control
 from .strategy import Command, Decision, setpoint
 
 _LOGGER = logging.getLogger(__name__)

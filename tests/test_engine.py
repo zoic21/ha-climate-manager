@@ -38,7 +38,6 @@ def room():
             "vacances": {"name": "Vacances", "temperature": 15, "tolerance": 0},
             "Lecture": {"name": "Lecture", "temperature": 21, "tolerance": 0},
         },
-        "advance": 3.5,
         "plans": [
             {
                 "name": "Standard",
@@ -58,7 +57,7 @@ def planners():
         planner.conditions.close()
 
 
-def mode_config(room, *, night="night", away="away", vacation="night"):
+def mode_config(room, *, night="night", away="away"):
     """Concrete common rules as configured from the panel."""
 
     def rule(name, mode, target, **extra):
@@ -81,22 +80,11 @@ def mode_config(room, *, night="night", away="away", vacation="night"):
         rule("Nuit", "Nuit", night, origin="night"),
         fallback,
     ]
-    if vacation:
-        rules.insert(
-            0,
-            rule(
-                "Vacances",
-                "Absent",
-                vacation,
-                origin="vacation",
-                return_entity="input_datetime.back",
-            ),
-        )
     return {"rooms": [room], "common_rules": rules}
 
 
-async def plan(room, hass, planners, *, vacation="vacances", **profiles):
-    config = mode_config(room, vacation=vacation, **profiles)
+async def plan(room, hass, planners, **profiles):
+    config = mode_config(room, **profiles)
     if not hass.states.get("input_select.mode"):
         hass.states.async_set("input_select.mode", "Présent")
     validate(config)
@@ -128,35 +116,6 @@ def test_dst_repeated_hour():
         current, upcoming, _ = week.current_next(now)
         assert current == "home"
         assert upcoming.timestamp() - now.timestamp() == 29 * 60
-
-
-@pytest.mark.asyncio
-async def test_vacation_anticipation_and_away(room, conditions_hass, planners):
-    planner = await plan(room, conditions_hass, planners)
-    conditions_hass.states.async_set("input_select.mode", "Absent")
-    end = MONDAY + timedelta(hours=3.5)
-    sensors = {
-        "input_select.mode": state("Absent"),
-        "input_datetime.back": state(
-            "2026-12-21 10:30:00",
-            has_date=True,
-            has_time=True,
-            timestamp=end.timestamp(),
-        ),
-    }
-    for when, source, target in [
-        (MONDAY - timedelta(seconds=1), "vacation", 15),
-        (MONDAY, "anticipation", 20.5),
-        (MONDAY + timedelta(hours=1), "gap", None),
-        (end, "away", 16),
-    ]:
-        decision, _, _ = planner.evaluate(when, sensors.get)
-        assert (decision["source"], decision["target"]) == (source, target)
-    sensors["input_datetime.back"] = state("unavailable")
-    assert planner.evaluate(MONDAY, sensors.get)[0]["source"] == "away"
-    conditions_hass.states.async_set("input_select.mode", "Nuit")
-    sensors["input_select.mode"] = state("Nuit")
-    assert planner.evaluate(MONDAY, sensors.get)[0]["target"] == 17
 
 
 @pytest.mark.asyncio
@@ -486,7 +445,7 @@ async def test_explanation_respects_short_circuit_and_cache(
         assert result["rule"] is None
         before = planner.explain()
         assert before["rules"] == [1, -1]
-        assert before["planned"] == 20.5 and before["common"] == [-7, 0, 0, 0]
+        assert before["planned"] == 20.5 and before["common"] == [0, 0, 0]
     hass.states.async_set("sensor.humidity", "65")
     planner.evaluate(MONDAY, get)
     assert planner.explain()["rules"] == [-1]
@@ -528,26 +487,15 @@ def test_reject_unsupported_profile(room, invalid):
 async def test_one_shared_profile_without_any_builtins(room, conditions_hass, planners):
     room["profiles"] = {"p": {"name": "Repos", "temperature": 17.5, "tolerance": 0}}
     room["plans"][0]["week"][0] = [slot(target=21)]
-    planner = await plan(
-        room, conditions_hass, planners, night="p", away="p", vacation="p"
-    )
-    mode = "Présent"
-    sensors = {
-        "input_select.mode": state(mode),
-        "input_datetime.back": state(
-            "2026-12-21 17:00:00",
-            has_date=True,
-            has_time=True,
-            timestamp=(MONDAY + timedelta(hours=10)).timestamp(),
-        ),
-    }
+    planner = await plan(room, conditions_hass, planners, night="p", away="p")
+    sensors = {"input_select.mode": state("Présent")}
     decision, raw, _ = planner.evaluate(MONDAY, sensors.get)
     assert (raw, decision["profile"], decision["target"]) == (21, "fixed", 21)
     assert (decision["next_profile"], decision["next_target"]) == (None, None)
     for mode, source in [
         ("Présent", "gap"),
         ("Nuit", "night"),
-        ("Absent", "vacation"),
+        ("Absent", "away"),
     ]:
         conditions_hass.states.async_set("input_select.mode", mode)
         sensors["input_select.mode"] = state(mode)
@@ -565,11 +513,6 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
             "p",
             17.5,
         )
-    planner = await plan(
-        room, conditions_hass, planners, night="p", away="p", vacation=None
-    )
-    decision, _, _ = planner.evaluate(MONDAY, sensors.get)
-    assert (decision["source"], decision["target"]) == ("away", 17.5)
 
 
 @pytest.mark.parametrize(

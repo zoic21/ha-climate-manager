@@ -56,7 +56,6 @@ async def house(climate_server):
                 "climate": climate,
                 "contacts": [],
                 "delay": 0,
-                "advance": 0,
                 "rules": [],
                 "strategy": "heating",
                 "profiles": {

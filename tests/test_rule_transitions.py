@@ -7,7 +7,6 @@ import pytest
 from benchmark_conditions import room, setup_rooms
 from homeassistant.util import dt as dt_util
 from test_engine import MONDAY
-from test_learning import rise
 
 from custom_components.climate_manager.engine import Planner
 from custom_components.climate_manager.validation import validate
@@ -39,59 +38,6 @@ def log_orders(hass):
 
     hass.services.async_register("climate", "set_temperature", record)
     return orders
-
-
-def vacation(hass, room_id, back):
-    hass.states.async_set("input_boolean.holiday", "on")
-    hass.states.async_set(
-        "input_datetime.back",
-        str(back),
-        {"timestamp": back.timestamp(), "has_date": True, "has_time": True},
-    )
-    return {
-        "nom": "Vacances",
-        "conditions": [state("input_boolean.holiday")],
-        "targets": {room_id: 16},
-        "return_entity": "input_datetime.back",
-    }
-
-
-async def test_manual_survives_unused_fixed_lead(climate_server, monkeypatch):
-    """An unused fixed advance must not end a manual adjustment."""
-    hass, entry, _ = climate_server
-    manager = entry.runtime_data
-    now = dt_util.now().replace(microsecond=0) + timedelta(seconds=30)
-    monkeypatch.setattr(
-        "custom_components.climate_manager.controller.dt_util.now", lambda: now
-    )
-    r = setup_rooms(hass)[0]
-    key = r["id"]
-    r.update(advance=2, preheat=True, rules=[])
-    back = now + timedelta(minutes=121)
-    orders = log_orders(hass)
-
-    def report(temp):
-        attrs = dict(hass.states.get(r["climate"]).attributes)
-        attrs.update(temperature=temp, current_temperature=17, hvac_action="idle")
-        hass.states.async_set(r["climate"], "heat", attrs)
-
-    report(16)
-    await manager.replace(
-        0, {"rooms": [r], "common_rules": [vacation(hass, key, back)]}
-    )
-    await hass.async_block_till_done()
-    await manager.ctrl.async_mode(key, True)
-    report(20)
-    await hass.async_block_till_done()
-    # Five heating cycles at 2 °C/h predict 30 min to go from 17 to 18 °C.
-    for i in range(5):
-        rise(manager.learning.models[key], int(now.timestamp() // 86400) - 6 + i, 60)
-    assert manager.ctrl.status[key]["manual"] and not orders
-    now += timedelta(minutes=1)
-    await manager.ctrl.async_recalculate()
-    await hass.async_block_till_done()
-    status = manager.ctrl.status[key]
-    assert (status["manual"], orders) == (True, [])
 
 
 @pytest.mark.parametrize("reload_during_gap", [False, True])
@@ -198,28 +144,6 @@ async def test_explicit_free_interval_in_or(conditions_hass, test_profile):
     async with prepare(conditions_hass, r) as planner:
         decision, _, _ = planner.evaluate(MONDAY, conditions_hass.states.get)
         assert decision["target"] == 19
-
-
-@pytest.mark.parametrize("preheat", [False, True])
-async def test_return_without_arrival_slot_preserves_fixed_fallback(
-    conditions_hass, preheat
-):
-    """Without an arrival target the fixed advance releases the schedule."""
-    hass = conditions_hass
-    r = room(0)
-    r.update(advance=2, preheat=preheat, rules=[])
-    r["plans"][0]["week"][0] = [dict(start=420, end=480, target="home")]
-    back = MONDAY + timedelta(hours=2)
-    async with prepare(hass, r, [vacation(hass, r["id"], back)]) as planner:
-        results = []
-        for hour in (7, 8):
-            decision, _, _ = planner.evaluate(
-                MONDAY.replace(hour=hour),
-                hass.states.get,
-                predict=lambda *_: {"state": "unavailable"},
-            )
-            results.append((decision["target"], decision["command"] is not None))
-        assert results == [(21, True), (None, False)]
 
 
 async def test_missing_profile_in_or_cannot_match_by_negation(conditions_hass):

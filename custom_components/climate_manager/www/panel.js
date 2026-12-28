@@ -17,7 +17,6 @@ const sources = {
   night: "Mode nuit",
   away: "Absence",
   vacation: "Vacances",
-  anticipation: "Retour anticipé",
   preheat: "Chauffe anticipée",
   prestop: "Baisse anticipée",
   window: "Fenêtre ouverte",
@@ -53,7 +52,6 @@ function activationError(rule) {
     return "Ajoutez au moins une condition.";
   if (rule.targets && !Object.keys(rule.targets).length && !rule.profile_group?.rooms.length)
     return "Choisissez au moins une pièce.";
-  if (rule.return_entity === "") return "Choisissez une date de retour dans Conditions.";
 }
 const firstProfile = (room) => Object.keys(room.profiles)[0];
 const profileKey = (name) => name.toLocaleLowerCase("fr");
@@ -561,7 +559,6 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .profile-values .caption{display:none}
 .profile-values .missing{color:var(--secondary-text-color)}
 .profiles-view .axis ha-button{justify-self:start}
-.profile-values .advance{font-weight:400;white-space:nowrap}
 .comparison .track{height:32px}
 .schedules-view:not(.live) .timeline::after{display:none}
 .schedules-view.live .timeline::after{top:-3px;height:38px;pointer-events:none}
@@ -655,14 +652,6 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .drawer .detail:has(.rule-settings){gap:8px}
 .detail:has(.rule-settings)>ha-input,.rule-settings ha-input{--ha-input-padding-bottom:0px}
 .drawer .conditions{gap:2px}
-.return-condition{--accent:var(--primary-color);display:block;border-radius:var(--ha-border-radius-lg,12px);background:color-mix(in srgb,var(--accent) 8%,transparent);--ha-row-item-padding-inline:12px;--ha-row-item-gap:10px}
-.return-condition.ignored{--accent:var(--warning-color,#ed9d00)}
-.return-condition ha-icon[slot=start]{color:var(--accent)}
-.return-condition ha-icon[slot=end]{color:var(--secondary-text-color);--mdc-icon-size:18px}
-.return-condition::part(headline){font-weight:500;overflow-wrap:anywhere}
-.return-condition::part(supporting-text){overflow-wrap:anywhere}
-.condition-and{display:flex;align-items:center;gap:10px;margin:6px 0;color:var(--secondary-text-color);font-size:12px;font-weight:500}
-.condition-and::before,.condition-and::after{content:"";flex:1;height:1px;background:var(--divider-color)}
 .rule-settings details{border-top:1px solid var(--divider-color)}
 .rule-settings summary{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:60px;cursor:pointer;list-style:none;font-weight:500}
 .rule-settings summary::-webkit-details-marker{display:none}
@@ -899,7 +888,7 @@ class ClimateManagerPanel extends HTMLElement {
     }
   }
   load(data) {
-    if (data.version !== 7)
+    if (data.version !== 8)
       throw new Error("Version de Climate Manager incompatible. Actualisez le panneau.");
     // Only an administrator receives an editable configuration from the server.
     const admin = !!data.config;
@@ -1693,7 +1682,6 @@ class ClimateManagerPanel extends HTMLElement {
           home: heatingProfile("Confort", 20.5),
           idle: heatingProfile("Éco", 19),
         },
-        advance: 0,
         plans: [{ name: "Standard", conditions: [], week: newWeek() }],
         rules: [],
       },
@@ -1705,7 +1693,6 @@ class ClimateManagerPanel extends HTMLElement {
   }
   conditions(item, compact = false) {
     const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
-    const prerequisite = item.targets && "return_entity" in item ? this.returnCondition(item) : [];
     const toggle = [
       this.jsonEditors.has(item) ? "Éditeur Home Assistant" : "Éditeur JSON",
       () => {
@@ -1737,7 +1724,6 @@ class ClimateManagerPanel extends HTMLElement {
         "div",
         "conditions",
         el("h3", "", "Conditions Home Assistant · JSON"),
-        ...prerequisite,
         editor,
         error,
         button(...toggle),
@@ -1750,12 +1736,10 @@ class ClimateManagerPanel extends HTMLElement {
       this.changed();
     });
     if (item.targets) {
-      const back = ["return_entity" in item ? "Modifier le retour" : "Programmer un retour",
-        () => this.editReturn(item), "mdi:calendar-clock"];
       return el("div", "conditions", row(
         el("h3", "spacer", "Conditions"),
-        dropdown(iconButton("Options des conditions", "dots-vertical"), [back, toggle]),
-      ), ...prerequisite, editor);
+        iconButton(toggle[0], "code-json", toggle[1]),
+      ), editor);
     }
     editor.hass = editorHass(this.ha);
     editor.addEventListener("hass-more-info", (event) => {
@@ -1855,7 +1839,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   pilot(r, creating = false) {
     const data = { name: r.name, climate: r.climate };
-    let stop = !!r.prestop, enabled = !!r.preheat, maximum = r.preheat_max ?? 2, advance = r.advance;
+    let stop = !!r.prestop, enabled = !!r.preheat, maximum = r.preheat_max ?? 2;
     let policy = Number.isInteger(r.manual_duration) ? "timed" : r.manual_duration ?? "next";
     let minutes = policy === "timed" ? r.manual_duration : 60;
     this.openDetail(
@@ -1901,13 +1885,6 @@ class ClimateManagerPanel extends HTMLElement {
           this.render();
         }),
         ...(stop ? [note("Si l’inertie suffit, la prochaine baisse du planning peut avancer de 30 min au maximum.")] : []),
-        ...(this.config.common_rules.some((rule) => rule.return_entity && Object.hasOwn(rule.targets, r.id)) ? [
-          el("h3", "", "Retour programmé"),
-          this.stepper("Avance fixe", advance, "h", { min: 0, max: 24, step: 0.5 }, (v) => (advance = v)),
-          note(enabled
-            ? "Cette avance sert uniquement si la durée de chauffe ne peut pas être estimée. Les avances ne se cumulent pas."
-            : "Le planning reprend cette durée avant le retour prévu."),
-        ] : []),
         alertBox(
           "Chauffage uniquement. Un appareil réversible peut démarrer en mode chaud. Arrêtez l’ancien pilotage avant d’enregistrer.",
           "info",
@@ -1924,7 +1901,6 @@ class ClimateManagerPanel extends HTMLElement {
         if (policy === "next") delete r.manual_duration;
         else r.manual_duration = policy === "timed" ? minutes : policy;
         Object.assign(r, data, { name: data.name.trim() });
-        r.advance = advance;
         if (stop) r.prestop = true;
         else delete r.prestop;
         if (enabled) {
@@ -2075,7 +2051,6 @@ class ClimateManagerPanel extends HTMLElement {
       rule.minimum && "Minimum"].filter(Boolean).join(" · ");
   }
   minimumSetting(rule) {
-    if ("return_entity" in rule && !rule.minimum) return null;
     const help = note("Sans autre consigne, le thermostat conserve son réglage s’il est déjà plus élevé.");
     help.hidden = !rule.minimum;
     const input = this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (value) => {
@@ -2181,71 +2156,6 @@ class ClimateManagerPanel extends HTMLElement {
       setRoomTarget(rule, id, target);
     }), fields);
   }
-  returnCondition(rule) {
-    // This prerequisite belongs to Climate Manager, outside the native HA conditions.
-    const item = el("ha-list-item-button", "return-condition",
-      icon("mdi:calendar-clock", "start"), icon("mdi:pencil-outline", "end"));
-    item.wrapHeadline = item.wrapSupportingText = true;
-    item.title = "Modifier le retour programmé";
-    item.onclick = () => this.editReturn(rule);
-    const update = (previous) => {
-      const id = rule.return_entity;
-      const state = this.ha.states[id];
-      const timeZone = this.ha.config.time_zone;
-      if (previous && previous.states[id] === state && previous.config.time_zone === timeZone) return;
-      clearTimeout(this.clockTimer);
-      const attrs = state?.attributes;
-      const stamp = attrs?.timestamp;
-      const valid = state?.state && !["unknown", "unavailable"].includes(state.state)
-        && attrs.has_date && attrs.has_time
-        && (typeof stamp === "number" || (typeof stamp === "string" && stamp.trim()));
-      const date = new Date(valid ? Number(stamp) * 1000 : NaN);
-      const label = Number.isFinite(date.getTime()) ? date.toLocaleString("fr-FR", {
-        timeZone, dateStyle: "long", timeStyle: date.getUTCSeconds() ? "medium" : "short",
-      }) : null;
-      const remaining = label ? date.getTime() - Date.now() : 0;
-      const name = attrs?.friendly_name || id;
-      item.classList.toggle("ignored", remaining <= 0);
-      item.headline = !id ? "Choisir la date de retour"
-        : !label ? "Retour indisponible · Règle ignorée"
-        : remaining <= 0 ? "Retour passé · Règle ignorée"
-        : "Avant le " + label;
-      item.supportingText = !id ? "Date et heure requises"
-        : remaining <= 0 && label ? name + " · " + label : name;
-      if (remaining > 0) this.clockTimer = setTimeout(update, Math.min(remaining, 2147483647));
-    };
-    this.readings.set("return", update);
-    update();
-    return [item, el("span", "condition-and", "ET")];
-  }
-  editReturn(rule) {
-    if (!this.valid()) return;
-    let id = rule.return_entity;
-    const picker = this.selector("Date et heure de retour", { entity: { filter: { domain: "input_datetime" } } },
-      id, (v) => { id = v; apply.disabled = !v; }, true);
-    // HA can accept a choice before its popover finishes opening. Closing it
-    // that early drops the selection. Let HA handle it once the picker is ready.
-    picker.addEventListener("value-changed", (event) => {
-      const field = event.composedPath()[0];
-      if (field.localName !== "ha-picker-combo-box" || field.shown !== false) return;
-      event.stopPropagation();
-      picker.addEventListener("picker-opened", () => requestAnimationFrame(() => {
-        if (field.isConnected && field.shown) field.dispatchEvent(event);
-      }), { once: true });
-    }, true);
-    const remove = button("Retirer le retour", () => {
-      remove.closest("ha-dialog").open = false;
-      this.edit(() => { delete rule.return_entity; });
-    }, deleteIcon);
-    remove.appearance = "plain";
-    const fields = el("div", "exception-fields", picker,
-      note("Sans date de retour future, la règle est ignorée. L’avance se règle dans Pilotage de chaque pièce."),
-      "return_entity" in rule ? remove : null);
-    const apply = this.dialog("Retour programmé", "", ["Appliquer", "mdi:check"], () => {
-      if (id !== rule.return_entity) this.edit(() => { rule.return_entity = id; });
-    }, fields);
-    apply.disabled = !id;
-  }
   ruleSwitch(rule) {
     const toggle = el("ha-switch", "rule-switch");
     const update = () => {
@@ -2289,9 +2199,7 @@ class ClimateManagerPanel extends HTMLElement {
     };
     const list = el("ha-list-nav", "rule-list", ...rules.map((rule, i) => {
       const handle = priority(i, sortable);
-      const summary = room ? ruleTarget(room, rule) : [
-        this.commonSummary(rule), rule.return_entity && "Avant la date de retour",
-      ].filter(Boolean).join(" · ");
+      const summary = room ? ruleTarget(room, rule) : this.commonSummary(rule);
       const item = listEntry(handle, rule.nom, summary, () => this.ruleEditor(room, i), this.ruleSwitch(rule));
       item.classList.toggle("inactive", rule.enabled === false);
       if (sortable) {
@@ -2361,8 +2269,6 @@ class ClimateManagerPanel extends HTMLElement {
         example.textContent = !activation && !deactivation
           ? "Avec 5 min de délai, un changement de 2 min est ignoré."
           : "Si la situation s’inverse avant la fin du délai, le décompte est annulé.";
-        if (rule.return_entity && deactivation)
-          example.textContent += " La règle s’arrête au plus tard à la date de retour.";
         hold.hidden = !deactivation;
         hold.textContent = deactivation
           ? "Si la règle est déjà active, ce choix prend effet après " + deactivation + " min sans donnée." : "";
@@ -2403,7 +2309,6 @@ class ClimateManagerPanel extends HTMLElement {
         section("Donnée indisponible", "mdi:help-circle-outline", "var(--primary-color)",
           () => rule.required ? pause : skip,
           choices, hold,
-          rule.return_entity ? note("Sans date de retour valide, la règle est toujours ignorée.") : null,
         ),
       ];
     };
@@ -2441,10 +2346,8 @@ class ClimateManagerPanel extends HTMLElement {
         const error = rule.enabled !== false && activationError(rule);
         if (error) return error;
         if (common) {
-          const values = Object.values(rule.targets);
-          if ("return_entity" in rule && rule.minimum) return "Le retour programmé ne peut pas servir de minimum.";
-          if (values.includes(null) && (rule.minimum || "return_entity" in rule))
-            return "Choisissez une consigne pour le minimum ou le retour programmé.";
+          if (rule.minimum && Object.values(rule.targets).includes(null))
+            return "Choisissez une consigne pour le minimum.";
           if (!creating && JSON.stringify(rule.conditions) !== JSON.stringify(rules[i].conditions))
             delete rule.origin;
         }
@@ -2482,10 +2385,10 @@ class ClimateManagerPanel extends HTMLElement {
     const columns = new Map();
     const profiles = rooms.map((room) => {
       const byName = new Map();
-      for (const [id, p] of Object.entries(room.profiles)) {
-        const key = p.name.toLocaleLowerCase("fr");
+      for (const p of Object.values(room.profiles)) {
+        const key = profileKey(p.name);
         if (!columns.has(key)) columns.set(key, p.name);
-        byName.set(key, { temperature: p.temperature, vacation: this.config.common_rules.some((rule) => rule.return_entity && rule.enabled !== false && rule.targets[room.id] === id) });
+        byName.set(key, p);
       }
       return byName;
     });
@@ -2499,15 +2402,12 @@ class ClimateManagerPanel extends HTMLElement {
       const item = profiles[i]?.get(key);
       if (room && headings.length > 6 && !item) return null;
       const [mark, color] = Object.hasOwn(theme, key) ? theme[key] : ["thermometer", "var(--primary-color)"];
-      const advance = item?.vacation && room.advance > 0
-        ? room.advance.toLocaleString("fr-FR") + " h" : "";
       const value = el("span", "", temp(item?.temperature).replace(" °C", "°"));
-      if (advance) value.append(el("small", "advance", " (" + advance + ")"));
       const cell = room
         ? el("span", item ? "" : "missing", el("span", "caption", name), value)
         : el("span", "", icon("mdi:" + mark), name);
       cell.style.setProperty("--accent", color);
-      cell.title = advance ? name + " · Anticipation du retour " + advance : name;
+      cell.title = name;
       return cell;
     }));
     const add = button("Ajouter une pièce", () => this.addRoom(), "mdi:plus");

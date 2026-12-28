@@ -1,4 +1,4 @@
-# API WebSocket de Climate Manager · version 7
+# API WebSocket de Climate Manager · version 8
 
 Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers.home-assistant.io/docs/api/websocket/). Les exemples utilisent `hass.callWS`, qui gère les identifiants de messages et renvoie le résultat de la commande.
 
@@ -29,7 +29,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 
 ```js
 const snapshot = await hass.callWS({ type: "climate_manager/get" });
-if (snapshot.version !== 7) throw new Error("Version d’API inconnue");
+if (snapshot.version !== 8) throw new Error("Version d’API inconnue");
 
 for (const room of snapshot.config.rooms) {
   const decision = snapshot.status[room.id];
@@ -88,7 +88,7 @@ Au repos, le calcul va de l’écart intérieur–extérieur actuel à l’écar
 
 Dans `climate_manager/learning`, le champ `preheat` est nul si la fonction est désactivée sans historique. Sinon, `plan` indique la prochaine hausse évaluée, `recent` regroupe jusqu’à six départs du plus récent au plus ancien et `total` compte les tentatives terminées hors interruptions. Sur les 120 derniers envois au maximum, `error` est l’écart absolu médian en minutes des cibles atteintes et `on_time` le pourcentage atteint à ± 10 min parmi les tentatives terminées.
 
-Les dates `due` (objectif), `start` (départ prévu ou effectif), `sent` (envoi) et `arrival` (première atteinte confirmée) sont en secondes Unix. `target` est la consigne en °C, `vacation` distingue le retour de vacances et `minutes` indique la durée estimée avant limitation de l’avance. Le plan peut être absent ou avoir un état `unavailable`, `warm`, `planned`, `ready` ou `active`. Chaque tentative a un résultat `running`, `reached`, `missed` ou `interrupted`. L’historique reste local et se réinitialise avec l’apprentissage de la pièce.
+Les dates `due` (objectif), `start` (départ prévu ou effectif), `sent` (envoi) et `arrival` (première atteinte confirmée) sont en secondes Unix. `target` est la consigne en °C et `minutes` indique la durée estimée avant limitation de l’avance. Le plan peut être absent ou avoir un état `unavailable`, `warm`, `planned`, `ready` ou `active`. Chaque tentative a un résultat `running`, `reached`, `missed` ou `interrupted`. L’historique reste local et se réinitialise avec l’apprentissage de la pièce.
 
 ### Modifier une pièce
 
@@ -113,18 +113,18 @@ En cas d’erreur `invalid_config`, lire le message et vérifier la configuratio
 
 ### Versions et évolutions
 
-L’API WebSocket (v7), le fichier YAML (v5) et le stockage local (v7) évoluent indépendamment. Au redémarrage, la conversion du stockage v5 ou v6 conserve une copie du fichier initial avec le suffixe `.v5.bak` ou `.v6.bak`. Elle supprime `assignments` et l’ancienne option de règle `resume`. Le journal des commandes reste local.
+L’API WebSocket (v8), le fichier YAML (v6) et le stockage local (v8) évoluent indépendamment. Au redémarrage, la conversion du stockage v5, v6 ou v7 conserve une copie du fichier initial avec le suffixe `.v5.bak`, `.v6.bak` ou `.v7.bak`. Elle retire `assignments`, `resume` et `advance`. Chaque ancien `return_entity` renseigné devient une condition Home Assistant de type `template` ajoutée en tête des conditions de la règle. Les délais de la règle s’appliquent à l’ensemble. Le journal des commandes reste local.
 
 ### Exporter et restaurer la configuration
 
-Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `5` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
+Le fichier YAML contient deux clés obligatoires. La clé `version` vaut `6` et identifie le format du fichier. La clé `config` contient le même objet que dans `get`, avec toutes les pièces. Les clés en double, ancres et balises YAML sont refusées. La révision de l’installation, les décisions et le journal de pilotage restent locaux.
 
 ```js
 const { yaml } = await hass.callWS({ type: "climate_manager/export" });
 const draft = await hass.callWS({ type: "climate_manager/import", yaml });
 ```
 
-L’import valide les réglages, les conditions locales et les règles communes actives. Les exports v4 sont convertis sans le profil de repli ni l’option `resume`. Les autres versions antérieures sont refusées. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Au clic sur **Enregistrer**, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
+L’import valide les réglages, les conditions locales et les règles communes actives. Les exports v4 et v5 suivent la même conversion que le stockage local. Les autres versions antérieures sont refusées. Le brouillon seul ne déclenche aucune commande. Présenter le résultat à l’utilisateur, notamment les pièces qui disparaîtront. Au clic sur **Enregistrer**, transmettre `draft.config` et `draft.revision` à `save`. Refuser une révision différente de celle affichée dans le panneau. Une liste `rooms: []` retire toutes les pièces à l’enregistrement.
 
 ## Exemple de configuration
 
@@ -133,9 +133,11 @@ L’import valide les réglages, les conditions locales et les règles communes 
   "common_rules": [
     {
       "nom": "Séjour prolongé",
-      "conditions": [{"condition": "state", "entity_id": "input_boolean.presence", "state": "off"}],
-      "targets": {"atelier": "vacances"},
-      "return_entity": "input_datetime.retour_vacances"
+      "conditions": [
+        {"condition": "state", "entity_id": "input_boolean.presence", "state": "off"},
+        {"condition": "state", "entity_id": "calendar.conges", "state": "on"}
+      ],
+      "targets": {"atelier": "vacances"}
     },
     {
       "nom": "Absence",
@@ -161,7 +163,6 @@ L’import valide les réglages, les conditions locales et les règles communes 
         "vacances": {"name": "Vacances", "temperature": 15, "tolerance": 0},
         "Lecture": {"name": "Lecture", "temperature": 21, "tolerance": 0}
       },
-      "advance": 3.5,
       "plans": [
         {
           "name": "Standard",
@@ -195,10 +196,10 @@ L’import valide les réglages, les conditions locales et les règles communes 
 - L’identifiant stable `id` relie une pièce à son état. Utiliser de 1 à 64 caractères parmi `a-z`, `0-9` et `_`. Garder un thermostat unique par pièce.
 - Le champ commun facultatif `outdoor_temperature_sensor` accepte une entité `sensor.*` ou une chaîne vide. Sa modification seule ne relance aucun pilotage.
 - Chaque pièce accepte deux champs facultatifs, `temperature_sensor` et `humidity_sensor`, pour les mesures affichées dans la vue d’ensemble et dans Analyse. Indiquer deux entités `sensor.*` distinctes si les deux champs sont renseignés. Omettre un champ ou le laisser à `""` active la détection automatique sur l’appareil du thermostat. La sonde de température choisie sert aussi à l’apprentissage et à l’anticipation. À défaut, le calcul utilise la mesure du thermostat.
-- `delay` exprime le délai des contacts en minutes entières de 0 à 60. `advance` exprime l’avance de retour en heures, de 0 à 24 par demi-heure.
+- `delay` exprime le délai des contacts en minutes entières de 0 à 60.
 - `manual_duration` est facultatif. La valeur `"next"` (par défaut) conserve le Manuel jusqu’au prochain changement de température automatique après arbitrage des règles et du profil forcé, avant les avances thermiques. La valeur `"indefinite"` attend une reprise explicite. Un entier strictement positif indique une durée en minutes depuis le dernier réglage manuel. Une modification de durée s’applique à la dérogation en cours.
 - `prestop` est un booléen facultatif désactivé par défaut. Il autorise la baisse anticipée du planning de 30 minutes au maximum, indépendamment de `preheat`.
-- Deux clés facultatives par pièce configurent l’anticipation de la chauffe. `preheat` est un booléen désactivé par défaut. `preheat_max` est une durée en heures, de 0,5 à 4 par demi-heure, avec 2 par défaut. En l’absence d’estimation fiable, le retour de vacances conserve le réglage `advance`.
+- Deux clés facultatives par pièce configurent l’anticipation de la chauffe. `preheat` est un booléen désactivé par défaut. `preheat_max` est une durée en heures, de 0,5 à 4 par demi-heure, avec 2 par défaut. L’anticipation concerne uniquement les créneaux du planning. En l’absence d’estimation fiable, la consigne change à l’heure prévue.
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
 - Chaque pièce possède au moins un profil. Sa clé est stable. Les créneaux, les règles, les conditions sur `schedule.internal` et les forçages utilisent cette clé. Pour renommer un profil, changer uniquement `name`. Le nom est unique dans la pièce sans distinction de casse (1 à 100 caractères, sans espaces en début ou fin). Les clés `fixed`, `off`, `__proto__`, `prototype` et `constructor` sont réservées.
 - En chauffage, `temperature` vaut de 10 à 25 °C par pas de 0,5 °C et `tolerance` vaut zéro en V1.
@@ -220,9 +221,8 @@ Pour chaque pièce, le moteur sélectionne la première règle commune applicabl
 |---|---|
 | `enabled` | Vrai par défaut. Une règle désactivée peut être incomplète. Elle ne crée aucun abonnement. |
 | `activation`, `deactivation` | Délais en minutes entières de 0 à 1440. |
-| `minimum` | Faux par défaut. Relève une cible inférieure. Sans autre cible, conserve une consigne déjà supérieure sur le thermostat. Incompatible avec une cible nulle ou un retour programmé. |
+| `minimum` | Faux par défaut. Relève une cible inférieure. Sans autre cible, conserve une consigne déjà supérieure sur le thermostat. Incompatible avec une cible nulle. |
 | `required` | Faux par défaut. Si vrai, suspend la commande sur condition indisponible après le délai éventuel. |
-| `return_entity` | Assistant `input_datetime` avec date et heure. La règle n’agit que pour un retour futur. Le calcul utilise l’apprentissage de chaque pièce ou l’avance fixe `advance`. |
 | `origin` | Les règles issues de la migration gardent les valeurs historiques `night`, `away` ou `vacation` du capteur d’origine. Omettre ce champ pour une nouvelle règle. |
 
 ## Conditions des règles et variantes
@@ -282,7 +282,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 
 Quand `source` vaut `gap`, la pièce reste en Auto sans ordre à envoyer. Les champs `command`, `target` et `profile` valent `null`. La consigne du thermostat reste dans `actual`.
 
-Les autres origines possibles sont `schedule`, `common`, `night`, `away`, `vacation`, `anticipation` (avance fixe du retour), `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
+Les autres origines possibles sont `schedule`, `common`, `night`, `away`, `vacation`, `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 
 ## Diagnostic et historique
 
@@ -292,7 +292,7 @@ Le capteur conserve la stratégie, la consigne de base, la correction, son motif
 
 Les listes `variants`, `common` et `rules` suivent l’ordre de priorité et s’arrêtent à la première correspondance ou à la suspension par une règle obligatoire. Les listes `common` et `rules` ne comprennent que les règles activées qui ciblent cette pièce. `common_name` indique le nom de la règle commune retenue.
 
-Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Pour les règles, `-4` indique une activation en attente et `-5` une désactivation en attente (règle encore retenue). Le code `-6` signale un maintien temporaire pendant une indisponibilité et `-7` l’absence de date de retour future. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
+Pour chaque entrée, `-1` indique une correspondance, `-2` une donnée manquante ou une erreur et `-3` l’absence de créneau explicite requis. Pour les règles, `-4` indique une activation en attente et `-5` une désactivation en attente (règle encore retenue). Le code `-6` signale un maintien temporaire pendant une indisponibilité. Un entier positif ou nul est l’indice de la première condition active ayant échoué, à partir de zéro. Les suivantes ne sont pas évaluées. Vérifier `definition` avant tout rapprochement avec la configuration courante. Les modèles et la configuration des conditions ne sont pas copiés dans les attributs.
 
 Dans la vue d’ensemble d’**Analyse**, un seul abonnement `history/stream` couvre les thermostats enregistrés sur 6 h, 24 h ou 7 jours. Le panneau ne conserve que l’heure et l’état de chauffe pour calculer les durées. Il exclut les plages inconnues du dénominateur.
 

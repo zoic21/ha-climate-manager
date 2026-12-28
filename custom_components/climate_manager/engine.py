@@ -15,13 +15,10 @@ from .conditions import (
     DEACTIVATING,
     HELD_UNAVAILABLE,
     MATCH,
-    MISSING,
-    NO_RETURN,
     NO_SLOT,
     UNAVAILABLE,
     Conditions,
     common_rules,
-    number,
 )
 from .const import DOMAIN
 from .strategy import STRATEGIES, Command, Decision, resolve
@@ -92,18 +89,6 @@ class Week:
         return self.values[idx - 1], change, self.values[idx]
 
 
-def _return(state):
-    if not state or state.state in MISSING:
-        return 0
-    attrs = state.attributes
-    if not attrs.get("has_date") or not attrs.get("has_time"):
-        return 0
-    try:
-        return number(attrs.get("timestamp"))
-    except ValueError:
-        return 0
-
-
 def _outcomes(items):
     codes = []
     for _, test in items:
@@ -127,12 +112,7 @@ class Rules:
         codes, delays = [], {}
         selected = None
         missing = False
-        back = None
         for index, (rule, test) in enumerate(self.items):
-            date = rule.get("return_entity")
-            if date and (due_back := _return(get_state(date))) <= stamp:
-                codes.append(NO_RETURN)
-                continue
             check = copy(test) if preview else test
             matched = check.matches(get_state, slot)
             code = check.outcome
@@ -166,14 +146,12 @@ class Rules:
                 missing = True
                 break
             if matched:
-                if date:
-                    back = due_back
                 selected = rule
                 break
         if not preview:
             # Drop timers for rules hidden by a higher priority match.
             self.codes, self.delays = codes, delays
-            self.missing, self.back = missing, back
+            self.missing = missing
         return selected
 
 
@@ -316,93 +294,36 @@ class Planner:
                 change, following = boundary, next_slots[0]
         return plan, slot, change, following
 
-    def _preheat(
-        self,
-        now,
-        get_state,
-        predict,
-        decision,
-        status,
-        deadlines,
-        match,
-        upcoming,
-        common,
-    ):
-        """Return the automatic reference and any temporary early setpoint."""
-        room = self.room
+    def _preheat(self, now, get_state, predict, change, following, status, deadlines):
+        """Start early only for the next scheduled rise, subject to future rules."""
         stamp = now.timestamp()
-        change, following = upcoming
-        back = self.common.back
-        vacation = back is not None
-        if vacation:
-            due = back
-        else:
-            if (
-                not change
-                or common
-                or following is None
-                or decision.base_target is None
-            ):
-                return decision, None
-            due = change.timestamp()
-            # A slot inside the spring clock jump may never run at all.
-            if due <= stamp or datetime.fromtimestamp(due, now.tzinfo) != change:
-                return decision, None
+        due = change.timestamp()
+        # A slot inside the spring clock jump may never run at all.
+        if due <= stamp or datetime.fromtimestamp(due, now.tzinfo) != change:
+            return None
+        room = self.room
         limit = room.get("preheat_max", 2) * 3600
-        window = max(limit, room["advance"] * 3600) if vacation else limit
-        if stamp < due - window:
-            deadlines.append(due - window)
-            return decision, None
-
-        if not vacation and self.common.select(get_state, following, stamp):
-            return decision, None
-        current = decision
-        if vacation:
-            # Use the slot at arrival. Fixed advance is only a fallback.
-            _, arrival, _ = self._plan(
-                datetime.fromtimestamp(due, now.tzinfo), get_state, preview=True
-            )
-            following = arrival[0]
-            if following is None:
-                # Without an arrival target only the fixed advance can apply.
-                return decision, None
-            base = resolve(room["profiles"], common["target"])
-            fallback_base = self.base
-            self.base = (common.get("origin", "common"), base[1])
-            current = self.strategy.decide(
-                room["profiles"],
-                self.base[0],
-                *base,
-                match,
-                None,
-                common["nom"],
-            )
-
-        profile, target = resolve(room["profiles"], following)
-        if target <= current.base_target:
-            return current, None
+        if stamp < due - limit:
+            deadlines.append(due - limit)
+            return None
+        if self.common.select(get_state, following, stamp):
+            return None
+        profile, target = status["next_profile"], status["next_target"]
         rule = self.local.select(get_state, following, stamp)
         if rule:
             future = self.strategy.decide(
                 room["profiles"], "schedule", profile, target, rule, None
             )
             if future.base_target != target:
-                return current, None
+                return None
         deadlines.append((int(stamp) // 300 + 1) * 300)
-        info = predict(room, stamp, due, target, vacation, limit)
+        info = predict(room, stamp, due, target, limit)
         status["preheat"] = info
-        if info["state"] == "unavailable":
-            if vacation:
-                self.base = fallback_base
-            return decision, None
         if info["state"] == "planned":
             deadlines.append(info["start"])
         if info["state"] in ("ready", "active"):
-            return current, Decision(
-                "preheat", profile, target, self.strategy.command(target)
-            )
-        # During a vacation the fixed fallback and the learned lead never add up.
-        return current, None
+            return Decision("preheat", profile, target, self.strategy.command(target))
+        return None
 
     def evaluate(self, now, get_state, forced=None, predict=None, stop=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
@@ -458,20 +379,12 @@ class Planner:
         profile, target = resolve(profiles, slot)
         source, name = "schedule", None
         only_minimum = slot is None
-        if common:
-            key = common["target"]
-            back = self.common.back
-            if back:
-                start = back - room["advance"] * 3600
-                deadlines.append(start if stamp < start else back)
-                if stamp >= start:
-                    key, source = None, "anticipation"
-            if key is not None:
-                only_minimum = only_minimum and common.get("minimum")
-                candidate, value = resolve(profiles, key)
-                if not common.get("minimum") or target is None or value > target:
-                    profile, target = candidate, value
-                    source, name = common.get("origin", "common"), common["nom"]
+        if common and common["target"] is not None:
+            only_minimum = only_minimum and common.get("minimum")
+            candidate, value = resolve(profiles, common["target"])
+            if not common.get("minimum") or target is None or value > target:
+                profile, target = candidate, value
+                source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
         if self.common.missing:
             # Keep the timers of higher priority common rules running.
@@ -501,36 +414,39 @@ class Planner:
         ):
             # A floor alone must never turn a free interval into a setback.
             decision = Decision("gap")
-        early = None
-        if room.get("preheat") and predict and not status["error"] and not fixed_target:
-            decision, early = self._preheat(
-                now,
-                get_state,
-                predict,
-                decision,
-                status,
-                deadlines,
-                match,
-                (change, following),
-                common,
-            )
         # A manual adjustment can itself interrupt anticipation. Compare the
         # resolved schedule and rules, independently of temporary thermal leads.
         if not status["error"]:
             self.auto_target = (
                 "gap" if decision.source == "gap" else decision.base_target
             )
-        if early is not None:
-            decision = early
+        # A local minimum in a free interval is not a scheduled setpoint.
+        scheduled_change = (
+            change
+            and slot is not None
+            and next_target is not None
+            and not common
+            and not status["error"]
+        )
         if (
-            room.get("prestop")
+            scheduled_change
+            and room.get("preheat")
+            and predict
+            and not fixed_target
+            and next_target > decision.base_target
+        ):
+            decision = (
+                self._preheat(
+                    now, get_state, predict, change, following, status, deadlines
+                )
+                or decision
+            )
+        elif (
+            scheduled_change
+            and room.get("prestop")
             and stop
-            and change
             and decision.source == "schedule"
             and not match
-            and not status["error"]
-            and not common
-            and next_target is not None
             and next_target < target
             and change.timestamp() > stamp
             and datetime.fromtimestamp(change.timestamp(), now.tzinfo) == change

@@ -2,7 +2,7 @@
 const DAY = 86400000;
 // Stable Recorder values. Non-negative values identify a failed condition.
 const outcome = {
-  match: -1, unavailable: -2, noSlot: -3, activating: -4, deactivating: -5, held: -6, noReturn: -7,
+  match: -1, unavailable: -2, noSlot: -3, activating: -4, deactivating: -5, held: -6,
 };
 const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString().slice(0, 10);
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
@@ -439,14 +439,13 @@ function showLearning(panel, host, signal, ui, room) {
     if (!info || (!info.plan && !info.recent.length)) return null;
     const at = (seconds) => when.format(seconds * 1000);
     const plan = info.plan;
-    const goal = (p) => (p.vacation ? "Retour · " : "") + at(p.due) + " · " + temp(p.target);
+    const goal = (p) => at(p.due) + " · " + temp(p.target);
     const outcomes = { running: "En cours", interrupted: "Interrompue", missed: "Cible non atteinte" };
     const details = [];
     if (plan && plan.state !== "active") {
-      const fallback = plan.vacation ? "Avance fixe de retour" : "Horaire du planning";
       const message = {
         warm: "Température déjà atteinte",
-        unavailable: "Données insuffisantes · " + fallback,
+        unavailable: "Données insuffisantes · Horaire du planning",
         ready: "Départ prévu",
         planned: "Départ prévu",
       }[plan.state];
@@ -1168,7 +1167,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
         ? s.source !== "gap" && s.analysis.base[0] !== "schedule"
         : s.source === "rule"));
       const label = code === outcome.activating ? "Activation en attente"
-        : code === outcome.noReturn ? "Aucun retour prévu"
         : code === outcome.held ? "Maintenue"
         : code === outcome.deactivating ? "Désactivation en attente"
         : applied
@@ -1191,7 +1189,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
         data.append(note("Condition indisponible. Maintien limité à " + item.deactivation + " min."));
       else if (code === outcome.deactivating)
         data.append(note("Conditions non remplies. Règle maintenue jusqu’à " + item.deactivation + " min en continu."));
-      else if (code === outcome.noReturn) data.append(note("La date de retour est passée ou indisponible."));
       else if (code === outcome.noSlot)
         data.append(
           note("Aucun créneau actif pour ce profil."),
@@ -1331,7 +1328,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       body.push(note("L’inertie permet d’avancer la baisse prévue à " + time(Date.parse(s.next)) + "."));
     } else if (s.source === "preheat" && s.preheat) {
       const p = s.preheat;
-      body.push(note((p.vacation ? "Retour programmé" : "Chauffe anticipée") +
+      body.push(note("Chauffe anticipée" +
         " · " + temp(p.target) + " pour " + time(p.due * 1000) +
         " · Durée estimée " + Math.round(p.minutes) + " min"));
     } else if (s.source === "forced") {

@@ -12,12 +12,12 @@ from test_learning import rise
 
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
 from custom_components.climate_manager.engine import Planner
-from custom_components.climate_manager.formats import read_storage
+from custom_components.climate_manager.formats import read_storage, upgrade_config
 from custom_components.climate_manager.manager import Manager
 from custom_components.climate_manager.validation import validate
 
 
-@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 8])
+@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 9])
 def test_reject_unsupported_storage(version):
     with pytest.raises(ValueError, match="Version"):
         read_storage({"version": version})
@@ -74,7 +74,7 @@ def shared(targets, **options):
         {"activation": -1},
         {"conditions": []},
         {"return_entity": "sensor.time"},
-        {"return_entity": "input_datetime.back", "minimum": True},
+        {"return_entity": "input_datetime.back"},
         {"minimum": True, "targets": {"room_0": None}},
     ],
 )
@@ -140,9 +140,7 @@ async def test_disabled_rules_skip_subscriptions_and_survive_restart(climate_ser
     r["rules"][0].update(enabled=False, required=True, activation=1)
     hass.states.async_set("switch.plug_0", "unavailable")
     hass.states.async_set("sensor.humidity_0", "70")
-    disabled = shared(
-        {key: "away"}, required=True, enabled=False, return_entity="input_datetime.back"
-    )
+    disabled = shared({key: "away"}, required=True, enabled=False)
     config = {"rooms": [r], "common_rules": [disabled]}
     assert _parse(export_yaml(config)) == config
     await manager.replace(0, config)
@@ -150,9 +148,7 @@ async def test_disabled_rules_skip_subscriptions_and_survive_restart(climate_ser
     manager = entry.runtime_data
     assert manager.config == config
     p = manager.ctrl.planners[key]
-    assert p.entities.isdisjoint(
-        {"switch.plug_0", "input_boolean.work", "input_datetime.back"}
-    )
+    assert p.entities.isdisjoint({"switch.plug_0", "input_boolean.work"})
     assert not p.local.delays
     assert p.explain()["rules"] == [-1] and p.explain()["common"] == []
     assert manager.ctrl.status[key]["rule"] == "Séchage"
@@ -381,7 +377,7 @@ async def test_another_room_edit_preserves_pending_delay(climate_server, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_edit_return_date_resumes_on_changed_target(climate_server, monkeypatch):
+async def test_migrated_template_resumes_on_changed_target(climate_server):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     r = setup_rooms(hass)[1]
@@ -389,25 +385,34 @@ async def test_edit_return_date_resumes_on_changed_target(climate_server, monkey
     r["profiles"]["away"]["temperature"] = 18
     hass.states.async_set("input_select.mode", "Absent")
     now = dt_util.now()
-    monkeypatch.setattr(
-        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    old = mode_config(r)
+    old["common_rules"].insert(
+        0,
+        {
+            **old["common_rules"][0],
+            "nom": "Congés",
+            "origin": "vacation",
+            "targets": {r["id"]: 19},
+            "return_entity": "input_datetime.back",
+        },
     )
-    await manager.replace(0, mode_config(r))
-    await manager.ctrl.async_mode("room_1", True)
-    for when in (now + timedelta(days=1), now - timedelta(days=1)):
+    await manager.replace(0, upgrade_config(old))
+    for when, target in [(now + timedelta(days=1), 19), (now - timedelta(days=1), 18)]:
+        await manager.ctrl.async_mode("room_1", True)
+        assert manager.ctrl.status["room_1"]["manual"]
         hass.states.async_set(
             "input_datetime.back",
             str(when),
             {"timestamp": when.timestamp(), "has_date": True, "has_time": True},
         )
         await hass.async_block_till_done()
-        now += timedelta(seconds=61)
-        await manager.ctrl.async_recalculate()
-        assert not manager.ctrl.status["room_1"]["manual"]
+        # The native template subscription alone must wake the controller.
+        status = manager.ctrl.status["room_1"]
+        assert not status["manual"] and status["target"] == target
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", [5, 6])
+@pytest.mark.parametrize("version", [5, 6, 7])
 async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, version):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
@@ -422,7 +427,9 @@ async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, versi
     path = manager.path
     raw = json.loads(await hass.async_add_executor_job(path.read_text))
     raw["version"] = version
-    raw["config"]["rooms"][0]["assignments"] = {"idle": "idle"}
+    raw["config"]["rooms"][0]["advance"] = 3
+    if version < 7:
+        raw["config"]["rooms"][0]["assignments"] = {"idle": "idle"}
     if version == 5:
         raw["config"]["common_rules"][0]["resume"] = True
     raw["memory"][r["id"]] = {"manual": True}
@@ -441,7 +448,7 @@ async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, versi
     assert entry.runtime_data.revision == raw["revision"]
     assert entry.runtime_data.ctrl.status[r["id"]]["manual"]
     assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
-    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 7
+    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 8
 
 
 @pytest.mark.asyncio
@@ -603,3 +610,117 @@ async def test_empty_interval_releases_orders_and_resumes_at_next_target(
     hass.states.async_set(r["climate"], "off", {"hvac_modes": ["heat", "off"]})
     await check("gap", [19, 21, 21])
     assert ctrl.status[key]["actual"] == "off"
+
+
+@pytest.mark.asyncio
+async def test_storage_and_yaml_keep_common_rule_order_and_scope(climate_server):
+    """The dev.8 conversion keeps local rules, exceptions and inactive drafts."""
+    hass, entry, _ = climate_server
+    rooms = setup_rooms(hass)[:3]
+    rooms[0].update(preheat=True, preheat_max=1.5, prestop=True)
+    manager = entry.runtime_data
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    await hass.config_entries.async_unload(entry.entry_id)
+    path = manager.path
+    raw = json.loads(await hass.async_add_executor_job(path.read_text))
+    raw["version"] = 7
+    for index, item in enumerate(raw["config"]["rooms"]):
+        item["advance"] = index * 1.5
+    gate = shared(
+        {"room_0": "away", "room_1": 18.5},
+        nom="Congés",
+        required=True,
+        origin="vacation",
+        profile_group={"profile": "Absent", "rooms": ["room_0"]},
+        activation=2,
+        deactivation=7,
+        return_entity="input_datetime.back",
+    )
+    off = shared({"room_1": "idle"}, enabled=False, return_entity="")
+    following = shared({"room_0": "idle", "room_2": "night"})
+    rules = [gate, off, following]
+    raw["config"]["common_rules"] = rules
+    await hass.async_add_executor_job(path.write_text, json.dumps(raw))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    config = entry.runtime_data.config
+    assert config["rooms"] == rooms
+    first, disabled, last = config["common_rules"]
+    assert last == following
+    assert disabled == {k: v for k, v in off.items() if k != "return_entity"}
+    before, *conditions = first["conditions"]
+    assert (
+        before["condition"] == "template"
+        and "input_datetime.back" in before["value_template"]
+    )
+    assert (
+        dict(first, conditions=conditions, return_entity=gate["return_entity"]) == gate
+    )
+    assert "return_entity" not in first
+    assert _parse(json.dumps({"version": 5, "config": raw["config"]})) == config
+    assert _parse(export_yaml(config)) == config
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.config == config
+    backup = path.with_name(path.name + ".v7.bak")
+    assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
+
+
+@pytest.mark.asyncio
+async def test_old_deadline_only_limits_the_rule_never_triggers_preheat(
+    conditions_hass, monkeypatch
+):
+    hass = conditions_hass
+    now = MONDAY - timedelta(minutes=15)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    r = room(0)
+    r.update(advance=3, rules=[], preheat=True, prestop=True)
+    r["plans"][0]["week"][0] = [
+        dict(start=0, end=420, target="idle"),
+        dict(start=420, end=480, target="home"),
+    ]
+    absent = {"condition": "state", "entity_id": "input_select.mode", "state": "Absent"}
+    rules = [
+        shared(
+            {r["id"]: 15},
+            nom="Vacances",
+            conditions=absent,
+            return_entity="input_datetime.back",
+        ),
+        shared({r["id"]: 16}, nom="Absent", conditions=[absent]),
+    ]
+    old = {"common_rules": rules, "rooms": [r]}
+    config = upgrade_config(old)
+    validate(config)
+    planner = Planner(config, config["rooms"][0])
+    await planner.prepare(hass)
+    hass.states.async_set("input_select.mode", "Absent")
+
+    def decide():
+        status, _, _ = planner.evaluate(
+            now, hass.states.get, predict=lambda *_: {"state": "ready"}
+        )
+        return status["target"], "preheat" in status
+
+    try:
+        assert decide() == (16, False)
+        attrs = dict(has_date=True, has_time=True, timestamp=MONDAY.timestamp())
+        for state, extra in [
+            ("unavailable", {}),
+            ("unknown", {}),
+            ("07:00", {"has_date": False}),
+            ("2026-12-21", {"has_time": False}),
+            ("invalid", {"timestamp": "bad"}),
+        ]:
+            hass.states.async_set("input_datetime.back", state, attrs | extra)
+            assert decide() == (16, False)
+        hass.states.async_set("input_datetime.back", str(MONDAY), attrs)
+        assert decide() == (15, False)
+        hass.states.async_set("input_select.mode", "Présent")
+        assert decide() == (21, True)
+        assert planner.auto_target == 18
+        hass.states.async_set("input_select.mode", "Absent")
+        now = MONDAY
+        assert decide() == (16, False)
+        now += timedelta(days=1)
+        assert decide() == (16, False)
+    finally:
+        planner.conditions.close()

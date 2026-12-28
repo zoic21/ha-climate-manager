@@ -14,7 +14,6 @@ ROOM = {
     "contacts",
     "delay",
     "profiles",
-    "advance",
     "plans",
     "rules",
 }
@@ -23,10 +22,6 @@ MEASUREMENTS = {"temperature_sensor", "humidity_sensor"}
 
 def _name(value):
     return isinstance(value, str) and 0 < len(value) <= 100 and value.strip() == value
-
-
-def _advance(value):
-    return type(value) in (float, int) and 0 <= value <= 24 and (value * 2) % 1 == 0
 
 
 def _list(value):
@@ -75,14 +70,15 @@ def _validate_room(room):
         type(room["delay"]) is int and 0 <= room["delay"] <= 60,
         "Délai attendu de 0 à 60 min",
     )
+    maximum = room.get("preheat_max", 2)
     require(
         type(room.get("preheat", False)) is bool
         and type(room.get("prestop", False)) is bool
-        and _advance(room.get("preheat_max", 2))
-        and 0.5 <= room.get("preheat_max", 2) <= 4,
+        and type(maximum) in (float, int)
+        and 0.5 <= maximum <= 4
+        and (maximum * 2) % 1 == 0,
         "Anticipation invalide ou avance maximale hors de 0,5 à 4 h par demi-heure",
     )
-    require(_advance(room["advance"]), "Avance attendue de 0 à 24 h par demi-heure")
 
     require(
         isinstance(room["strategy"], str) and room["strategy"] in STRATEGIES,
@@ -226,20 +222,11 @@ def _validate_profile_group(group, rooms, targets):
 
 
 def _validate_common(rule, rooms):
-    _validate_rule(rule, {"targets", "return_entity", "origin", "profile_group"})
+    _validate_rule(rule, {"targets", "origin", "profile_group"})
     enabled = rule.get("enabled", True)
     require(
         rule.get("origin") in (None, "night", "away", "vacation"), "Origine invalide"
     )
-    if "return_entity" in rule:
-        require(
-            (
-                (not enabled and rule["return_entity"] == "")
-                or entity_id(rule["return_entity"], "input_datetime")
-            )
-            and not rule.get("minimum"),
-            "Retour invalide ou incompatible avec un minimum",
-        )
     targets = rule.get("targets")
     require(isinstance(targets, dict), "Cibles de règle commune invalides")
     members = (
@@ -252,7 +239,7 @@ def _validate_common(rule, rooms):
         require(key in rooms, "Pièce inconnue")
         room = rooms[key]
         require(
-            (target is None and not rule.get("minimum") and "return_entity" not in rule)
+            (target is None and not rule.get("minimum"))
             or (isinstance(target, str) and target in room["profiles"])
             or STRATEGIES[room["strategy"]].valid_temperature(target),
             f"{room['name']} · Cible de règle commune invalide",

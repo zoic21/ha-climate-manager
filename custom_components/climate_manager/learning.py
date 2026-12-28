@@ -529,19 +529,10 @@ class Learning:
         if stored is None:
             self.changed()
 
-    def plan_start(self, room, stamp, due, target, vacation, limit):
+    def plan_start(self, room, stamp, due, target, limit):
         key = room["id"]
 
         def predict():
-            # Once the fixed fallback has restarted the schedule, a warmer
-            # room must not bring the vacation setpoint back into effect.
-            previous = self.manager.ctrl.status.get(key, {})
-            if (
-                vacation
-                and previous.get("source") == "anticipation"
-                and (previous.get("preheat") or {}).get("due") == due
-            ):
-                return None
             reading, _ = _reading(
                 room, self.manager.config, self.hass.states.get, stamp, target, True
             )
@@ -549,7 +540,7 @@ class Learning:
                 return None
             return self.models[key].predict(reading)
 
-        return self.comfort[key].plan(stamp, due, target, vacation, limit, predict)
+        return self.comfort[key].plan(stamp, due, target, limit, predict)
 
     def plan_stop(self, room, stamp, change, target, following):
         key = room["id"]

@@ -12,19 +12,19 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 - Composant personnalisé installable manuellement ou via un dépôt HACS personnalisé. Une entrée unique configurée dans Home Assistant et un panneau administrateur en français.
 - Règles communes facultatives avec conditions Home Assistant et cibles par pièce. Une pièce possède un identifiant stable, un nom, un thermostat unique, des contacts et un délai d’ouverture (deux minutes par défaut).
-- Stockage local et sauvegardes YAML versionnés séparément. Convertir le stockage v5 ou v6 au redémarrage et accepter les exports YAML v4 et v5. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
+- Stockage local et sauvegardes YAML versionnés séparément. Convertir les stockages v5 à v7 au redémarrage et accepter les exports YAML v4 à v6. Refuser les références incohérentes, doublons et écritures concurrentes. Un redémarrage conserve le paramétrage et les dérogations. Un déchargement libère les écoutes et minuteries.
 
 ### J2 · Profils et planning interne
 
-- Chaque zone utilise la stratégie chauffage en V1. Proposer Confort et Éco à la création. Tous les profils sont libres et identifiés par une clé stable. Conserver au moins un profil par pièce. Accepter des températures fixes et une avance vacances de 0 à 24 h. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
+- Chaque zone utilise la stratégie chauffage en V1. Proposer Confort et Éco à la création. Tous les profils sont libres et identifiés par une clé stable. Conserver au moins un profil par pièce. Accepter des températures fixes. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
 - Semaines par pièce, heure locale HA, début inclus, fin exclue, sans chevauchement. Sur une plage libre, laisser la vanne en l’état sans règle applicable ni forçage, sous réserve de la protection des ouvrants. Gérer minuit et le changement de semaine. Présenter le prochain changement. Éditer, diviser, copier et supprimer les plages. Copier un jour ou une semaine entre pièces sans modifier la source.
 - Un planning de base et des variantes conditionnelles prioritaires. Un profil désigne une consigne et non une température dupliquée. En V1, l’heure correspond au début d’application. Le calcul d’une heure de démarrage anticipée relève de la V1.2.
 
 ### J3 · Décisions et règles
 
 - En Auto, une ouverture confirmée impose l’arrêt. À la fermeture stable, recalculer la consigne. Suspendre les commandes si une donnée indispensable manque. Préserver la priorité d’une autre ouverture déjà confirmée.
-- Partir du planning actif, appliquer la première règle commune qui cible la pièce puis la première règle locale applicable. Une règle commune peut prévoir un retour avec avance fixe ou calculée.
-- Afficher l’interrupteur de chaque règle en fin de ligne et appliquer son état à l’enregistrement. Ignorer les règles désactivées sans perdre leur ordre ni leurs réglages. Afficher la date de retour parmi les conditions des règles communes. Regrouper les délais et le comportement en cas de donnée manquante.
+- Partir du planning actif, appliquer la première règle commune qui cible la pièce puis la première règle locale applicable. Une règle commune active suspend l’anticipation du planning.
+- Afficher l’interrupteur de chaque règle en fin de ligne et appliquer son état à l’enregistrement. Ignorer les règles désactivées sans perdre leur ordre ni leurs réglages. Regrouper les délais et le comportement en cas de donnée manquante.
 - La première règle applicable dans chaque liste peut imposer une consigne ou un minimum. Réordonner les règles communes et locales par glisser-déposer ou au clavier. Conditions sur états, attributs, seuils stricts, heures, jours et groupes ET, OU, NON. Une règle de minimum déjà atteint conserve l’origine initiale. Un capteur manquant ne doit pas déclencher une règle par erreur.
 - Recette sur sept zones types, dont quatre ouvrants dans une pièce, un seuil de séchage partagé par deux pièces, une prise, le calendrier scolaire et une condition sur le profil du planning interne.
 
@@ -55,8 +55,8 @@ Le planificateur sélectionne le créneau, puis les règles communes et locales 
 | Version | Livraison | Critère de passage |
 |---|---|---|
 | 1.1 | Vue d’ensemble pour les non-administrateurs et apprentissage thermique local par pièce. | Vérifier les droits et l’absence d’effet de l’apprentissage sur les commandes. Signaler les données insuffisantes, mesurer l’erreur sur des périodes ultérieures et permettre une réinitialisation par pièce. |
-| 1.2 | Anticipation de la chauffe pour les créneaux et le retour de vacances à partir des durées apprises en 1.1. Les prévisions météo restent facultatives. | Comparer l’heure de confort prévue et l’heure réellement atteinte, limiter l’avance et conserver le mode à heure fixe. |
-| 1.3 | Règles communes et profils libres. | Conserver les profils, les créneaux et les règles des versions 1.3.0-dev.2 et 1.3.0-dev.3 au redémarrage. Vérifier les priorités, la reprise Auto et le retour programmé. |
+| 1.2 | Anticipation de la chauffe pour les créneaux du planning à partir des durées apprises en 1.1. Les prévisions météo restent facultatives. | Comparer l’heure de confort prévue et l’heure réellement atteinte, limiter l’avance et conserver le mode à heure fixe. |
+| 1.3 | Règles communes et profils libres. | Conserver les profils, les créneaux et les règles des versions 1.3.0-dev.2 à 1.3.0-dev.8 au redémarrage. Vérifier les priorités, la reprise Auto et la conversion des dates en conditions natives. |
 | 1.4 | Climatisation par zone avec le mode `cool` et les réglages facultatifs de ventilation et d’oscillation par profil. | Tester les seuils inversés, la cible Arrêt, les équipements aux capacités limitées et la reprise après ouverture. |
 | 1.5 | Détection des anomalies de chauffage par zone à partir de la demande, de la réponse thermique observée et de l’apprentissage de la 1.1. | Détecter un défaut persistant sans fausse alerte lors des ouvertures, des changements de consigne, des arrêts volontaires ou des données insuffisantes. Exposer un diagnostic exploitable dans Home Assistant et vérifier son retour à la normale. |
 | 2.0 | Coordination du chauffage et de la climatisation entre zones et analyse de la consommation | Éviter les demandes simultanées de chaud et de froid pour un même espace. Comparer confort, cycles et énergie mesurée à météo comparable, permettre la désactivation par zone. |
@@ -82,9 +82,9 @@ L’apprentissage observe les cycles habituels, même panneau fermé. Il ne lanc
 ### 1.2 · Anticipation de la chauffe
 
 - Conserver par défaut l’application de la consigne à l’heure du créneau. Avec l’anticipation activée, cette heure devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 minutes, demander 21 °C à 6 h 15.
-- Pour les hausses, anticiper la mise en chauffe sur demande. Estimer la durée par pièce en additionnant les durées par tranche fiable (au moins cinq montées indépendantes par tranche) et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning. Pour le retour de vacances, garder l’avance fixe comme solution de repli, sans la cumuler avec l’avance calculée.
+- Pour les hausses, anticiper la mise en chauffe sur demande. Estimer la durée par pièce en additionnant les durées par tranche fiable (au moins cinq montées indépendantes par tranche) et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning.
 - Proposer séparément une baisse anticipée facultative de 30 minutes maximum, limitée à la consigne suivante du planning, si les observations d’inertie et de refroidissement permettent de maintenir le confort.
-- Respecter les ouvertures, les dérogations et les règles. Réévaluer le départ si le planning actif ou la date de retour change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
+- Respecter les ouvertures, les dérogations et les règles. Réévaluer le départ si le planning actif change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
 - Une règle commune active suspend les anticipations du planning. Un profil de planning nommé Nuit n’a aucun effet particulier.
 - Dans **Analyse**, indiquer l’heure visée, la durée estimée, l’heure d’envoi de la consigne et l’heure à laquelle la pièce a atteint la cible. Mesurer l’avance ou le retard et distinguer les montées interrompues des cibles non atteintes.
 

@@ -27,7 +27,6 @@ def room(index):
             "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
             "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
         },
-        "advance": 0,
         "plans": [
             {
                 "name": "Standard",

@@ -37,7 +37,6 @@ def config():
             "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
             "away": {"name": "Absent", "temperature": 16, "tolerance": 0},
         },
-        "advance": 0,
         "plans": [
             {
                 "name": "Standard",
@@ -68,8 +67,7 @@ def test_reject_duplicate_heater(config):
         {"temperature_sensor": "climate.office"},
         {"humidity_sensor": None},
         {"temperature_sensor": "sensor.office", "humidity_sensor": "sensor.office"},
-        {"advance": -1},
-        {"advance": 24.5},
+        {"advance": 2},
     ],
 )
 def test_reject_unsafe_configuration(config, change):

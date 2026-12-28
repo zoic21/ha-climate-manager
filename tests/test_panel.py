@@ -586,9 +586,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
             {"condition": "state", "entity_id": "input_boolean.conges", "state": "on"}
         ],
         "targets": {rooms[2]["id"]: "away"},
-        "return_entity": "input_datetime.back",
     }
-    rooms[2]["advance"] = 3
     window = "binary_sensor.window"
     rooms[0].update(contacts=[window], rules=[])
     hass.states.async_set(window, "off")
@@ -780,10 +778,8 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(card.locator(".reason")).to_have_text("Planning en pause")
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
         profiles = panel.locator(".profiles-view")
-        await expect(profiles.locator(".advance")).to_have_text("(3 h)")
-        await expect(profiles.locator(".advance").locator("..")).to_have_text(
-            "16° (3 h)"
-        )
+        await expect(profiles.locator(".advance")).to_have_count(0)
+        await expect(profiles.locator(".comparison-row").nth(2)).to_contain_text("16°")
         await expect(profiles.get_by_text("Avance", exact=True)).to_have_count(0)
         await expect(panel.get_by_text("Profils par pièce")).to_have_count(0)
         await fits(panel, editing=False)
@@ -947,14 +943,12 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:2]
     room = rooms[1]
-    room["advance"] = 3
     common = {
         "nom": "Long séjour",
         "conditions": [
             {"condition": "state", "entity_id": "input_boolean.conges", "state": "on"}
         ],
         "targets": {room["id"]: "away"},
-        "return_entity": "input_datetime.back",
     }
     await manager.replace(0, {"rooms": rooms, "common_rules": [common]})
     revision = manager.revision
@@ -1031,7 +1025,6 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             panel.get_by_text("Modifications non enregistrées")
         ).to_be_visible()
         assert manager.revision == revision
-        assert manager.config["rooms"][1]["advance"] == 3
         assert manager.config["rooms"][1]["profiles"]["away"]["temperature"] == 16
 
         scroll = panel.locator(".page")
@@ -1045,7 +1038,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         assert manager.revision == revision + 1
         saved = manager.config["rooms"][1]
         assert "assignments" not in saved
-        assert saved["advance"] == 3
+        assert "advance" not in saved
         assert manager.config["common_rules"] == [common]
         assert "night" not in saved["profiles"]
         assert saved["profiles"]["away"]["temperature"] == 16.5
@@ -1619,7 +1612,7 @@ async def test_create_edit_and_compare(
         }
         assert set(room["profiles"]) == {"home", "idle"}
         assert "assignments" not in room
-        assert room["advance"] == 0
+        assert "advance" not in room
         assert room["climate"] == "climate.office" and room["contacts"] == [
             "binary_sensor.window"
         ]
@@ -1669,7 +1662,7 @@ async def test_create_edit_and_compare(
         await download.save_as(backup)
         assert backup.suffix == ".yaml"
         assert yaml.safe_load(backup.read_text()) == {
-            "version": 5,
+            "version": 6,
             "config": manager.config,
         }
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
@@ -2238,6 +2231,8 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
         await panel.get_by_role("button", name="Pilotage").click()
         drawer = panel.locator(".drawer")
         await expect(drawer.get_by_text("Anticipation de la chauffe")).to_be_visible()
+        await expect(drawer.get_by_text("Retour programmé")).to_have_count(0)
+        await expect(drawer.get_by_text("Avance fixe")).to_have_count(0)
         advance = drawer.get_by_role("spinbutton", name="Avance maximale")
         await expect(advance).to_have_count(0)
         await drawer.locator("ha-switch").first.click()
@@ -2264,7 +2259,7 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
         assert saved["preheat"] is True and saved["preheat_max"] == 1.5
         now = time.time()
         manager.learning.comfort[r["id"]].rows.append(
-            Attempt(now - 600, 21, 45, False, now - 3300, "reached", now - 360)
+            Attempt(now - 600, 21, 45, now - 3300, "reached", now - 360)
         )
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .room-name").click()
@@ -2407,40 +2402,8 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await expect(drawer.locator(".rule-settings summary")).to_have_count(3)
         await drawer.locator("summary").filter(has_text="Donnée indisponible").click()
         await drawer.get_by_text("Suspendre l’envoi des consignes").click()
-        await drawer.get_by_role("button", name="Options des conditions").click()
-        await (
-            drawer.locator("ha-dropdown-item")
-            .filter(has_text="Programmer un retour")
-            .click()
-        )
-        dialog = panel.locator("ha-dialog")
-        picker = dialog.locator("ha-entity-picker")
-        await expect(picker).to_be_visible()
-        apply = dialog.get_by_role("button", name="Appliquer")
-        await expect(apply).to_be_disabled()
-        condition = drawer.locator(".return-condition")
-        await expect(condition).to_have_count(0)
-        hass.states.async_set(
-            "input_datetime.back",
-            "2030-07-07 19:45:00",
-            {
-                "friendly_name": "Fin du séjour",
-                "has_date": True,
-                "has_time": True,
-                "timestamp": datetime(
-                    2030, 7, 7, 19, 45, tzinfo=ZoneInfo("Europe/Paris")
-                ).timestamp(),
-            },
-        )
-        await select_entity(picker, "Fin du séjour", mobile=width < 600)
-        await apply.click()
-        await expect(dialog).to_have_count(0)
-        await expect(condition).to_contain_text("Fin du séjour")
-        await expect(condition).to_contain_text("19:45")
-        await condition.click()
-        await dialog.get_by_role("button", name="Retirer le retour").click()
-        await expect(dialog).to_have_count(0)
-        await expect(condition).to_have_count(0)
+        await expect(drawer.get_by_role("button", name="Éditeur JSON")).to_be_visible()
+        await expect(drawer.get_by_text("Programmer un retour")).to_have_count(0)
         await validate.click()
         await expect(save).to_be_visible()
         assert not manager.config["common_rules"]
@@ -2527,8 +2490,12 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_path):
-    """A programmed return is an extra gate, outside the native HA editor."""
+async def test_migrated_conditions(
+    climate_server, monkeypatch, engine, width, tmp_path
+):
+    """An upgraded rule remains editable in both native and JSON views."""
+    from custom_components.climate_manager.formats import upgrade_config
+
     hass, entry, url = climate_server
     monkeypatch.setattr(
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
@@ -2550,23 +2517,9 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         "required": True,
     }
 
-    def set_return(day, *, target=entity, hour=18, **attrs):
-        date = datetime(2026, 12, day, hour, tzinfo=ZoneInfo("Europe/Paris"))
-        hass.states.async_set(
-            target,
-            date.strftime("%Y-%m-%d %H:%M:%S"),
-            {
-                "friendly_name": "Retour de vacances",
-                "has_date": True,
-                "has_time": True,
-                "timestamp": date.timestamp(),
-                **attrs,
-            },
-        )
-
-    set_return(30)
     manager = entry.runtime_data
-    await manager.replace(0, {"rooms": rooms, "common_rules": [rule]})
+    await manager.replace(0, upgrade_config({"rooms": rooms, "common_rules": [rule]}))
+    migrated = manager.config["common_rules"][0]
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch(
             executable_path=os.getenv(engine.upper() + "_PATH")
@@ -2579,30 +2532,25 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
             is_mobile=width < 600,
             service_workers="block",
         )
-        await page.clock.install(time="2026-12-30T16:55:00Z")
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_default_timeout(10000)
         panel = await open_panel(page, hass, url, path="/config")
         item = panel.locator(".common-rules .rule-list ha-list-item-button")
-        await expect(item).to_contain_text("Avant la date de retour")
+        await expect(item).to_contain_text("Vacances")
         await item.click()
         drawer = panel.locator(".drawer")
-        condition = drawer.locator(".conditions .return-condition")
-        native = drawer.locator("ha-automation-condition")
-        await expect(condition).to_be_in_viewport(ratio=1)
-        await expect(condition).to_contain_text("Avant le 30 décembre 2026 à 18:00")
-        await expect(condition).to_contain_text("Retour de vacances")
-        await expect(drawer.locator(".condition-and")).to_have_text("ET")
-        await expect(native).to_have_count(1)
-        await expect(native).to_be_in_viewport()
+        await expect(drawer.locator(".return-condition")).to_have_count(0)
+        native = drawer.locator("ha-automation-condition").get_by_role("heading")
+        await expect(native).to_have_count(2)
+        await expect(native.first).to_contain_text("Avant la date de retour")
         await expect(drawer.locator("summary")).to_have_count(3)
-        await expect(
-            drawer.locator(".rule-settings summary").filter(has_text="Retour programmé")
-        ).to_have_count(0)
         await fits(panel)
-        await drawer.screenshot(path=tmp_path / "return.png")
-        await expect(drawer.locator(".rule-settings ha-switch")).to_have_count(0)
+        await drawer.get_by_role("button", name="Éditeur JSON").click()
+        await expect(drawer.locator(".conditions .cm-content")).to_contain_text(entity)
+        await expect(drawer.locator(".conditions .cm-content")).to_contain_text(mode)
+        await drawer.get_by_role("button", name="Éditeur Home Assistant").click()
+        await expect(native).to_have_count(2)
         delays = drawer.locator("summary").filter(has_text="Délais")
         await delays.click()
         rows = drawer.locator(".rule-delay")
@@ -2615,80 +2563,21 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         await expect(missing).to_contain_text("Suspendre l’envoi des consignes")
         await missing.click()
         await expect(drawer.get_by_role("radio").last).to_be_checked()
-        await expect(drawer.get_by_text("Sans date de retour valide")).to_be_visible()
-        await fits(panel)
-        await drawer.screenshot(path=tmp_path / "missing-settings.png")
-        await missing.click()
-        await page.clock.fast_forward(301000)
-        await expect(condition).to_contain_text("Retour passé · Règle ignorée")
-        await expect(condition).to_contain_text("30 décembre 2026")
-        await fits(panel)
-        hass.states.async_set(entity, "unavailable")
-        await expect(condition).to_contain_text("Retour indisponible · Règle ignorée")
-        set_return(31, has_time=False)
-        await expect(condition).to_contain_text("Retour indisponible · Règle ignorée")
-        await expect(condition).to_contain_text("Retour de vacances")
-        set_return(31)
-        await expect(condition).to_contain_text("Avant le 31 décembre 2026 à 18:00")
-        assert not await panel.evaluate("el => el.detail.modified || el.dirty")
-        await condition.click()
-        dialog = panel.locator("ha-dialog")
-        picker = dialog.locator("ha-entity-picker")
-        await expect(picker).to_be_in_viewport()
-        await expect(picker).to_have_js_property("value", entity)
-        await page.screenshot(path=tmp_path / "edit-return.png")
-        await dialog.get_by_role("button", name="Annuler").click()
-        await expect(dialog).to_have_count(0)
-        assert not await panel.evaluate("el => el.detail.modified || el.dirty")
-
-        # Hold HA's open notification to reproduce a click during the animation.
-        alternate = "input_datetime.alternate"
-        set_return(31, target=alternate, hour=19, friendly_name="Autre retour")
-        await condition.click()
-        await picker.evaluate("""el => {
-            el.addEventListener("wa-after-show", event => {
-                event.stopPropagation();
-                const popup = event.composedPath()[0];
-                el.finishOpening = () => popup.dispatchEvent(event);
-                el.setAttribute("data-opening", "");
-            }, {capture: true, once: true});
-        }""")
-        await picker.click()
-        await expect(picker).to_have_attribute("data-opening", "")
-        await (
-            picker.get_by_role("option").get_by_text("Autre retour", exact=True).click()
-        )
-        await picker.evaluate("el => el.finishOpening()")
-        await expect(picker).to_have_js_property("value", alternate)
-        await dialog.get_by_role("button", name="Appliquer").click()
-        await expect(condition).to_contain_text("Autre retour")
-        await expect(condition).to_contain_text("31 décembre 2026 à 19:00")
-        assert manager.config["common_rules"] == [rule]
-
         await delays.click()
         stop = drawer.get_by_role("spinbutton", name="Arrêter après")
         await stop.fill("10")
         await expect(drawer.locator(".delay-example")).to_contain_text(
-            "au plus tard à la date de retour"
+            "le décompte est annulé"
         )
-        await stop.fill("0")
-        await expect(drawer.locator(".delay-example")).to_contain_text(
-            "un changement de 2 min"
-        )
-        await condition.click()
-        await dialog.get_by_role("button", name="Retirer le retour").click()
-        await expect(dialog).to_have_count(0)
-        await expect(condition).to_have_count(0)
-        await expect(drawer.locator(".condition-and")).to_have_count(0)
-        await expect(native).to_have_count(1)
         await drawer.get_by_role("button", name="Valider").click()
-        assert manager.config["common_rules"] == [rule]
-        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
-        await expect(
-            panel.get_by_role("button", name="Enregistrer", exact=True)
-        ).to_be_hidden()
-        assert "return_entity" not in manager.config["common_rules"][0]
-        assert manager.config["common_rules"][0]["conditions"] == rule["conditions"]
+        assert "deactivation" not in manager.config["common_rules"][0]
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        await save.click()
+        await expect(save).to_be_hidden()
+        saved = manager.config["common_rules"][0]
+        assert saved["conditions"] == migrated["conditions"]
+        assert saved["targets"] == migrated["targets"]
+        assert saved["deactivation"] == 10 and "return_entity" not in saved
         assert not errors
         await browser.close()
 

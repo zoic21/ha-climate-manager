@@ -11,7 +11,6 @@ class Attempt:
     due: float
     target: float
     minutes: float
-    vacation: bool
     sent: float
     result: str = "running"
     arrival: float | None = None
@@ -25,7 +24,6 @@ class Attempt:
             all(number(n) for n in (self.sent, self.due, self.target, self.minutes))
             and self.sent < self.due <= self.sent + HORIZON
             and self.minutes <= HORIZON / MINUTE
-            and type(self.vacation) is bool
         ):
             return False
         if self.observed is not None and not (
@@ -54,7 +52,11 @@ class Comfort:
         if isinstance(rows, list):
             for row in rows[-MAX_RECORDS:]:
                 try:
-                    attempt = Attempt(**row)
+                    # Keep previous schedule attempts, never resume a removed lead.
+                    data = dict(**row)
+                    if data.pop("vacation", False) is not False:
+                        continue
+                    attempt = Attempt(**data)
                 except TypeError:
                     continue
                 if attempt.valid():
@@ -63,14 +65,13 @@ class Comfort:
     def data(self):
         return [asdict(row) for row in self.rows]
 
-    def plan(self, now, due, target, vacation, limit, predict):
-        info = {"due": due, "target": target, "vacation": vacation}
+    def plan(self, now, due, target, limit, predict):
+        info = {"due": due, "target": target}
         old = self.rows[-1] if self.rows else None
         if (
             old
             and old.due == due
             and old.target == target
-            and old.vacation == vacation
             and old.sent <= now
             and old.result in ("running", "reached")
         ):
@@ -92,11 +93,7 @@ class Comfort:
         if plan["state"] != "ready":
             return
         self.interrupt()
-        self.rows.append(
-            Attempt(
-                plan["due"], plan["target"], plan["minutes"], plan["vacation"], stamp
-            )
-        )
+        self.rows.append(Attempt(plan["due"], plan["target"], plan["minutes"], stamp))
         del self.rows[:-MAX_RECORDS]
         self.first = None
 

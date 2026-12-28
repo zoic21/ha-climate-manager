@@ -36,7 +36,6 @@ NO_SLOT = -3
 ACTIVATING = -4
 DEACTIVATING = -5
 HELD_UNAVAILABLE = -6
-NO_RETURN = -7
 GROUPS = {
     "and": condition.AndConditionChecker,
     "or": condition.OrConditionChecker,
@@ -253,7 +252,7 @@ def local_rules(room):
 
 
 def common_rules(config, room):
-    """Only subscribe to conditions and return dates affecting this room."""
+    """Only subscribe to conditions affecting this room."""
     items = []
     for rule in config["common_rules"]:
         if rule.get("enabled", True) and room["id"] in rule["targets"]:
@@ -293,8 +292,6 @@ class Conditions:
                 (local_rules(room), self.rules),
             ):
                 for item in items:
-                    if back := item.get("return_entity"):
-                        self.entities.add(back)
                     raw = deepcopy(_list(item["conditions"]))
                     for entry in raw:
                         _normalize(entry, room["profiles"])

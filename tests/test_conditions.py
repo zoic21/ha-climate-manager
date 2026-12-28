@@ -37,7 +37,6 @@ def make_room(key, conditions, target="idle"):
         "name": key,
         "climate": f"climate.{key}",
         "delay": 0,
-        "advance": 0,
         "contacts": [],
         "strategy": "heating",
         "profiles": {

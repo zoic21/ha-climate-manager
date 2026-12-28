@@ -118,9 +118,8 @@ async def clock(tmp_path, monkeypatch):
             "night": {"name": "Nuit", "temperature": 17, "tolerance": 0},
             "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
         },
-        "advance": 0,
     }
-    config = mode_config(room, vacation=None)
+    config = mode_config(room)
     hass.states.async_set("input_select.mode", "Présent")
     attrs = {"temperature": 20, "hvac_modes": ["heat", "off"], "supported_features": 1}
     hass.states.async_set("climate.a", "heat", attrs)

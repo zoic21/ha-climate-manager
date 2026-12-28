@@ -268,7 +268,7 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
-    assert (await request(hass, "get"))["version"] == 7
+    assert (await request(hass, "get"))["version"] == 8
     with pytest.raises(ValueError, match="Version"):
         await request(hass, "import", yaml=source.replace("version: 4", "version: 3"))
     with pytest.raises(ValueError, match="Stratégie"):
@@ -281,6 +281,12 @@ config:
     expected = yaml.safe_load(source)
     for item in expected["config"]["rooms"]:
         item.pop("assignments")
+        item.pop("advance")
+    former = expected["config"]["common_rules"][0]
+    converted = draft["common_rules"][0]["conditions"][0]
+    assert converted["condition"] == "template"
+    assert former.pop("return_entity") in converted["value_template"]
+    former["conditions"].insert(0, converted)
     assert draft == expected["config"]
     assert not (await request(hass, "get"))["config"]["rooms"]
     saved = await request(hass, "save", revision=0, config=draft)
@@ -294,7 +300,7 @@ config:
     await request(hass, "mode", room_id="test", manual=True)
     backup = (await request(hass, "export"))["yaml"]
     assert "Séjour" in backup
-    assert yaml.safe_load(backup) == {"version": 5, "config": draft}
+    assert yaml.safe_load(backup) == {"version": 6, "config": draft}
     restored = await request(hass, "import", yaml=backup)
     assert restored == {"revision": 1, "config": draft}
     with pytest.raises(ValueError, match="condition invalide"):

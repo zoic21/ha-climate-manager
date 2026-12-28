@@ -23,7 +23,7 @@ DUE = (TODAY + timedelta(days=14 - TODAY.weekday())).replace(
 
 def settings():
     r = room(0)
-    r.update(preheat=True, rules=[], advance=3, contacts=["binary_sensor.window"])
+    r.update(preheat=True, rules=[], contacts=["binary_sensor.window"])
     r["plans"][0]["week"] = [[{"start": 420, "end": 480, "target": "home"}]] + [
         [] for _ in range(6)
     ]
@@ -103,8 +103,8 @@ async def test_planner_bounds_and_protections(conditions_hass):
     log = Comfort()
     duration = 45
 
-    def predict(room, stamp, due, target, vacation, limit):
-        return log.plan(stamp, due, target, vacation, limit, lambda: duration)
+    def predict(room, stamp, due, target, limit):
+        return log.plan(stamp, due, target, limit, lambda: duration)
 
     def at(minutes, forced=None):
         now = DUE - timedelta(minutes=minutes)
@@ -146,56 +146,19 @@ async def test_planner_bounds_and_protections(conditions_hass):
         p.conditions.close()
 
 
-@pytest.mark.asyncio
-async def test_return_uses_arrival_slot_or_existing_fixed_advance(conditions_hass):
-    hass = conditions_hass
-    config = settings()
-    r = config["rooms"][0]
-    hass.states.async_set("binary_sensor.window", "off")
-    hass.states.async_set("input_select.mode", "Absent")
-
-    def back(when):
-        hass.states.async_set(
-            "input_datetime.back",
-            str(when),
-            {"timestamp": when.timestamp(), "has_date": True, "has_time": True},
-        )
-
-    r["plans"][0]["week"][0].insert(0, dict(start=0, end=420, target="idle"))
-    back(DUE)
-    p = Planner(config, r)
-    await p.prepare(hass)
-    log = Comfort()
-    duration = 45
-
-    def predict(room, stamp, due, target, vacation, limit):
-        return log.plan(stamp, due, target, vacation, limit, lambda: duration)
-
-    def at(minutes):
-        return p.evaluate(
-            DUE - timedelta(minutes=minutes), hass.states.get, predict=predict
-        )[0]
-
-    try:
-        assert at(170)["source"] == "vacation"
-        assert at(60)["target"] == 17
-        s = at(45)
-        assert s["target"] == 21 and s["preheat"]["vacation"]
-        log.sent(s["preheat"], DUE.timestamp() - 45 * 60)
-        duration = None
-        assert at(25)["target"] == 21
-        back(DUE + timedelta(days=1))
-        assert at(25)["source"] == "vacation"
-        back(DUE + timedelta(minutes=10))
-        assert at(25)["source"] == "anticipation" and at(25)["target"] == 18
-        assert at(-10)["source"] == "away"
-        p.conditions.close()
-        config["common_rules"][0]["enabled"] = False
-        p = Planner(config, r)
-        await p.prepare(hass)
-        assert at(25)["source"] == "away"
-    finally:
-        p.conditions.close()
+def test_previous_schedule_attempts_survive_without_resuming_a_removed_lead():
+    base = dict(sent=DAY, due=DAY + 3600, target=21, minutes=60)
+    old = [
+        dict(base, vacation=False, result="reached", arrival=DAY + 3600),
+        dict(base, vacation=True, due=DAY + 7200),
+    ]
+    log = Comfort(old)
+    assert log.summary()["total"] == 1
+    assert "vacation" not in log.data()[0]
+    assert (
+        log.plan(DAY + 60, DAY + 7200, 21, 7200, lambda: None)["state"] == "unavailable"
+    )
+    assert Comfort(log.data()).summary() == log.summary()
 
 
 def test_accuracy_excludes_interruptions_and_includes_misses():
@@ -203,7 +166,7 @@ def test_accuracy_excludes_interruptions_and_includes_misses():
     for i, outcome in enumerate(("early", "late", "interrupted", "missed"), 1):
         due = i * DAY
         sent = due - 1800
-        plan = log.plan(sent, due, 21, False, 7200, lambda: 30)
+        plan = log.plan(sent, due, 21, 7200, lambda: 30)
         log.sent(plan, sent)
         status = {"target": 21, "enabled": True, "source": "preheat", "preheat": plan}
 
@@ -353,8 +316,8 @@ async def test_midnight_variant_and_rule_on_upcoming_slot(conditions_hass):
     await p.prepare(hass)
     log = Comfort()
 
-    def predict(room, stamp, due, target, vacation, limit):
-        return log.plan(stamp, due, target, vacation, limit, lambda: 40)
+    def predict(room, stamp, due, target, limit):
+        return log.plan(stamp, due, target, limit, lambda: 40)
 
     def before():
         now = DUE.replace(hour=0) - timedelta(minutes=20)
@@ -373,53 +336,11 @@ async def test_midnight_variant_and_rule_on_upcoming_slot(conditions_hass):
         p.conditions.close()
 
 
-@pytest.mark.asyncio
-async def test_fixed_vacation_return_does_not_restart_when_a_forecast_appears(
-    climate_server,
-):
-    hass, entry, _ = climate_server
-    manager = entry.runtime_data
-    r = setup_rooms(hass)[0]
-    r.update(preheat=True, rules=[], advance=2)
-    r["profiles"]["idle"]["temperature"] = 20
-    now = dt_util.now()
-    back = now + timedelta(minutes=90)
-    hass.states.async_set("input_select.mode", "Absent")
-    hass.states.async_set(
-        "input_datetime.back",
-        str(back),
-        {"timestamp": back.timestamp(), "has_date": True, "has_time": True},
-    )
-    hass.states.async_set(
-        r["climate"],
-        "heat",
-        dict(
-            hass.states.get(r["climate"]).attributes,
-            current_temperature=18,
-            temperature=20,
-        ),
-    )
-    await manager.replace(
-        0,
-        mode_config(r),
-    )
-    await hass.async_block_till_done()
-    key = r["id"]
-    assert manager.ctrl.status[key]["source"] == "anticipation"
-    model = manager.learning.models[key]
-    model.interrupt()
-    for i in range(5):
-        rise(model, int(now.timestamp() // DAY) - 6 + i, 40)
-    await manager.ctrl.async_recalculate()
-    assert manager.ctrl.status[key]["source"] == "anticipation"
-    assert manager.ctrl.status[key]["target"] == 20
-
-
 def test_long_preheat_survives_reload_but_not_a_real_measurement_gap():
     sent = DAY
     due = sent + 2 * 3600
     log = Comfort()
-    plan = log.plan(sent, due, 21, False, 7200, lambda: 120)
+    plan = log.plan(sent, due, 21, 7200, lambda: 120)
     log.sent(plan, sent)
     status = {"target": 21, "enabled": True, "source": "preheat", "preheat": plan}
 
@@ -434,8 +355,7 @@ def test_long_preheat_survives_reload_but_not_a_real_measurement_gap():
     sample(restored, 65)
     assert restored.rows[-1].result == "running"
     assert (
-        restored.plan(sent + 65 * 60, due, 21, False, 7200, lambda: None)["state"]
-        == "active"
+        restored.plan(sent + 65 * 60, due, 21, 7200, lambda: None)["state"] == "active"
     )
     sample(restored, 100)
     sample(restored, 116, 21)
@@ -462,8 +382,8 @@ async def test_no_preheat_for_a_skipped_spring_slot(conditions_hass):
         # In Paris the whole 02:10–02:40 slot is skipped on this Sunday.
         now = datetime(2027, 3, 28, 1, 50, tzinfo=DUE.tzinfo)
 
-        def predict(room, stamp, due, target, vacation, limit):
-            return Comfort().plan(stamp, due, target, vacation, limit, lambda: 45)
+        def predict(room, stamp, due, target, limit):
+            return Comfort().plan(stamp, due, target, limit, lambda: 45)
 
         status, _, _ = planner.evaluate(
             now, conditions_hass.states.get, predict=predict
@@ -605,12 +525,11 @@ async def test_anticipation_checks_the_variant_at_the_deadline(
     seed_coasting(model)
     comfort = Comfort()
 
-    def predict(room, stamp, due, target, vacation, limit):
+    def predict(room, stamp, due, target, limit):
         return comfort.plan(
             stamp,
             due,
             target,
-            vacation,
             limit,
             lambda: model.predict(Reading(stamp, 19, target, False)),
         )
@@ -729,3 +648,39 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(
     await manager.ctrl.async_recalculate()
     await hass.async_block_till_done()
     assert manager.ctrl.status[key]["manual"] and orders == [18, 21]
+
+
+@pytest.mark.asyncio
+async def test_local_minimum_in_gap_does_not_create_a_scheduled_rise(conditions_hass):
+    hass = conditions_hass
+    config = settings()
+    config["common_rules"] = []
+    r = config["rooms"][0]
+    r["rules"] = [
+        {
+            "nom": "Minimum",
+            "minimum": True,
+            "temperature": 18,
+            "conditions": [
+                {
+                    "condition": "state",
+                    "entity_id": "input_boolean.floor",
+                    "state": "on",
+                }
+            ],
+        }
+    ]
+    hass.states.async_set("binary_sensor.window", "off")
+    hass.states.async_set("input_boolean.floor", "on")
+    planner = Planner(config, r)
+    await planner.prepare(hass)
+    try:
+        decision, slot, _ = planner.evaluate(
+            DUE - timedelta(minutes=10),
+            hass.states.get,
+            predict=lambda *_: {"state": "ready"},
+        )
+        assert slot is None
+        assert decision["target"] == 18 and "preheat" not in decision
+    finally:
+        planner.conditions.close()

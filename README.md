@@ -32,6 +32,10 @@ Au premier redémarrage depuis la 1.3.0-dev.2, Climate Manager conserve une copi
 
 Lors de la mise à jour depuis la 1.3.0-dev.3, le premier redémarrage conserve le fichier d’origine avec le suffixe `.v6.bak`. Les profils, les créneaux et les règles existants sont conservés. Le profil de repli disparaît. Pour retrouver une baisse automatique à la fin d’un créneau, programmez la température souhaitée sur la plage suivante.
 
+Lors de la mise à jour depuis les versions 1.3.0-dev.4 à 1.3.0-dev.8, Climate Manager conserve une copie du fichier initial avec le suffixe `.v7.bak`. Les règles avec un retour programmé reçoivent une condition **Avant la date de retour** modifiable dans l’éditeur Home Assistant. Elle utilise la même entité et devient fausse si la date est passée ou indisponible. Home Assistant la réévalue à la minute et quand l’entité change. Le délai **Arrêter après** s’applique désormais aussi à cette condition.
+
+L’avance fixe par pièce disparaît. Seuls les créneaux du planning peuvent déclencher une anticipation. Si Home Assistant gère déjà le passage de **Vacances** à **Absent**, utilisez directement ces états dans vos règles communes.
+
 ### Ajouter l’intégration
 
 1. Redémarrer Home Assistant, puis actualiser le navigateur.
@@ -56,7 +60,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Si une avance est prévue pour le retour de vacances, elle figure entre parenthèses à côté de la consigne du profil associé, par exemple **17° (2 h)**. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
+Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
@@ -88,7 +92,7 @@ Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce ga
 
 **Ajouter une exception** permet de choisir un autre profil, une température fixe, **Planning sans anticipation** ou **Ne pas appliquer**. Ces choix restent en place quand le profil commun change. Touchez une exception puis choisissez **Profil commun** pour la retirer. Une pièce ajoutée plus tard reste exclue jusqu’à ce que vous l’incluiez.
 
-Pour limiter une règle commune à la période précédant un retour, choisissez **Conditions → ⋮ → Programmer un retour**. La date et l’heure de retour apparaissent alors dans **Conditions**, reliées aux conditions Home Assistant par **ET**. Par exemple, la règle **Vacances** exige à la fois un retour à venir et le mode **Absent**. Si la date est passée ou indisponible, la règle est ignorée. Touchez la date pour changer l’entité de retour ou retirer cette condition.
+Pour gérer une absence prolongée, placez la règle **Vacances** avant la règle **Absent**. Quand la première condition cesse d’être remplie, la règle suivante prend le relais si ses propres conditions sont réunies.
 
 **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
@@ -98,7 +102,7 @@ Dans **Configuration → Règles communes** et **Pièces → Règles**, l’inte
 
 Faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre et les changements d’activation.
 
-Les **Délais** permettent d’ignorer les changements trop courts. Par exemple, avec **Appliquer après** à 5 min, une absence de 2 min ne déclenche pas la règle. Avec **Arrêter après** à 10 min, un retour de 2 min ne l’interrompt pas. Chaque délai à 0 donne un effet immédiat. La date de retour programmée reste prioritaire.
+Les **Délais** permettent d’ignorer les changements trop courts. Par exemple, avec **Appliquer après** à 5 min, une absence de 2 min ne déclenche pas la règle. Avec **Arrêter après** à 10 min, un retour de 2 min ne l’interrompt pas. Chaque délai à 0 donne un effet immédiat.
 
 Dans **Donnée indisponible**, choisissez entre **Passer à la règle suivante** (par défaut) et **Suspendre l’envoi des consignes** jusqu’au retour de la donnée. Pour une règle déjà active, le délai de désactivation s’applique d’abord. Les délais des règles plus prioritaires continuent de s’écouler.
 
@@ -264,14 +268,13 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - L’anticipation exige une vitesse médiane de chauffe positive. Chaque tranche traversée doit avoir une vitesse positive et au moins cinq montées indépendantes, avec un écart absolu médian au plus égal à 25 % de la vitesse médiane. Une prévision au-delà de 4 h reste informative. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Une règle commune active suspend l’anticipation des créneaux. Le nom du profil n’a aucun effet particulier.
-- Avec **Retour programmé** et une date future, la pièce vise la consigne du planning à l’heure du retour. L’avance fixe dans **Pièces → Pilotage → Retour programmé** rend la main au planning quand les observations manquent ou qu’aucun créneau n’est prévu à l’heure du retour. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
 - Dans **Analyse**, choisir une pièce et ouvrir **Chauffe** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Sauvegarde YAML
 
-L’export utilise le **format YAML version 5**. L’import lit aussi les fichiers de version 4 en retirant l’ancien réglage du profil de repli. Conservez un nouvel export après la mise à jour.
+L’export utilise le **format YAML version 6**. L’import convertit aussi les versions 4 et 5 avec les mêmes règles de migration qu’au redémarrage. Conservez un nouvel export après la mise à jour.
 
-Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, la durée de maintien des consignes manuelles, l’anticipation de la chauffe et l’avance fixe du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
+Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, la durée de maintien des consignes manuelles et les réglages d’anticipation du planning. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.
@@ -284,7 +287,7 @@ Le chargement du brouillon ne déclenche aucune commande. À l’enregistrement,
 
 Consulter une décision passée ne rejoue aucune règle et n’envoie aucune commande.
 
-Lorsque les deux options d’anticipation sont désactivées, le planning indique l’heure d’application d’une consigne. Pour des vacances, une avance fixe peut relancer le planning avant le retour. Par exemple, avec une date de retour à 18 h et une avance de 3 h, la pièce suit son planning à partir de 15 h. À 18 h, cette règle expire. La prochaine règle applicable ou le planning prend le relais.
+Lorsque les deux options d’anticipation sont désactivées, le planning indique l’heure d’application d’une consigne. La fin d’une règle applique la règle suivante ou le créneau en cours, sans anticipation de cette transition.
 
 L’intégration s’utilise sans Signature Cards. Les cartes qui modifient encore les anciens assistants ne modifient pas le planning interne.
 

@@ -57,7 +57,7 @@ def _parse(text):
     require(
         isinstance(data, dict)
         and type(data.get("version")) is int
-        and data["version"] in (4, YAML_VERSION),
+        and data["version"] in (4, 5, YAML_VERSION),
         "Version de fichier Climate Manager incompatible.",
     )
     require(
@@ -70,7 +70,7 @@ def _parse(text):
     except (TypeError, ValueError, OverflowError, RecursionError) as err:
         raise ValueError("Valeur YAML incompatible avec la configuration.") from err
     config = data["config"]
-    if data["version"] == 4:
+    if data["version"] != YAML_VERSION:
         config = upgrade_config(config)
     validate(config)
     return config

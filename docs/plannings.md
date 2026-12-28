@@ -25,7 +25,7 @@ Dans **Configuration → Règles communes**, ajoutez une règle pour chaque situ
 
 | Priorité | Conditions Home Assistant | Pièces et consignes |
 |---|---|---|
-| 1 · Séjour prolongé | Présence désactivée et retour programmé à une date future | Profil Vacances pour le séjour et les chambres |
+| 1 · Séjour prolongé | Présence désactivée et calendrier de congés actif | Profil Vacances pour le séjour et les chambres |
 | 2 · Maison vide | Présence désactivée | Éco dans toutes les pièces |
 | 3 · Travail | Calendrier de télétravail actif | Confort dans le bureau |
 
@@ -39,7 +39,7 @@ L’interrupteur à droite de chaque règle commune ou de pièce permet de la d�
 
 Dans **Donnée indisponible**, choisissez le comportement en cas de donnée manquante. **Passer à la règle suivante** est le choix par défaut. **Suspendre l’envoi des consignes** laisse le thermostat en l’état. Le délai de désactivation reste applicable. Une ouverture confirmée reste prioritaire en Auto.
 
-Pour la règle de séjour prolongé, choisissez **Conditions → ⋮ → Programmer un retour**, puis un `input_datetime` avec date et heure. La règle exige à la fois un retour futur et la validation des autres conditions. Touchez la date pour modifier ou retirer le retour. Placez cette règle avant la règle d’absence habituelle. L’avance se règle par pièce dans **Pilotage**. Un retour nécessite une consigne, sans minimum.
+Dans cet exemple, la fin des congés laisse la maison en mode **Éco** tant que la présence reste désactivée. Le passage d’une règle à l’autre ne déclenche aucune anticipation. Vous pouvez aussi utiliser deux états distincts d’un sélecteur Home Assistant, par exemple **Vacances** et **Absent**.
 
 Réglez la durée des consignes manuelles dans **Pièces → Pilotage**. Par défaut, la fin d’une règle à 18 °C suivie d’un créneau à 18 °C conserve le Manuel. Un créneau à 20 °C rétablit l’Auto dès le changement.
 
