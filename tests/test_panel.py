@@ -45,6 +45,16 @@ async def open_panel(page, hass, url, *, group="system-admin", path=""):
     return panel
 
 
+async def select_entity(picker, name, *, mobile):
+    """Select an option in the active HA picker after its sheet has opened."""
+    await picker.click()
+    if mobile:
+        # The options are already visible while the native drawer slides in.
+        sheet = picker.locator("ha-bottom-sheet dialog.open:not(.show)")
+        await expect(sheet).to_be_visible()
+    await picker.get_by_role("option").get_by_text(name, exact=True).click()
+
+
 async def fits(panel, *, editing=True):
     assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
         ...el.shadowRoot.querySelectorAll('ha-card, article')]
@@ -510,8 +520,7 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
             (1, "Hygromètre mural", "sensor.wet"),
             (0, "Sonde murale", "sensor.wall"),
         ]:
-            await pickers.nth(i).click()
-            await page.get_by_text(label, exact=True).last.click()
+            await select_entity(pickers.nth(i), label, mobile=width < 600)
             await expect(pickers.nth(i)).to_have_js_property("value", entity)
             await expect(warning).to_be_visible(visible=i == 0)
         await fits(panel)
@@ -1241,8 +1250,9 @@ async def test_create_edit_and_compare(
             await activate(panel.get_by_role("button", name=name).first)
 
         async def entity(section, name):
-            await section.locator("ha-entity-picker").first.click()
-            await page.get_by_text(name, exact=True).last.click()
+            await select_entity(
+                section.locator("ha-entity-picker").first, name, mobile=mobile
+            )
 
         async def thermostat(name, entity_id):
             form = panel.locator("ha-form").first
@@ -1829,8 +1839,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             .locator("ha-entity-picker")
         )
         await expect(fields).to_have_count(1)
-        await fields.click()
-        await page.get_by_text("Sonde jardin", exact=True).last.click()
+        await select_entity(fields, "Sonde jardin", mobile=width < 600)
         await expect(fields).to_have_js_property("value", "sensor.garden")
         await fits(panel)
         await panel.get_by_role("button", name="Enregistrer", exact=True).click()
@@ -2423,8 +2432,9 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await page.get_by_placeholder("Rechercher", exact=True).last.fill("numérique")
         await page.get_by_text("État numérique", exact=True).last.click()
         native = drawer.locator("ha-automation-condition")
-        await native.locator("ha-entity-picker").first.click()
-        await page.get_by_text("Air jardin", exact=True).last.click()
+        await select_entity(
+            native.locator("ha-entity-picker").first, "Air jardin", mobile=width < 600
+        )
         await native.get_by_role(
             "button", name="Entité Air jardin", exact=True
         ).wait_for()
