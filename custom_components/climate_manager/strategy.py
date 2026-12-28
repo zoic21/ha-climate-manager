@@ -48,7 +48,9 @@ class Decision:
 
 
 def resolve(profiles, key):
-    """Resolve a profile reference or a fixed setpoint without copying the profile."""
+    """Resolve a profile or fixed setpoint. Empty slots have neither."""
+    if key is None:
+        return None, None
     if isinstance(key, str):
         return key, profiles[key]["temperature"]
     return "fixed", key
@@ -86,9 +88,11 @@ class Heating:
             override, value = resolve(
                 profiles, rule.get("profil") or rule["temperature"]
             )
-            if not rule.get("minimum") or value > target:
+            if not rule.get("minimum") or target is None or value > target:
                 profile, target = override, value
                 source, name = "rule", rule["nom"]
+        if target is None:
+            return Decision("gap")
         return Decision(source, profile, target, self.command(target), rule=name)
 
     def is_resume(self, settings):

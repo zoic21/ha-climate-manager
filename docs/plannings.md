@@ -1,6 +1,6 @@
 # Configurer des plannings et des règles
 
-Le planning indique le profil ou la température à appliquer chaque jour. Une **variante** remplace toute la semaine sous certaines conditions. Une **règle** agit sur la consigne déjà choisie. Pour décaler les horaires pendant les congés, créer une variante. Pour imposer un minimum quand il fait humide, créer une règle.
+Le planning indique le profil ou la température à appliquer chaque jour. Une **variante** remplace toute la semaine sous certaines conditions. Une **règle** peut définir une consigne ou modifier celle du planning. Pour décaler les horaires pendant les congés, créer une variante. Pour imposer un minimum quand il fait humide, créer une règle.
 
 ## Construire la semaine
 
@@ -10,7 +10,7 @@ Les plages affichent le nom du profil et sa température, par exemple **Confort 
 
 Sélectionner une ligne pour ouvrir le planning de cette pièce sur le jour affiché. La flèche de retour ramène à la comparaison. Depuis l’accueil, le bouton **Planning** de la pièce ouvre directement sa journée. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
 
-Les plages hachurées sont libres. Elles suivent le profil associé à **Hors créneau**, initialement **Éco**. Pour le changer, ouvrir la pièce dans **Pièces**, sélectionner le profil souhaité et cocher **Hors créneau**. Valider puis enregistrer. Une condition sur ce profil demande un créneau explicite. La couleur indique la température, y compris pour les consignes fixes.
+Les plages hachurées sont libres. Si aucune règle ni aucun profil forcé ne donne de consigne, Climate Manager laisse la vanne en l’état. Pour passer de Confort à Éco à 9 h, prévoir un créneau Éco dès 9 h. La protection des ouvrants reste active en Auto.
 
 - Toucher une plage libre ou utiliser **+** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
 - Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation, puis valider. Les deux parties gardent la même cible jusqu’à modification. Si la journée est complète, **+** propose directement de diviser un créneau.
@@ -29,7 +29,7 @@ Dans **Configuration → Règles communes**, ajoutez une règle pour chaque situ
 | 2 · Maison vide | Présence désactivée | Éco dans toutes les pièces |
 | 3 · Travail | Calendrier de télétravail actif | Confort dans le bureau |
 
-Sans correspondance, le planning s’applique. Le bureau reprend ses horaires habituels dès la fin du télétravail. Une règle de séchage dans la salle d’eau peut relever la température même quand la maison est vide. Pour l’éviter, ajoutez une condition de présence à cette règle locale.
+Faites glisser les poignées numérotées pour classer les règles communes puis cliquez sur **Enregistrer**. Sans correspondance, le planning s’applique. Le bureau reprend ses horaires habituels dès la fin du télétravail. Une règle de séchage dans la salle d’eau peut relever la température même quand la maison est vide. Pour l’éviter, ajoutez une condition de présence à cette règle locale.
 
 Dans **Pièces et consignes**, le sélecteur propose tous les profils disponibles dans au moins une pièce. Si vous choisissez **Nuit** et que le bureau ne possède pas ce profil, vous pouvez enregistrer. Le bureau ignore cette règle, consulte la suivante puis, à défaut, suit son planning avec l’anticipation habituelle. Créer le profil **Nuit** dans le bureau ou choisir un profil commun disponible l’inclut dans la règle.
 
@@ -49,7 +49,7 @@ Les règles et les variantes utilisent directement l’éditeur de conditions de
 
 Dans une règle de pièce, le menu **⋮** à droite du titre **Conditions** regroupe **Ajouter le planning de la pièce** et **Éditeur JSON**. Dans une variante, ces actions restent sous les conditions.
 
-Pour tester le planning interne, sélectionner **Ajouter le planning de la pièce** puis choisir un profil, **Créneau actif** ou **Hors créneau**. Cette commande ajoute une condition d’état Home Assistant sur `schedule.internal`. Une variante teste la semaine standard. Une règle teste la semaine retenue après sélection de la variante. Le profil correspond au créneau avant l’application des règles communes et locales.
+Pour tester le planning interne, sélectionner **Ajouter le planning de la pièce** puis choisir un profil, **Créneau actif** ou **Plage libre**. Cette commande ajoute une condition d’état Home Assistant sur `schedule.internal`. Une variante teste la semaine standard. Une règle teste la semaine retenue après sélection de la variante. Le profil correspond au créneau avant l’application des règles communes et locales.
 
 **Éditeur JSON** permet de coller les listes d’exemples ci-dessous. **Éditeur Home Assistant** revient à l’édition visuelle. Si une condition est refusée à l’enregistrement, la configuration en service reste active et le brouillon reste modifiable.
 
@@ -68,7 +68,7 @@ Une condition peut dépendre d’un état maintenu pendant une durée fixe, du s
 ]
 ```
 
-La première variante dont toutes les conditions sont réunies remplace la semaine standard. Sans variante active, la semaine standard reprend. Une plage vide dans la variante active suit le profil **Hors créneau**, même si la semaine standard contient une plage Confort à cette heure.
+La première variante dont toutes les conditions sont réunies remplace la semaine standard. Sans variante active, la semaine standard reprend. Une plage vide dans la variante active reste libre, même si la semaine standard contient une plage Confort à cette heure.
 
 ## Exemple de minimum pendant le séchage
 
@@ -87,7 +87,7 @@ Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Act
 
 Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Renommer la pièce ou modifier une autre pièce conserve l’échéance si les paramètres communs restent identiques. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
 
-S’il existe plusieurs règles, régler **Priorité** dans la fiche de la règle, puis valider. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en cas d’absence.
+S’il existe plusieurs règles, faites-les glisser dans la liste de la pièce puis cliquez sur **Enregistrer**. La règle en position 1 est évaluée en premier. La première règle applicable termine la recherche, même si son minimum est déjà atteint. Dans ce dernier cas, l’origine affichée reste celle de la consigne initiale. Vérifier les conditions de présence si la règle doit être inactive en cas d’absence.
 
 ## Dépendre du créneau courant
 
@@ -101,6 +101,6 @@ Pour remplacer un créneau Éco explicite lorsque le calendrier est actif, chois
 ]
 ```
 
-`schedule.internal` est une référence interne. Dans cet exemple, le profil **Hors créneau** est Éco, mais aucun créneau Éco explicite n’est actif. Pour viser spécifiquement une période vide, tester `schedule.internal` à l’état `"off"` sans préciser d’attribut.
+`schedule.internal` est une référence interne. Sur une plage libre, aucun profil n’est actif et la condition sur Éco est fausse. Pour viser spécifiquement une période vide, tester `schedule.internal` à l’état `"off"` sans préciser d’attribut.
 
 La [référence des conditions](api.md#conditions-des-règles-et-variantes) détaille les combinaisons ET, OU, NON et les données indisponibles.

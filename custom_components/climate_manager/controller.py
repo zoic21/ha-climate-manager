@@ -45,6 +45,8 @@ def _check_device(hass, device, strategy, actual, command):
     """Return a reason for holding the command instead of silently rounding a target."""
     if actual is None:
         return "Thermostat ou consigne indisponible"
+    if command is None:
+        return None
     if device.state not in (strategy.mode, "off"):
         return "Mode du thermostat incompatible"
     if hass.config.units.temperature_unit != UnitOfTemperature.CELSIUS:
@@ -227,10 +229,12 @@ class Controller:
         """Check the current room and valve again before a manual adjustment."""
         if not self._active or not self.enabled or key in self._blocked:
             raise ValueError("Réglage indisponible pendant la suspension du pilotage")
+        status = self.status[key]
+        displayed = status["actual"] if status["source"] == "gap" else status["target"]
         if auto_target is None:
             if not self.memory.get(key, {}).get("manual"):
                 raise ValueError("La pièce n’est plus en mode Manuel")
-        elif self.status[key]["target"] != number(auto_target):
+        elif displayed != number(auto_target):
             raise ValueError("La consigne automatique a changé")
         elif temperature == auto_target:
             raise ValueError("La consigne automatique est inchangée")

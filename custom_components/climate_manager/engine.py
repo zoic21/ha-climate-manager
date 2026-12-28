@@ -216,15 +216,10 @@ class Planner:
         if room.get("prestop") and room.get("temperature_sensor"):
             self.entities.add(room["temperature_sensor"])
 
-    def scheduled(self, slot):
-        """Keep gaps empty for conditions, but give them a configurable setpoint."""
-        key = self.room["assignments"]["idle"] if slot is None else slot
-        return resolve(self.room["profiles"], key)
-
     def explain(self):
         """Snapshot the inputs and native outcomes behind this decision."""
 
-        key, target = self.scheduled(self.selected)
+        key, target = resolve(self.room["profiles"], self.selected)
         return {
             "definition": self.definition,
             "standard": self.standard,
@@ -340,7 +335,12 @@ class Planner:
         if vacation:
             due = back
         else:
-            if not change or common:
+            if (
+                not change
+                or common
+                or following is None
+                or decision.base_target is None
+            ):
                 return decision
             due = change.timestamp()
             # A slot inside the spring clock jump may never run at all.
@@ -361,7 +361,7 @@ class Planner:
                 datetime.fromtimestamp(due, now.tzinfo), get_state, preview=True
             )
             following = arrival[0]
-            base = self.scheduled(common["target"])
+            base = resolve(room["profiles"], common["target"])
             current = self.strategy.decide(
                 room["profiles"],
                 common.get("origin", "common"),
@@ -371,8 +371,8 @@ class Planner:
                 common["nom"],
             )
 
-        profile, target = self.scheduled(following)
-        if target <= current.base_target:
+        profile, target = resolve(room["profiles"], following)
+        if target is None or target <= current.base_target:
             return current
         rule = self.local.select(get_state, following, stamp)
         if rule:
@@ -420,9 +420,7 @@ class Planner:
 
         plan, slot, change, following = self._schedule(now, get_state, deadlines)
 
-        next_profile, next_target = (
-            self.scheduled(following) if change else (None, None)
-        )
+        next_profile, next_target = resolve(profiles, following)
         self.selected = slot
         self.base = None
         self.auto_target = None
@@ -450,7 +448,7 @@ class Planner:
             return status, slot, min(deadlines)
 
         self.closed = bool(room["contacts"] and not status["error"])
-        profile, target = self.scheduled(slot)
+        profile, target = resolve(profiles, slot)
         source, name = "schedule", None
         if common:
             key = common["target"]
@@ -461,8 +459,8 @@ class Planner:
                 if stamp >= start:
                     key, source = None, "anticipation"
             if key is not None:
-                candidate, value = self.scheduled(key)
-                if not common.get("minimum") or value > target:
+                candidate, value = resolve(profiles, key)
+                if not common.get("minimum") or target is None or value > target:
                     profile, target = candidate, value
                     source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
@@ -473,7 +471,10 @@ class Planner:
         # A manual adjustment can itself interrupt anticipation. Compare the
         # resolved schedule and rules, independently of temporary thermal leads.
         if not status["error"]:
-            self.auto_target = decision.base_target
+            # A known gap differs from an unavailable automatic reference.
+            self.auto_target = (
+                "gap" if decision.source == "gap" else decision.base_target
+            )
         if (
             room.get("preheat")
             and predict
@@ -500,6 +501,7 @@ class Planner:
             and not match
             and not status["error"]
             and not common
+            and next_target is not None
             and next_target < target
             and change.timestamp() > stamp
             and datetime.fromtimestamp(change.timestamp(), now.tzinfo) == change
@@ -530,7 +532,7 @@ def manual_hold(memory, now, duration, auto_target):
         baseline = memory.get("auto_target")
         if auto_target is None:
             auto_target = baseline
-        elif baseline is not None and baseline != auto_target:
+        elif auto_target != "gap" and baseline is not None and baseline != auto_target:
             return None, None
     else:
         auto_target = None
@@ -554,6 +556,10 @@ def control(
     of the starting value is expected. An unrelated setpoint belongs to the user.
     """
     target = status["command"]
+    # End the previous order, including its retries. A free interval has no
+    # expected valve setting against which to detect a manual override.
+    if status.get("source") == "gap" and not memory.get("manual"):
+        return {}, None, None
     old = memory.get("order")
     pending = "sent" in memory
     # A → B → A before B was acknowledged. A is already reported, so no

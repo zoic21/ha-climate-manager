@@ -30,7 +30,6 @@ def room():
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
-        "assignments": {"idle": "idle"},
         "profiles": {
             "home": {"name": "Confort", "temperature": 20.5, "tolerance": 0},
             "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
@@ -148,7 +147,7 @@ async def test_vacation_anticipation_and_away(room, conditions_hass, planners):
     for when, source, target in [
         (MONDAY - timedelta(seconds=1), "vacation", 15),
         (MONDAY, "anticipation", 20.5),
-        (MONDAY + timedelta(hours=1), "anticipation", 18),
+        (MONDAY + timedelta(hours=1), "gap", None),
         (end, "away", 16),
     ]:
         decision, _, _ = planner.evaluate(when, sensors.get)
@@ -497,7 +496,7 @@ async def test_explanation_respects_short_circuit_and_cache(
     assert planner.explain()["rules"] == [-2, -1]
     planner.evaluate(MONDAY.replace(hour=10), get)
     assert planner.explain()["slot"] is None
-    assert planner.explain()["planned"] == 18
+    assert planner.explain()["planned"] is None
     assert planner.explain()["rules"] == [-3, -3, -3]
     hass.states.async_set("sensor.humidity", "65")
     planner.evaluate(MONDAY, get)
@@ -528,7 +527,6 @@ def test_reject_unsupported_profile(room, invalid):
 @pytest.mark.asyncio
 async def test_one_shared_profile_without_any_builtins(room, conditions_hass, planners):
     room["profiles"] = {"p": {"name": "Repos", "temperature": 17.5, "tolerance": 0}}
-    room["assignments"] = {"idle": "p"}
     room["plans"][0]["week"][0] = [slot(target=21)]
     planner = await plan(
         room, conditions_hass, planners, night="p", away="p", vacation="p"
@@ -545,9 +543,9 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
     }
     decision, raw, _ = planner.evaluate(MONDAY, sensors.get)
     assert (raw, decision["profile"], decision["target"]) == (21, "fixed", 21)
-    assert (decision["next_profile"], decision["next_target"]) == ("p", 17.5)
+    assert (decision["next_profile"], decision["next_target"]) == (None, None)
     for mode, source in [
-        ("Présent", "schedule"),
+        ("Présent", "gap"),
         ("Nuit", "night"),
         ("Absent", "vacation"),
     ]:
@@ -555,7 +553,13 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
         sensors["input_select.mode"] = state(mode)
         decision, raw, _ = planner.evaluate(MONDAY.replace(hour=9), sensors.get)
         assert raw is None and planner.explain()["slot"] is None
-        assert planner.explain()["planned_name"] == "Repos"
+        assert planner.explain()["planned_name"] is None
+        if source == "gap":
+            assert decision["source"] == "gap"
+            assert (
+                decision["target"] is decision["profile"] is decision["command"] is None
+            )
+            continue
         assert (decision["source"], decision["profile"], decision["target"]) == (
             source,
             "p",
@@ -575,10 +579,7 @@ async def test_one_shared_profile_without_any_builtins(room, conditions_hass, pl
         lambda r: r["profiles"]["home"].update(name="ÉCO"),
         lambda r: r["profiles"]["home"].update(name="  "),
         lambda r: r["profiles"]["home"].pop("name"),
-        lambda r: r["assignments"].pop("idle"),
-        lambda r: r["assignments"].update(idle=None),
-        lambda r: r["assignments"].update(idle=["away"]),
-        lambda r: r["assignments"].update(idle="missing"),
+        lambda r: r.update(assignments={"idle": "idle"}),
     ],
 )
 def test_invalid_profile_mapping(room, change):
@@ -629,6 +630,7 @@ def drying(**options):
 async def test_humidity_threshold(room, conditions_hass, planners):
     hass = conditions_hass
     room["rules"] = [drying()]
+    room["plans"][0]["week"][0].append(slot(480, 1440, "idle"))
     room["profiles"]["idle"]["temperature"] = 18.5
     planner = await plan(room, hass, planners)
     hass.states.async_set("input_select.mode", "Présent")
@@ -643,6 +645,7 @@ async def test_humidity_threshold(room, conditions_hass, planners):
 async def test_drying_delays(room, conditions_hass, planners):
     hass = conditions_hass
     room["rules"] = [drying(activation=5, deactivation=10)]
+    room["plans"][0]["week"][0].append(slot(480, 1440, "idle"))
     planner = await plan(room, hass, planners)
     hass.states.async_set("input_select.mode", "Présent")
     start = MONDAY.replace(hour=10)
@@ -724,7 +727,7 @@ async def test_window_overrides_held_rule(room, conditions_hass, planners):
     hass.states.async_set("binary_sensor.window", "on", timestamp=MONDAY.timestamp())
     assert planner.evaluate(now, hass.states.get)[0]["source"] == "window"
     hass.states.async_set("binary_sensor.window", "off", timestamp=MONDAY.timestamp())
-    assert planner.evaluate(now, hass.states.get)[0]["target"] == 18
+    assert planner.evaluate(now, hass.states.get)[0]["command"] is None
 
 
 @pytest.mark.parametrize("bad", [-1, 1441, 0.5, True, "5"])
@@ -738,6 +741,7 @@ def test_invalid_rule_delay(room, bad):
 async def test_pending_rule_does_not_interrupt_preheat(room, conditions_hass, planners):
     hass = conditions_hass
     room.update(preheat=True, rules=[drying(activation=5, temperature=22)])
+    room["plans"][0]["week"][0].insert(0, slot(0, 420, "idle"))
     planner = await plan(room, hass, planners)
     hass.states.async_set("input_select.mode", "Présent")
 
@@ -757,3 +761,23 @@ async def test_pending_rule_does_not_interrupt_preheat(room, conditions_hass, pl
     assert before(20, 61) == 20.5
     assert before(16, 61) == 20.5
     assert before(15, 61) == 22
+
+
+@pytest.mark.asyncio
+async def test_no_thermal_lead_to_or_from_a_gap(room, conditions_hass, planners):
+    room.update(preheat=True, prestop=True)
+    planner = await plan(room, conditions_hass, planners)
+
+    def unexpected(*args):
+        pytest.fail("A free interval is not a temperature change")
+
+    for minutes, expected in [(-10, None), (45, 20.5), (60, None)]:
+        result, _, _ = planner.evaluate(
+            MONDAY + timedelta(minutes=minutes),
+            conditions_hass.states.get,
+            predict=unexpected,
+            stop=unexpected,
+        )
+        assert result["target"] == expected
+        if expected is None:
+            assert not result["error"] and result["command"] is None

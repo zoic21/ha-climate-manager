@@ -1,14 +1,14 @@
-"""Versions written by Climate Manager and the last published development build."""
+"""Versions written by Climate Manager and conversion of existing settings."""
 
 from .conditions import require
 
-STORAGE_VERSION = 6
-YAML_VERSION = 4
-API_VERSION = 6
+STORAGE_VERSION = 7
+YAML_VERSION = 5
+API_VERSION = 7
 
 
-def without_rule_resume(config):
-    """Remove dev.2's rule-level Auto flag without mutating the backup."""
+def upgrade_config(config):
+    """Drop obsolete rule and profile options without touching the original."""
     require(isinstance(config, dict), "Configuration manquante")
     rules = config.get("common_rules")
     require(isinstance(rules, list), "Règles communes manquantes")
@@ -18,19 +18,28 @@ def without_rule_resume(config):
         rule = rule.copy()
         require(type(rule.pop("resume", False)) is bool, "Option de règle invalide")
         clean.append(rule)
-    return {**config, "common_rules": clean}
+
+    rooms = config.get("rooms")
+    require(isinstance(rooms, list), "Pièces manquantes")
+    updated = []
+    for room in rooms:
+        require(isinstance(room, dict), "Pièce invalide")
+        room = room.copy()
+        room.pop("assignments", None)
+        updated.append(room)
+    return {**config, "common_rules": clean, "rooms": updated}
 
 
 def read_storage(state):
     version = state.get("version") if isinstance(state, dict) else None
     require(
-        type(version) is int and version in (5, STORAGE_VERSION),
+        type(version) is int and version in (5, 6, STORAGE_VERSION),
         "Version de stockage incompatible.",
     )
-    if version == 5:
+    if version != STORAGE_VERSION:
         return {
             **state,
             "version": STORAGE_VERSION,
-            "config": without_rule_resume(state.get("config")),
+            "config": upgrade_config(state.get("config")),
         }
     return state

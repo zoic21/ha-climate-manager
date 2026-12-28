@@ -31,7 +31,6 @@ def config():
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
-        "assignments": {"idle": "idle"},
         "profiles": {
             "home": {"name": "Confort", "temperature": 20.5, "tolerance": 0},
             "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},

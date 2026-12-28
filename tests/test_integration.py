@@ -63,7 +63,10 @@ async def test_overview_permissions(climate_server):
     assert card["temperature_sensor"] == "sensor.wall"
     assert not card["can_control"]  # The room's Auto switch is still restricted.
     assert card["today"] == [{"start": 0, "end": 1440, "target": 18, "label": "Éco"}]
-    assert not {"profiles", "plans", "rules", "contacts", "assignments"} & card.keys()
+    assert (
+        not {"profiles", "plans", "rules", "contacts", "assignments", "idle"}
+        & card.keys()
+    )
     for item in rooms:
         with pytest.raises(Unauthorized):
             await request(hass, "mode", user=user, room_id=item["id"], manual=True)
@@ -265,7 +268,7 @@ config:
 """
     data = await request(hass, "import", yaml=source)
     assert data["revision"] == 0
-    assert (await request(hass, "get"))["version"] == 6
+    assert (await request(hass, "get"))["version"] == 7
     with pytest.raises(ValueError, match="Version"):
         await request(hass, "import", yaml=source.replace("version: 4", "version: 3"))
     with pytest.raises(ValueError, match="Stratégie"):
@@ -276,6 +279,8 @@ config:
         )
     draft = data["config"]
     expected = yaml.safe_load(source)
+    for item in expected["config"]["rooms"]:
+        item.pop("assignments")
     assert draft == expected["config"]
     assert not (await request(hass, "get"))["config"]["rooms"]
     saved = await request(hass, "save", revision=0, config=draft)
@@ -289,7 +294,7 @@ config:
     await request(hass, "mode", room_id="test", manual=True)
     backup = (await request(hass, "export"))["yaml"]
     assert "Séjour" in backup
-    assert yaml.safe_load(backup) == {"version": 4, "config": draft}
+    assert yaml.safe_load(backup) == {"version": 5, "config": draft}
     restored = await request(hass, "import", yaml=backup)
     assert restored == {"revision": 1, "config": draft}
     with pytest.raises(ValueError, match="condition invalide"):

@@ -1,5 +1,14 @@
 # Climate Manager
 
+## En développement
+
+- Les plages libres n’imposent plus de profil. Sans règle applicable ni forçage, la vanne garde son réglage. Pour qu’elle passe en Éco à la fin d’un créneau, programmez un créneau Éco à sa suite. La protection des ouvrants reste active en Auto.
+- Dans les règles communes et celles de chaque pièce, faites glisser la poignée numérotée puis cliquez sur **Enregistrer**. L’ordre de la liste remplace le champ **Priorité**.
+- Le volet **Informations** disparaît des pièces. L’apprentissage reste accessible dans **Analyse**.
+- Le journal des décisions réserve une place à l’heure et aux noms longs, y compris sur mobile.
+- Dans **Analyse**, l’heure estimée d’atteinte de la consigne et le niveau de confiance apparaissent aussi pendant le refroidissement. La date est indiquée si l’arrivée est prévue un autre jour.
+- La mise à jour conserve les profils, les règles, les plannings et l’apprentissage. Elle sauvegarde le stockage de la dev.3 dans un fichier `.v6.bak` avant conversion. L’API WebSocket passe en v7. L’export YAML passe en v5 et l’import accepte aussi la v4.
+
 ## 1.3.0-dev.3
 
 - Dans **Règles communes → Pièces et consignes**, choisissez un profil commun et ne réglez que les exceptions. L’absence du profil dans une pièce est signalée sans bloquer l’enregistrement. La pièce passe à la règle suivante ou au planning.

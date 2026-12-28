@@ -24,11 +24,13 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le volet et l’analyse utilisent une adresse commune qui change avec la version de l’intégration ou le contenu de l’un des trois scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
-### Mise à jour vers la 1.3.0-dev.3
+### Mise à jour de la branche dev
 
 Si vous utilisez encore la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant pour convertir les modes maison en règles communes. Le stockage de la 1.2 n’est plus pris en charge directement.
 
 Au premier redémarrage depuis la 1.3.0-dev.2, Climate Manager conserve une copie du fichier de pilotage dans `.storage/climate_manager.<identifiant>.v5.bak`. Le réglage de reprise Auto des règles communes disparaît. Chaque pièce suit par défaut le prochain changement de consigne automatique. Une pièce déjà en Manuel garde sa dérogation et prend comme référence la première consigne automatique connue.
+
+Lors de la mise à jour depuis la 1.3.0-dev.3, le premier redémarrage conserve le fichier d’origine avec le suffixe `.v6.bak`. Les profils, les créneaux et les règles existants sont conservés. Le profil de repli disparaît. Pour retrouver une baisse automatique à la fin d’un créneau, programmez la température souhaitée sur la plage suivante.
 
 ### Ajouter l’intégration
 
@@ -49,28 +51,26 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 1. Choisir les profils et les horaires souhaités pour la première pièce. Aucune entité de mode maison n’est nécessaire.
 2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
 3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et valider. Faire de même pour **Éco** à 18 °C. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
-4. Dans **Vue d’ensemble**, sans règle active et fenêtres fermées, vérifier la consigne calculée. Elle doit passer à 20,5 °C à 7 h et revenir à 18 °C à 9 h si le créneau suivant est vide.
+4. Dans **Vue d’ensemble**, sans règle active et fenêtres fermées, vérifier la consigne calculée. À 7 h, le thermostat reçoit 20,5 °C. À 9 h, il conserve cette consigne si la plage suivante est libre. Pour passer à 18 °C à 9 h, créer un créneau **Éco** à partir de cette heure.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat.
 
 ### Modifier une pièce
 
 Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Si une avance est prévue pour le retour de vacances, elle figure entre parenthèses à côté de la consigne du profil associé, par exemple **17° (2 h)**. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
 
-**Informations**, juste au-dessus de **Pilotage**, résume la chauffe de la pièce enregistrée. Ouvrir ce volet pour voir la mesure utilisée par l’apprentissage, la consigne et, si elle existe, l’heure prévue de départ ou d’arrivée à température. Pendant une montée, le temps restant tient compte de la dernière estimation disponible. Si elle manque ou si la durée prévue est dépassée, la fiche indique le temps écoulé. Une mesure à la consigne arrête le décompte dès le premier relevé.
-
-La fiche indique combien de cycles ont déjà été mesurés. Une prévision dépend des écarts de température couverts par ces cycles. **Voir l’analyse** ouvre l’historique de cette pièce. La consultation laisse les modifications en cours dans le brouillon.
+Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
 **Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
 
 Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire glisser pour ajuster la largeur ou le sélectionner avec **Tab** et utiliser les flèches **←** et **→**. Un double-clic rétablit la largeur initiale. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
-Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions et la priorité. Déplier **Consigne** pour choisir un profil ou une température fixe et **Délais** pour régler les durées d’activation et de désactivation. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
+Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions. Déplier **Consigne** pour choisir un profil ou une température fixe et **Délais** pour régler les durées d’activation et de désactivation. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 
 Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Sous chaque nom, la fiche indique les créneaux, règles locales et règles communes qui utilisent ce profil.
 
-Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans le réglage hors créneau, les plannings et les règles communes ou locales, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
+Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans les plannings et les règles communes ou locales, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
 
-Cochez **Hors créneau** sur le profil à utiliser quand le planning est vide. Un seul profil doit être affecté à cet usage. Les autres profils sont facultatifs.
+Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence de règle applicable ou de forçage, Climate Manager laisse le thermostat en l’état. La tuile reste en Auto et affiche **Consigne inchangée** avec la valeur relevée sur la vanne.
 
 La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
 
@@ -90,9 +90,13 @@ Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce ga
 
 Dans **Options**, choisissez le comportement en cas de donnée manquante et, si nécessaire, un **Retour programmé**. **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
+### Ordre des règles
+
+Dans **Configuration → Règles communes** et **Pièces → Règles**, faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre.
+
 ### Comment la consigne est choisie
 
-En Auto, la première ligne applicable de ce tableau a la priorité. Un minimum relève seulement les consignes inférieures à la valeur choisie.
+En Auto, la première ligne applicable de ce tableau a la priorité. Une règle de minimum fournit sa propre consigne si le planning et les règles précédentes n’en donnent aucune. Sinon, elle relève seulement une consigne inférieure.
 
 | Priorité | Situation | Consigne |
 |---|---|---|
@@ -100,7 +104,7 @@ En Auto, la première ligne applicable de ce tableau a la priorité. Un minimum 
 | 2 | Profil forcé | Profil sélectionné sur la pièce. |
 | 3 | Règles de la pièce | La première règle applicable modifie le résultat de la règle commune ou du planning. |
 | 4 | Règles communes | La première règle applicable à cette pièce modifie le planning. |
-| 5 | Planning | Première variante applicable, sinon semaine standard. Les intervalles vides suivent le profil hors créneau. |
+| 5 | Planning | Première variante applicable, sinon semaine standard. Sans créneau, le planning ne fournit aucune consigne. |
 
 Les variantes et les règles utilisent l’éditeur et le moteur de conditions de Home Assistant. Dans une règle locale ou une variante, **Ajouter le planning de la pièce** permet de tester un créneau ou un profil sans créer d’entité supplémentaire.
 
@@ -128,7 +132,7 @@ En **Auto**, l’icône de la pièce est verte au repos. Pendant la chauffe ou l
 
 Dans **Pièces → Pilotage → Consigne manuelle**, choisissez quand la pièce revient en Auto. Le réglage s’applique aux boutons **−** et **+**, aux modifications sur le thermostat et au passage en Manuel par l’interrupteur.
 
-- **Jusqu’au prochain changement de consigne automatique** (par défaut). Climate Manager compare la température prévue après application du planning, des règles communes, des règles locales et du profil forcé. Si la consigne passe de 19 à 21 °C, la pièce revient en Auto, même si vous aviez déjà réglé 21 °C à la main. Deux profils à 19 °C laissent la pièce en Manuel. Les avances thermiques temporaires et une donnée indisponible ne déclenchent pas à elles seules la reprise.
+- **Jusqu’au prochain changement de consigne automatique** (par défaut). Climate Manager compare la température prévue après application du planning, des règles communes, des règles locales et du profil forcé. Si la consigne passe de 19 à 21 °C, la pièce revient en Auto, même si vous aviez déjà réglé 21 °C à la main. Deux profils consécutifs à 19 °C laissent la pièce en Manuel. Une plage libre sans règle ne met pas fin au Manuel. La prochaine consigne automatique rétablit alors le suivi. Les avances thermiques temporaires et une donnée indisponible ne déclenchent pas à elles seules la reprise.
 - **Pendant une durée définie**. Indiquez la durée en minutes. Chaque nouveau réglage manuel relance le décompte visible sur la tuile. Un redémarrage conserve le temps écoulé. À l’échéance, la pièce applique la consigne automatique du moment.
 - **Jusqu’au retour en Auto**. La pièce reste en Manuel, même lors d’un départ en vacances.
 
@@ -142,11 +146,11 @@ Climate Manager accepte immédiatement une première lecture « fermé ». Si un
 
 Sous le nom de la pièce, une pastille orange **Ouverte · 1:59** indique le temps restant avant la coupure. Après confirmation, elle affiche **Fenêtre ouverte** et le nom de l’ouvrant apparaît sous la consigne. À la fermeture, la pastille verte **Fermée · 1:59** décompte le temps avant la reprise. Elle disparaît à la fin de la vérification. Le survol de la pastille et le journal permettent d’identifier l’ouvrant. En cas d’écart de consigne, la pastille bleue de la vanne se déplace sur la ligne du profil.
 
-Avec un délai de deux minutes, refermer la fenêtre après une minute annule immédiatement son décompte. Si elle reste ouverte deux minutes, le chauffage se coupe. La reprise attend alors que tous les ouvrants concernés soient fermés de manière stable. Chaque contact a son propre décompte. Une modification des réglages ne remet pas le délai à zéro.
+Avec un délai de deux minutes, refermer la fenêtre après une minute annule immédiatement son décompte. Si elle reste ouverte deux minutes, le chauffage se coupe. La reprise attend alors que tous les ouvrants concernés soient fermés de manière stable. Sur une plage libre sans autre consigne, le thermostat reste alors à l’arrêt jusqu’au prochain ordre. Chaque contact a son propre décompte. Une modification des réglages ne remet pas le délai à zéro.
 
 Si un contact devient indisponible, la tuile signale le défaut et le pilotage est suspendu, sauf si une autre ouverture confirmée impose l’arrêt. Un contact déjà fermé qui revient fermé ne déclenche aucun nouveau délai. Si l’ouverture a été interrompue par une perte de signal, la fermeture doit être confirmée. Au retour du thermostat, sa propre stabilisation de 30 secondes reste indépendante des ouvrants. Pendant ce délai et celui du démarrage, une consigne provisoire ne provoque aucun passage automatique entre les modes Auto et Manuel. Un réglage explicite dans Home Assistant reste prioritaire.
 
-Si la consigne tarde à changer, examiner le mode, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Si une règle cesse de s’appliquer avant le retour du thermostat, Climate Manager reconnaît la réponse tardive pendant les 120 secondes suivant l’ordre initial et rétablit la consigne courante. Une action explicite dans Home Assistant garde la priorité. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
+Si la consigne tarde à changer, examiner le mode, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Si une règle cesse de s’appliquer avant le retour du thermostat, Climate Manager reconnaît la réponse tardive pendant les 120 secondes suivant l’ordre initial et rétablit la consigne courante si elle existe. Si la pièce entre dans une plage libre sans consigne, les relances de l’ordre précédent cessent. Une action explicite dans Home Assistant garde la priorité. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
 
 ## Appareils et entités Home Assistant
 
@@ -187,7 +191,7 @@ Sélectionner la ligne d’une pièce, puis toucher la date pour ouvrir le calen
 
 Le journal regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher le graphique permet de consulter les relevés d’origine, y compris pendant cette interruption.
 
-Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel** ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
+Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel**, sur une plage libre sans consigne ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
 
 La zone orange sous la consigne et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Quand la consigne est inconnue ou que sa courbe est masquée, une bande en bas du graphique indique ces périodes.
 
@@ -205,7 +209,7 @@ La pièce passe de **En attente** à **En apprentissage** dès le premier cycle 
 
 Si l’observation est suspendue, le motif reste visible sous le statut, même lorsque les trois sections sont repliées. Un changement de règle conserve le cycle en cours si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 
-**Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Dans **Pièces**, ouvrez **Informations** sur la fiche de la pièce pour consulter la vitesse du cycle en cours. Une sonde de pièce configurée remplace la mesure du thermostat. Si sa mesure initiale était déjà plus ancienne que la durée écoulée jusqu’au premier relevé de chauffe, le calcul repart de ce relevé frais.
+**Pour obtenir une première vitesse**, le thermostat doit signaler une chauffe active (`hvac_action` à `heating` ou `preheating`). Une consigne fixe suffit. Le premier relevé qui confirme **une hausse de 0,5 °C ou 15 minutes de chauffe continue** déclenche le calcul. Par exemple, une hausse de 1 °C en 12 minutes donne **5 °C/h**. Une hausse de 0,2 °C en 15 minutes donne **0,8 °C/h**. La pièce peut encore être sous la consigne. Une sonde de pièce configurée remplace la mesure du thermostat. Si sa mesure initiale était déjà plus ancienne que la durée écoulée jusqu’au premier relevé de chauffe, le calcul repart de ce relevé frais.
 
 | Mesure | Calcul |
 | --- | --- |
@@ -217,9 +221,11 @@ Chaque cycle fournit **une vitesse par tranche**, calculée sur son temps cumul�
 
 **Maintien en température.** Si le thermostat chauffe toujours à consigne fixe, Climate Manager vérifie que tous les relevés restent à 0,2 °C ou moins de la cible pendant au moins 30 minutes. L’écart entre le minimum et le maximum doit rester inférieur ou égal à 0,1 °C. Une fois le maintien confirmé, le calcul retire la durée et les variations du plateau depuis son début. Par exemple, pour une consigne de 19 °C, une montée de 18,6 à 18,9 °C en 15 minutes conserve sa vitesse de **1,2 °C/h**, même si la pièce reste ensuite à 18,9 °C pendant deux heures.
 
-Pendant le maintien, **Analyse** et **Pièces → Informations** remplacent la prévision par **Maintien en température**. La durée de chauffe affichée sur le graphique continue de suivre l’activité réelle du thermostat. Si la chauffe commence déjà près de la cible, la première mesure reste en attente tant qu’un maintien est possible. Un maintien seul ne crée aucun cycle. Une reprise sans arrêt de la vanne complète le même cycle.
+Pendant le maintien, **Analyse** remplace la prévision par **Maintien en température**. La durée de chauffe affichée sur le graphique continue de suivre l’activité réelle du thermostat. Si la chauffe commence déjà près de la cible, la première mesure reste en attente tant qu’un maintien est possible. Un maintien seul ne crée aucun cycle. Une reprise sans arrêt de la vanne complète le même cycle.
 
 **Prévision.** Climate Manager additionne les durées des tranches restant à parcourir. Par exemple, 0,5 °C à 2 °C/h puis 0,5 °C à 1 °C/h demandent 15 + 30 = 45 minutes. Une tranche inconnue ou de vitesse nulle ou négative empêche de donner une heure d’arrivée. La prévision est recalculée à chaque nouveau relevé. La confiance dépend du nombre de cycles et de la dispersion des vitesses. Une pièce peut donc afficher **Apprentissage terminé** et **Confiance faible**. Dans ce cas, l’heure estimée reste indicative et ne déclenche aucune chauffe anticipée.
+
+**Après une baisse de consigne**, dès que le thermostat est au repos et que la pièce est au-dessus de la cible, **Analyse** estime aussi l’heure d’arrivée par refroidissement naturel. La date apparaît si l’arrivée est prévue un autre jour. Le calcul suppose une température extérieure constante. Il s’interrompt si la cible est au niveau de la température extérieure ou en dessous, ou si la dernière période au repos montre un apport de chaleur. Sans mesure extérieure, la vitesse médiane de refroidissement de la pièce donne une indication de confiance faible. Cette estimation ne commande jamais la vanne.
 
 **Chauffe insuffisante.** Avec une référence fiable pour le prochain demi-degré, le contrôle attend la durée prévue plus 10 minutes, avec un minimum de 30 minutes. Une hausse inférieure à un tiers du demi-degré sur une mesure récente déclenche l’alerte. Une fois le contrôle lancé, passer juste sous 0,5 °C d’écart ne suffit pas à l’annuler. Dans la liste **Analyse**, un triangle orange signale l’alerte sans modifier le compteur d’apprentissage. L’alerte ne modifie aucune consigne.
 
@@ -243,6 +249,7 @@ Dans **Pièces**, ouvrir la pièce puis **Pilotage → Anticipation de la chauff
 
 Avec l’option active, l’heure d’une hausse au planning devient l’heure de confort souhaitée. Si la pièce met habituellement 45 min à atteindre 21 °C dans les conditions actuelles, Climate Manager demande 21 °C à 6 h 15 pour un créneau à 7 h. Le planning conserve ses heures et la vanne sa régulation.
 
+- Le planning n’anticipe aucune hausse ou baisse entre un créneau et une plage sans consigne. Pour permettre une anticipation, prévoyez deux créneaux consécutifs.
 - Pour les hausses et les baisses, une variante conditionnée par le planning standard est vérifiée à l’heure du changement. Les états futurs des capteurs externes restent inconnus.
 - L’anticipation exige une vitesse médiane de chauffe positive. Chaque tranche traversée doit avoir une vitesse positive et au moins cinq montées indépendantes, avec un écart absolu médian au plus égal à 25 % de la vitesse médiane. Une prévision au-delà de 4 h reste informative. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
@@ -252,7 +259,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 
 ## Sauvegarde YAML
 
-L’import accepte uniquement le **format YAML version 4**. Seule la configuration locale enregistrée est migrée au redémarrage. Conservez un nouvel export après la mise à jour.
+L’export utilise le **format YAML version 5**. L’import lit aussi les fichiers de version 4 en retirant l’ancien réglage du profil de repli. Conservez un nouvel export après la mise à jour.
 
 Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles, les contacts, les délais, la durée de maintien des consignes manuelles, l’anticipation de la chauffe et l’avance fixe du retour. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 

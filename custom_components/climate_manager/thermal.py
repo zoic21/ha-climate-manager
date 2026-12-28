@@ -62,11 +62,11 @@ def _median(rows, key):
     return round(value, 2) if value is not None else None
 
 
-def _bands(high, low=0):
-    """Split degrees at half-degree boundaries, e.g. 1.2 → 0.3 gives .2, .5, .2."""
-    for i in range(ceil(high * 2), 0, -1):
-        upper = i / 2
-        width = min(high, upper) - max(low, upper - 0.5)
+def _bands(high, low=0, step=0.5):
+    """Split a path at band boundaries, e.g. 1.2 → 0.3 gives .2, .5, .2."""
+    for i in range(ceil(high / step), 0, -1):
+        upper = i * step
+        width = min(high, upper) - max(low, upper - step)
         if width <= 0:
             break
         yield upper, width
@@ -106,20 +106,38 @@ def _rates(rows, heating, *, final_only=False):
     return table
 
 
-def _forecast(table, gap, low=0):
+def _forecast(table, gap, low=0, *, step=0.5):
     """Sum time, never speeds. A missing or non-positive rate leaves the ETA unknown."""
     if gap <= low:
         return None
     hours, matches, confidence = 0, MAX_RECORDS, "high"
-    for upper, width in _bands(gap, low):
+    for upper, width in _bands(gap, low, step):
         band = table.get(upper)
         if not band or band["rate"] <= 0:
             return None
         hours += width / band["rate"]
-        matches = min(matches, band["rises"])
+        matches = min(matches, band.get("rises", band["count"]))
         if band["confidence"] == "low" or confidence == "high":
             confidence = band["confidence"]
     return dict(minutes=round(hours * 60, 2), matches=matches, confidence=confidence)
+
+
+def _cooling_forecast(point, table, median, count):
+    """Follow the indoor–outdoor gap down to the target at today's outdoor temperature."""
+    if point.outdoor is None:
+        if median is None or median <= 0:
+            return None
+        return dict(
+            minutes=round(-point.gap * 60 / median, 2), matches=count, confidence="low"
+        )
+    if point.target <= point.outdoor:
+        return None
+    return _forecast(
+        table,
+        round(point.air - point.outdoor, 3),
+        round(point.target - point.outdoor, 3),
+        step=5,
+    )
 
 
 @dataclass(slots=True)
@@ -488,6 +506,14 @@ class RoomModel:
             return forecast["minutes"]
         return None
 
+    @property
+    def cooling(self):
+        return (
+            self.rest is not None
+            and not self.rest.external_gain
+            and self.previous.gap < 0
+        )
+
     def can_coast(self, point, remaining, *, active=False):
         peaks = self.history["peaks"]
         if len(peaks) < MIN_MATCHES or point.gap > 0.2:
@@ -579,6 +605,8 @@ class RoomModel:
             self.heating = None
             if rows and rows[-1].pop("durations", None):
                 changed = True
+            if not self.rest or previous.target != point.target:
+                self.cooling_since = point.time
             if not self.rest:
                 # A valve can acknowledge the new target and idle together.
                 # Never add the acknowledgement interval to the measured rise.
@@ -620,16 +648,26 @@ class RoomModel:
         peaks = self.history["peaks"]
         cooling = self.history["cooling"]
         cooling_table = _rates(cooling, False)
+        cooling_rate = _median(cooling, "rate")
         point = self.previous if not self.pause_reason else None
         heating = self.heating if point else None
         holding = bool(heating and heating.holding)
         rising = heating and not holding
-        current = _forecast(heating_table, point.gap) if rising else None
+        current = None
+        if rising:
+            current = _forecast(heating_table, point.gap)
+            since = heating.start.time
+        elif point and self.cooling:
+            current = _cooling_forecast(
+                point, cooling_table, cooling_rate, len(cooling)
+            )
+            since = self.cooling_since
         if current:
             current["arrival"] = (
-                max(self.heating.start.time, point.observed)
-                + current["minutes"] * MINUTE
+                max(since, point.observed) + current["minutes"] * MINUTE
             )
+            if current["arrival"] < point.time:
+                current = None
         band = (
             cooling_table.get(_cooling_gap(point.air, point.outdoor)) if point else None
         )
@@ -638,7 +676,7 @@ class RoomModel:
             "speed": speed,
             "heating": list(heating_table.values()),
             "cooling_by_gap": list(cooling_table.values()),
-            "cooling": _median(cooling, "rate"),
+            "cooling": cooling_rate,
             "cooling_now": round(band["rate"], 2) if band else None,
             "rests": len(cooling),
             "peaks": len(peaks),

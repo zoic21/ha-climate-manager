@@ -17,7 +17,7 @@ from custom_components.climate_manager.manager import Manager
 from custom_components.climate_manager.validation import validate
 
 
-@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 7])
+@pytest.mark.parametrize("version", [None, True, 4, 5.0, "5", 8])
 def test_reject_unsupported_storage(version):
     with pytest.raises(ValueError, match="Version"):
         read_storage({"version": version})
@@ -187,7 +187,10 @@ async def test_no_silent_fallback_or_early_heat_on_unknown_state(
     r = room(1)
     r.update(preheat=True, rules=[], delay=0, contacts=["binary_sensor.window"])
     config = mode_config(r)
-    r["plans"][0]["week"][0] = [{"start": 420, "end": 480, "target": "home"}]
+    r["plans"][0]["week"][0] = [
+        {"start": 0, "end": 420, "target": "idle"},
+        {"start": 420, "end": 480, "target": "home"},
+    ]
     p = Planner(config, r)
     await p.prepare(hass)
     hass.states.async_set("binary_sensor.window", "off")
@@ -347,7 +350,8 @@ async def test_edit_return_date_resumes_on_changed_target(climate_server, monkey
 
 
 @pytest.mark.asyncio
-async def test_v5_upgrade_keeps_manual_and_only_removes_resume(climate_server):
+@pytest.mark.parametrize("version", [5, 6])
+async def test_upgrade_preserves_rooms_manual_and_learning(climate_server, version):
     hass, entry, _ = climate_server
     manager = entry.runtime_data
     r = setup_rooms(hass)[0]
@@ -360,8 +364,10 @@ async def test_v5_upgrade_keeps_manual_and_only_removes_resume(climate_server):
     await hass.config_entries.async_unload(entry.entry_id)
     path = manager.path
     raw = json.loads(await hass.async_add_executor_job(path.read_text))
-    raw["version"] = 5
-    raw["config"]["common_rules"][0]["resume"] = True
+    raw["version"] = version
+    raw["config"]["rooms"][0]["assignments"] = {"idle": "idle"}
+    if version == 5:
+        raw["config"]["common_rules"][0]["resume"] = True
     raw["memory"][r["id"]] = {"manual": True}
     await hass.async_add_executor_job(path.write_text, json.dumps(raw))
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -369,15 +375,16 @@ async def test_v5_upgrade_keeps_manual_and_only_removes_resume(climate_server):
     assert restored.config["common_rules"] == [rule]
     assert restored.ctrl.status[r["id"]]["manual"]
     assert restored.memory[r["id"]]["auto_target"] == 19
-    backup = path.with_name(path.name + ".v5.bak")
+    assert restored.config["rooms"] == [r]
+    backup = path.with_name(path.name + f".v{version}.bak")
     assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
-    assert _parse(export_yaml(raw["config"])) == restored.config
+    assert _parse(export_yaml(restored.config)) == restored.config
     assert restored.learning.data()[r["id"]]["history"] == history
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.revision == raw["revision"]
     assert entry.runtime_data.ctrl.status[r["id"]]["manual"]
     assert json.loads(await hass.async_add_executor_job(backup.read_text)) == raw
-    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 6
+    assert json.loads(await hass.async_add_executor_job(path.read_text))["version"] == 7
 
 
 @pytest.mark.asyncio
@@ -421,8 +428,10 @@ async def test_local_rule_and_schedule_use_resolved_target(climate_server, monke
     r["rules"] = r["rules"][:1]
     r["plans"][0]["week"] = [
         [
+            {"start": 0, "end": 540, "target": "idle"},
             {"start": 540, "end": 600, "target": 18},
             {"start": 600, "end": 660, "target": "home"},
+            {"start": 660, "end": 1440, "target": "idle"},
         ]
         for _ in range(7)
     ]
@@ -466,3 +475,74 @@ async def test_null_storage_is_not_a_new_install(conditions_hass):
     with pytest.raises(ValueError, match="Version"):
         await manager.load()
     assert await hass.async_add_executor_job(manager.path.read_text) == "null"
+
+
+@pytest.mark.asyncio
+async def test_empty_interval_releases_orders_and_resumes_at_next_target(
+    climate_server, monkeypatch
+):
+    """No fallback, no old retries and no automatic restart of an off valve."""
+    hass, entry, _ = climate_server
+    now = dt_util.now().replace(hour=8, minute=0, second=0, microsecond=0) + timedelta(
+        days=1
+    )
+    monkeypatch.setattr(
+        "custom_components.climate_manager.controller.dt_util.now", lambda: now
+    )
+    r = setup_rooms(hass)[0]
+    key = r["id"]
+    r["rules"] = r["rules"][:1]
+    r["plans"][0]["week"] = [
+        [dict(start=600, end=720, target="home")] for _ in range(7)
+    ]
+    orders = []
+
+    async def record(call):
+        orders.append(call.data["temperature"])
+
+    hass.services.async_register("climate", "set_temperature", record)
+    hass.states.async_set("input_boolean.work", "off")
+    await entry.runtime_data.replace(
+        0, {"rooms": [r], "common_rules": [shared({key: 19}, minimum=True)]}
+    )
+    await hass.async_block_till_done()
+    ctrl = entry.runtime_data.ctrl
+
+    async def check(source, sent):
+        await hass.async_block_till_done()
+        status = ctrl.status[key]
+        assert status["source"] == source and not status["fault"]
+        assert orders == sent
+        if source == "gap":
+            assert not status["pending"] and not status["manual"]
+            assert status["command"] is status["target"] is status["profile"] is None
+            assert ctrl.analysis[key]["planned"] is None
+
+    await check("gap", [])
+    assert ctrl.status[key]["next_target"] == 21
+    assert ctrl.manual_command(key, 18.5, 18)["temperature"] == 18.5
+    hass.states.async_set("input_boolean.work", "on")
+    await check("common", [19])
+    hass.states.async_set("switch.plug_0", "on")
+    await check("rule", [19, 21])
+    hass.states.async_set("switch.plug_0", "off")
+    hass.states.async_set("input_boolean.work", "off")
+    await check("gap", [19, 21])
+    now += timedelta(seconds=90)
+    await ctrl.async_recalculate()
+    await check("gap", [19, 21])
+    await ctrl.async_mode(key, True)
+    await check("manual", [19, 21])
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    ctrl = entry.runtime_data.ctrl
+    await check("manual", [19, 21])
+    now = now.replace(hour=10, minute=0)
+    await ctrl.async_recalculate()
+    await check("schedule", [19, 21, 21])
+    assert ctrl.status[key]["next_target"] is None
+    now += timedelta(hours=2)
+    await ctrl.async_recalculate()
+    await check("gap", [19, 21, 21])
+    hass.states.async_set(r["climate"], "off", {"hvac_modes": ["heat", "off"]})
+    await check("gap", [19, 21, 21])
+    assert ctrl.status[key]["actual"] == "off"

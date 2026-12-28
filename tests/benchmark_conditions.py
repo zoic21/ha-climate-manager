@@ -21,7 +21,6 @@ def room(index):
         "contacts": [],
         "delay": 2,
         "strategy": "heating",
-        "assignments": {"idle": "idle"},
         "profiles": {
             "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
             "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},

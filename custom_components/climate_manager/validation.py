@@ -14,7 +14,6 @@ ROOM = {
     "contacts",
     "delay",
     "profiles",
-    "assignments",
     "advance",
     "plans",
     "rules",
@@ -108,15 +107,6 @@ def _validate_room(room):
         name = value["name"].casefold()
         require(name not in names, "Nom de profil déjà utilisé")
         names.add(name)
-
-    assignments = room["assignments"]
-    require(
-        isinstance(assignments, dict)
-        and assignments.keys() == {"idle"}
-        and isinstance(assignments["idle"], str)
-        and assignments["idle"] in profiles,
-        "Profil hors créneau manquant ou inconnu",
-    )
 
     require(_list(room["plans"]), "Planning principal manquant")
     names = set()

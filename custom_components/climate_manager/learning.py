@@ -99,6 +99,8 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
         return model.interrupt("Pilotage global désactivé")
     if decision.get("manual") is not False:
         return model.interrupt("Pilotage manuel")
+    if decision.get("source") == "gap":
+        return model.interrupt("Aucune consigne automatique")
     if decision.get("contact"):
         return model.interrupt(decision["contact"])
     error = decision.get("error")
@@ -620,7 +622,7 @@ class Learning:
                 live=True,
             )
             update |= before != _live_state(model) or (
-                refresh and model.heating is not None
+                refresh and (model.heating is not None or model.cooling)
             )
             status = ctrl.status.get(key, {})
             if self.comfort[key].rows and not (model.mode_wait and model.previous):

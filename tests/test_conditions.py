@@ -40,7 +40,6 @@ def make_room(key, conditions, target="idle"):
         "advance": 0,
         "contacts": [],
         "strategy": "heating",
-        "assignments": {"idle": "idle"},
         "profiles": {
             "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
             "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
@@ -303,7 +302,7 @@ async def test_schedule_is_private_to_the_room_and_variant(manager):
     assert ctrl.status["office"]["plan"] == "Repos"
     assert {k: v["target"] for k, v in ctrl.status.items()} == {
         "office": 22,
-        "gap": 18,
+        "gap": None,
         "night": 17,
         "off": 22,
         "fixed": 22,
@@ -491,7 +490,7 @@ async def test_mixed_schedule_and_real_entities(manager):
         None,
     )
     ctrl = await install(manager, item)
-    assert ctrl.status["mix"]["target"] == 18
+    assert ctrl.status["mix"]["command"] is None
     hass.states.async_set("schedule.school", "on")
     await hass.async_block_till_done()
     assert ctrl.status["mix"]["target"] == 22

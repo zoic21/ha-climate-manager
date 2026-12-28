@@ -81,10 +81,17 @@ async def clock(tmp_path, monkeypatch):
         "climate": "climate.a",
         "contacts": [],
         "delay": 0,
-        "plans": [{"name": "Normal", "week": [[]] * 7, "conditions": []}],
+        "plans": [
+            {
+                "name": "Normal",
+                "week": [
+                    [{"start": 0, "end": 1440, "target": "idle"}] for _ in range(7)
+                ],
+                "conditions": [],
+            }
+        ],
         "rules": [],
         "strategy": "heating",
-        "assignments": {"idle": "idle"},
         "profiles": {
             "idle": {"name": "Éco", "temperature": 20, "tolerance": 0},
             "away": {"name": "Absent", "temperature": 16, "tolerance": 0},

@@ -5,7 +5,7 @@ import json
 import yaml
 
 from .conditions import Conditions, common_rules, require
-from .formats import YAML_VERSION, without_rule_resume
+from .formats import YAML_VERSION, upgrade_config
 from .validation import validate
 
 MAX_BYTES = 1024 * 1024
@@ -57,7 +57,7 @@ def _parse(text):
     require(
         isinstance(data, dict)
         and type(data.get("version")) is int
-        and data["version"] == YAML_VERSION,
+        and data["version"] in (4, YAML_VERSION),
         "Version de fichier Climate Manager incompatible.",
     )
     require(
@@ -69,7 +69,9 @@ def _parse(text):
         json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
     except (TypeError, ValueError, OverflowError, RecursionError) as err:
         raise ValueError("Valeur YAML incompatible avec la configuration.") from err
-    config = without_rule_resume(data["config"])
+    config = data["config"]
+    if data["version"] == 4:
+        config = upgrade_config(config)
     validate(config)
     return config
 

@@ -97,9 +97,6 @@ def _panel_state(manager, user, *, live=False):
                 if state["error"] and state["error"].startswith("Contact indisponible"):
                     visible["error"] = "Contact indisponible"
             if state["enabled"] and not state["manual"]:
-                card["idle"] = room["profiles"][room["assignments"]["idle"]][
-                    "temperature"
-                ]
                 card["today"] = list(_today(room, state["plan"], day))
     return {
         "version": API_VERSION,

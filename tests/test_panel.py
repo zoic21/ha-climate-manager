@@ -5,7 +5,9 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 import yaml
@@ -945,7 +947,6 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:2]
     room = rooms[1]
-    room["assignments"]["idle"] = "night"
     room["advance"] = 3
     common = {
         "nom": "Long séjour",
@@ -989,38 +990,22 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             return left.right < right.left && Math.abs(left.y - right.y) < 1;
         }""")
         await drawer.locator("ha-control-number-buttons .plus").click()
-        await checkbox.uncheck()
-        await validate.click()
-        await expect(
-            drawer.get_by_text("Choisissez un profil", exact=False)
-        ).to_be_visible()
+        await expect(checkbox).to_have_count(0)
         await drawer.get_by_role("button", name="Fermer", exact=True).click()
         await expect(save).to_be_hidden()
         await expect(panel.locator(".profile .setpoint-value").nth(2)).to_have_text(
             "17 °C"
         )
         await night.click()
-        await expect(checkbox).to_be_checked()
-        await checkbox.uncheck()
-        select = drawer.locator("ha-select")
-        await select.click()
-        await select.get_by_text("Éco · 18 °C", exact=True).last.click()
+        await drawer.locator("ha-control-number-buttons .plus").click()
         await validate.click()
+        await expect(panel.locator(".profile .setpoint-value").nth(2)).to_have_text(
+            "17,5 °C"
+        )
+        await expect(save).to_be_visible()
         await expect(
-            panel.get_by_role(
-                "button",
-                name="Éco Hors créneau · Créneaux du planning · Règles",
-            )
-        ).to_be_visible()
-        await expect(save).to_be_visible()
-
-        # Read-only details use the saved room and leave the draft intact.
-        await panel.get_by_role("button", name=re.compile("^Informations")).click()
-        await expect(drawer).to_contain_text("dernière configuration enregistrée")
-        await expect(validate).to_have_count(0)
-        await expect(save).to_be_hidden()
-        await drawer.get_by_role("button", name="Fermer", exact=True).click()
-        await expect(save).to_be_visible()
+            panel.get_by_role("button", name=re.compile("^Informations"))
+        ).to_have_count(0)
         assert manager.revision == revision
 
         # Nuit is now unused. Removing it only changes the draft.
@@ -1046,7 +1031,6 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             panel.get_by_text("Modifications non enregistrées")
         ).to_be_visible()
         assert manager.revision == revision
-        assert manager.config["rooms"][1]["assignments"]["idle"] == "night"
         assert manager.config["rooms"][1]["advance"] == 3
         assert manager.config["rooms"][1]["profiles"]["away"]["temperature"] == 16
 
@@ -1060,21 +1044,20 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             await expect(scroll).to_have_js_property("scrollTop", 60)
         assert manager.revision == revision + 1
         saved = manager.config["rooms"][1]
-        assert saved["assignments"] == {"idle": "idle"}
+        assert "assignments" not in saved
         assert saved["advance"] == 3
         assert manager.config["common_rules"] == [common]
         assert "night" not in saved["profiles"]
         assert saved["profiles"]["away"]["temperature"] == 16.5
         assert saved["plans"] == room["plans"]
 
-        # A new profile can own a situation before it has a permanent key.
+        # A new profile starts unused and can be discarded with the draft.
         await panel.get_by_role("button", name="Créer un profil").click()
         await expect(validate).to_be_visible()
         await expect(delete).to_have_count(0)
         await drawer.get_by_role("textbox", name="Nom du profil").fill("Voyage")
-        await drawer.get_by_role("checkbox", name="Hors créneau").check()
         await validate.click()
-        voyage = panel.get_by_role("button", name="Voyage Hors créneau")
+        voyage = panel.get_by_role("button", name="Voyage Non utilisé")
         await expect(voyage).to_be_visible()
         await panel.get_by_role("button", name="Options de la pièce").click()
         await (
@@ -1275,7 +1258,7 @@ async def test_create_edit_and_compare(
         await fits(panel)
         sheet = panel.locator(".grid.sheet")
         await expect(sheet.locator('.profile [part="supporting-text"]')).to_have_text(
-            ["Non utilisé", "Hors créneau"]
+            ["Non utilisé", "Non utilisé"]
         )
 
         async def sheet_position():
@@ -1318,6 +1301,8 @@ async def test_create_edit_and_compare(
             await expect(handle).to_have_class("resize is-resizing")
             await page.mouse.up()
             await expect(handle).to_have_class("resize")
+            # WebKit can keep :hover on the capture target until the next move.
+            await page.mouse.move(width - 20, 200)
             await page.wait_for_function(
                 "el => getComputedStyle(el, '::after').opacity === '0'",
                 arg=await handle.element_handle(),
@@ -1460,11 +1445,12 @@ async def test_create_edit_and_compare(
         # Move a new rule to the first position without editing the original.
         await click("Ajouter une règle")
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Présence")
-        await choose(panel.locator("ha-select").first, "1")
+        await expect(drawer.get_by_text("Priorité", exact=True)).to_have_count(0)
         await condition_option("Ajouter le planning de la pièce")
         await dialog.get_by_role("button", name="Ajouter", exact=True).click()
         await dialog.wait_for(state="detached")
         await click("Valider")
+        await panel.locator(".rule-list ha-list-item-button").last.press("Alt+ArrowUp")
         await expect(
             panel.locator(".sheet-side ha-card")
             .last.locator("ha-list-item-button")
@@ -1473,9 +1459,9 @@ async def test_create_edit_and_compare(
         await expect(panel.get_by_text("Profils par situation")).to_have_count(0)
         await section("Éco")
         await fits(panel)
-        await expect(
-            drawer.get_by_role("checkbox", name="Hors créneau")
-        ).to_be_checked()
+        await expect(drawer.get_by_role("checkbox", name="Hors créneau")).to_have_count(
+            0
+        )
         await click("Valider")
         await section("Pilotage")
         await expect(
@@ -1552,7 +1538,7 @@ async def test_create_edit_and_compare(
         await choose(panel.locator(".detail ha-select"), "Éco · 19 °C")
         await click("Valider")
         await expect(panel.locator(".free-slot")).to_have_count(2)
-        await click("09:00 – 24:00 Éco par défaut")
+        await click("09:00 – 24:00 Plage libre")
         await expect(start).to_have_value("09:00")
         await expect(end).to_have_value("24:00")
         await click("Fermer")
@@ -1627,7 +1613,7 @@ async def test_create_edit_and_compare(
             "tolerance": 0,
         }
         assert set(room["profiles"]) == {"home", "idle"}
-        assert room["assignments"] == {"idle": "idle"}
+        assert "assignments" not in room
         assert room["advance"] == 0
         assert room["climate"] == "climate.office" and room["contacts"] == [
             "binary_sensor.window"
@@ -1678,7 +1664,7 @@ async def test_create_edit_and_compare(
         await download.save_as(backup)
         assert backup.suffix == ".yaml"
         assert yaml.safe_load(backup.read_text()) == {
-            "version": 4,
+            "version": 5,
             "config": manager.config,
         }
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
@@ -2070,6 +2056,22 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(row).to_contain_text("Chauffe insuffisante")
         await expect(row).to_contain_text("Vérifiez le circuit")
         await fits(panel, editing=False)
+        # A long cooldown crosses midnight in HA's time zone.
+        model.history["cooling"][0]["rate"] = 0.04
+        model.observe(Reading(now + 1, 20, 19, False, 5))
+        manager.learning.changed()
+        eta = row.locator(".thermal-eta")
+        arrival = datetime.fromtimestamp(now + 1 + 25 * 3600, ZoneInfo("Europe/Paris"))
+        await expect(eta).to_contain_text("Température cible atteinte vers")
+        await expect(eta).to_contain_text("Confiance faible")
+        await expect(eta.locator("strong")).to_contain_text(arrival.strftime("%H:%M"))
+        await expect(eta.locator("strong small")).to_have_text(
+            arrival.strftime("%d/%m")
+        )
+        await fits(panel, editing=False)
+        model.observe(Reading(now + 60, 19, 19, False, 5))
+        manager.learning.changed()
+        await expect(eta).to_have_count(0)
         await heating.click()
         await expect(opened).to_have_count(0)
         await reset.click()
@@ -2251,41 +2253,18 @@ async def test_preheat_settings_and_history(climate_server, monkeypatch, engine,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_room_information(climate_server, monkeypatch, engine, width):
-    """Live estimates in the room sheet must not touch the editor or load Recorder."""
-    from test_learning import rise
-
-    from custom_components.climate_manager.thermal import Reading
-
+async def test_room_has_no_learning_subscription(
+    climate_server, monkeypatch, engine, width
+):
     hass, entry, url = climate_server
     monkeypatch.setattr(
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
     )
     manager = entry.runtime_data
-    rooms = setup_rooms(hass)[:2]
-    room = rooms[0]
-    key = room["id"]
-    room.update(rules=[], preheat=True, temperature_sensor="sensor.wall")
-    room["profiles"]["idle"]["temperature"] = 20
-    attrs = dict(
-        hass.states.get(room["climate"]).attributes,
-        current_temperature=20.5,
-        temperature=20,
-        hvac_action="heating",
-    )
-    hass.states.async_set(room["climate"], "heat", attrs)
-    hass.states.async_set("sensor.wall", "18", {"unit_of_measurement": "°C"})
-    await manager.replace(0, {**manager.config, "rooms": rooms})
-    await hass.async_block_till_done()
-    revision = manager.revision
-    learning = manager.learning
-    model = learning.models[key]
-    model.interrupt()
-    day = int(time.time() // 86400) - 8
-    for i in range(3):
-        rise(model, day + i, 45)
-    assert set(learning.summary(key)) == {key}
-    assert set(learning.summary()) == {r["id"] for r in rooms}
+    r = setup_rooms(hass)[0]
+    r.update(rules=[])
+    r["plans"][0]["week"] = [[] for _ in range(7)]
+    await manager.replace(0, {**manager.config, "rooms": [r]})
     frames = []
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch(
@@ -2297,95 +2276,37 @@ async def test_room_information(climate_server, monkeypatch, engine, width):
             has_touch=width < 600,
             service_workers="block",
         )
-        page.set_default_timeout(8000)
         page.on(
             "websocket",
             lambda ws: ws.on("framesent", lambda msg: frames.append(json.loads(msg))),
         )
-        errors = []
-        page.on("pageerror", lambda exc: errors.append(str(exc)))
-        panel = await open_panel(page, hass, url, path="/rooms/" + key)
-        info = panel.get_by_role("button", name=re.compile("^Informations"))
-        await expect(info).to_contain_text("3 cycles mesurés")
-        await info.click()
-        drawer = panel.locator(".drawer")
-        await expect(drawer).to_contain_text(
-            "Il faut cinq montées dans les derniers 0,5 °C sous la consigne."
-        )
-        await expect(drawer).not_to_contain_text("null")
-        await expect(drawer.get_by_text("18 °C", exact=True)).to_be_visible()
-        await expect(drawer.get_by_role("button", name="Valider")).to_have_count(0)
-        await fits(panel, editing=False)
-
-        for i in range(3, 6):
-            rise(model, day + i, 45)
-        now = await page.evaluate("Math.floor(Date.now() / 1000)")
-        learning.plans[key] = dict(
-            state="planned", start=now + 900, due=now + 3600, target=21, minutes=45
-        )
-        learning.changed()
-        await expect(drawer).to_contain_text("Départ dans 15 min")
-        await expect(drawer).to_contain_text("21 °C")
-        learning.plans.pop(key)
-        model.interrupt()
-        model.observe(Reading(now - 28 * 60, 18, 18, False))
-        model.observe(Reading(now - 27 * 60, 18, 20, True))
-        learning.changed()
-        await expect(drawer).to_contain_text("Encore 18 min environ")
-        await expect(drawer).to_contain_text("Apprentissage terminé")
-        await expect(drawer).to_contain_text("6 cycles au minimum par tranche")
-        await expect(drawer).to_contain_text("Confiance moyenne")
+        panel = await open_panel(page, hass, url, path="/rooms/" + r["id"])
         await expect(
-            drawer.get_by_role("button", name="Voir l’analyse")
-        ).to_be_in_viewport(ratio=0.95)
-        await fits(panel, editing=False)
-        model.observe(Reading(now, 19.5, 20, True))
-        learning.changed()
-        await expect(drawer).to_contain_text("Encore 12 min environ")
-        model.history["heating"].clear()
-        learning.changed()
-        await expect(drawer).to_contain_text("Depuis 27 min")
-        await expect(drawer).to_contain_text("Temps restant inconnu")
-        model.interrupt()
-        model.observe(Reading(now - 1800, 19.9, 20, True))
-        model.observe(Reading(now, 19.9, 20, True))
-        learning.changed()
-        await expect(drawer).to_contain_text("Maintien en température")
-        await expect(drawer).not_to_contain_text("Vitesse actuelle")
-        await fits(panel, editing=False)
-        hass.states.async_set("sensor.wall", "20.1", {"unit_of_measurement": "°C"})
-        await expect(drawer).to_contain_text("Consigne atteinte")
-        model.interrupt("Température ambiante indisponible")
-        learning.changed()
-        await expect(drawer).to_contain_text("Observation en pause")
-        await expect(drawer).to_contain_text("Température ambiante indisponible")
-        await drawer.get_by_role("button", name="Fermer").click()
-        await expect(panel.get_by_role("button", name="Enregistrer")).to_be_hidden()
-        await expect(info).to_contain_text("Observation en pause")
-        await manager.ctrl.async_mode(key, True)
+            panel.get_by_role("button", name=re.compile("^Pilotage"))
+        ).to_be_visible()
+        await expect(
+            panel.get_by_role("button", name=re.compile("^Informations"))
+        ).to_have_count(0)
+        await manager.ctrl.async_mode(r["id"], True)
         await expect(panel.locator(".room-settings small")).to_have_text(
             "Pilotage manuel"
         )
-        await info.click()
-        sent = [msg for msg in frames if isinstance(msg, dict)]
-        streams = [msg for msg in sent if msg["type"] == "climate_manager/learning"]
-        assert len(streams) == 1 and streams[0]["room_id"] == key
         assert not any(
-            msg["type"] in ("history/stream", "climate_manager/save") for msg in sent
-        )
-        # On mobile the native sheet slides back in on the second opening.
-        analysis = drawer.get_by_role("button", name="Voir l’analyse")
-        await expect(analysis).to_be_in_viewport(ratio=0.95)
-        await analysis.click()
-        await expect(page).to_have_url(url + "/climate-manager/analysis/" + key)
-        await expect(panel.locator(".thermal-room")).to_have_count(1)
-        assert any(
             isinstance(msg, dict)
-            and msg.get("subscription") == streams[0]["id"]
-            and msg.get("type") == "unsubscribe_events"
+            and msg.get("type")
+            in ("climate_manager/learning", "history/stream", "climate_manager/save")
             for msg in frames
         )
-        assert manager.revision == revision and not errors
+        await manager.ctrl.async_mode(r["id"], False)
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
+        await expect(panel.locator(".reason")).to_have_text("Consigne inchangée")
+        await expect(panel.locator(".setpoint strong")).to_have_text("18 °C")
+        await expect(panel.locator(".mode")).to_have_text("Auto")
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".heat-view .room-name").click()
+        await expect(panel.locator(".thermal-room")).to_have_count(1)
+        await expect(panel.locator(".basis")).to_contain_text("Plage libre")
+        await expect(panel.locator(".proof")).to_contain_text("Aucun ordre transmis")
         await browser.close()
 
 
@@ -2662,4 +2583,127 @@ async def test_manual_policy_and_countdown(
         await page.screenshot(path=tmp_path / "countdown.png")
         await card.locator(".mode").click()
         await expect(timer).to_have_count(0)
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_drag_rules(climate_server, monkeypatch, width):
+    """Move both lists by their handles. Only Save can change the decision."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    r = setup_rooms(hass)[0]
+    key = r["id"]
+    conditions = [{"condition": "state", "entity_id": "switch.plug_0", "state": "on"}]
+    hass.states.async_set("switch.plug_0", "on")
+    common = [
+        {"nom": "Absence", "conditions": conditions, "targets": {key: 18}},
+        {"nom": "Invités", "conditions": conditions, "targets": {key: 21}},
+    ]
+    r["rules"] = [
+        {"nom": "Télétravail", "conditions": conditions, "profil": "home"},
+        {
+            "nom": "Séchage du linge de la maison",
+            "conditions": conditions,
+            "temperature": 19,
+        },
+    ]
+    await manager.replace(0, {"rooms": [r], "common_rules": common})
+    await hass.async_block_till_done()
+    mobile = width < 600
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            is_mobile=mobile,
+            has_touch=mobile,
+            service_workers="block",
+        )
+        page.set_default_timeout(8000)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        panel = await open_panel(page, hass, url, path="/config")
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        items = panel.locator(".rule-list ha-list-item-button")
+        handles = items.locator(".rule-handle")
+
+        async def move_last(name):
+            await expect(handles).to_have_count(2)
+            await panel.locator(".rule-list").scroll_into_view_if_needed()
+            await expect(handles.last).to_be_in_viewport(ratio=1)
+            await expect(handles.first).to_be_in_viewport(ratio=1)
+            # Sortable is loaded asynchronously by the native HA element.
+            await page.wait_for_function(
+                "el => !!el._sortable",
+                arg=await panel.locator("ha-sortable").element_handle(),
+            )
+            start, end = (
+                await handles.last.bounding_box(),
+                await handles.first.bounding_box(),
+            )
+            x = start["x"] + start["width"] / 2
+            y = start["y"] + start["height"] / 2
+            target = end["y"] + 5
+            if mobile:
+                session = await page.context.new_cdp_session(page)
+
+                async def touch(kind, top=None):
+                    await session.send(
+                        "Input.dispatchTouchEvent",
+                        {
+                            "type": kind,
+                            "touchPoints": [] if top is None else [{"x": x, "y": top}],
+                        },
+                    )
+
+                await touch("touchStart", y)
+                for i in range(1, 13):
+                    await touch("touchMove", y + (target - y) * i / 12)
+                await touch("touchEnd")
+                await session.detach()
+            else:
+                await page.mouse.move(x, y)
+                await page.mouse.down()
+                await page.mouse.move(x, target, steps=14)
+                await page.mouse.up()
+            await expect(items.first).to_have_js_property("headline", name)
+            await expect(panel.locator(".drawer")).to_have_count(0)
+            await expect(save).to_be_visible()
+            assert manager.revision == 1
+            await items.first.click()
+            drawer = panel.locator(".drawer")
+            await expect(
+                drawer.get_by_role("textbox", name="Nom de la règle")
+            ).to_have_value(name)
+            await expect(drawer.get_by_text("Priorité", exact=True)).to_have_count(0)
+            await drawer.get_by_role("button", name="Fermer", exact=True).click()
+
+        await move_last("Invités")
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await panel.locator(".profiles-view .comparison-row").first.click()
+        await move_last("Séchage du linge de la maison")
+        assert manager.ctrl.status[key]["target"] == 21
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.revision == 2
+        assert manager.config["common_rules"] == common[::-1]
+        assert manager.config["rooms"][0]["rules"] == r["rules"][::-1]
+        assert manager.ctrl.status[key]["target"] == 19
+        assert manager.ctrl.analysis[key]["common_name"] == "Invités"
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await panel.locator(".heat-view .room-name").click()
+        await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
+        if not mobile:
+            current = panel.locator(".room-analysis.live .journal .current")
+            await expect(current).to_contain_text("Séchage du linge")
+            clock = await current.locator("time").bounding_box()
+            label = await current.locator('[part="headline"]').bounding_box()
+            amount = await current.locator(".amount").bounding_box()
+            assert clock["x"] + clock["width"] <= label["x"]
+            assert label["x"] + label["width"] <= amount["x"] + 1
+        await fits(panel, editing=False)
+        assert not errors
         await browser.close()

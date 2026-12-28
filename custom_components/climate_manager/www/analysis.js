@@ -8,7 +8,8 @@ const dayOffset = (date, n) => new Date(Date.parse(date) + n * DAY).toISOString(
 const known = (state) => state && !["unknown", "unavailable"].includes(state.s);
 const numeric = (value) =>
   value !== null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
-const setpoint = (s) => (s.manual || s.source === "disabled" ? s.actual : s.target);
+const passive = (s) => s.manual || s.source === "disabled" || s.source === "gap";
+const setpoint = (s) => (passive(s) ? s.actual : s.target);
 
 // Find the first instant of the HA calendar date. A day can last 23 or 25 hours.
 function midnight(date, localDate) {
@@ -43,11 +44,10 @@ function journalEvents(snapshots) {
   const sameDecision = (a, b) => fields.every((key) => (a[key] ?? null) === (b[key] ?? null));
   for (const point of snapshots) {
     const [t, s] = point;
-    const passive = s.manual || s.source === "disabled";
     let previous = events.at(-1);
     // At startup a restored thermostat may briefly lack a setpoint. Keep
     // unresolved gaps, prolonged outages and unrelated faults visible.
-    if (passive && s.actual != null && previous && t - previous[0] <= 120000) {
+    if (passive(s) && s.actual != null && previous && t - previous[0] <= 120000) {
       const last = previous[1];
       if (last.actual == null && sameDecision(s, last) &&
           (!fault(last) || last.error === "Thermostat ou consigne indisponible")) {
@@ -57,7 +57,7 @@ function journalEvents(snapshots) {
     }
     const prior = previous?.[1];
     if (!prior || !sameDecision(s, prior) ||
-        (passive && s.actual !== prior.actual) || fault(s) !== fault(prior)) {
+        (passive(s) && s.actual !== prior.actual) || fault(s) !== fault(prior)) {
       events.push(point);
     }
   }
@@ -164,6 +164,7 @@ const css = `
 .thermal-eta{border-radius:11px;padding:13px 12px;background:color-mix(in srgb,var(--primary-color) 10%,transparent)}
 .thermal-eta ha-icon{color:var(--primary-color);flex:none}
 .thermal-eta strong{font-size:27px;margin-inline-start:auto;white-space:nowrap;letter-spacing:-.6px}
+.thermal-eta strong small{font-size:12px;letter-spacing:normal;text-align:end}
 .thermal-eta span{font-weight:500;text-wrap:balance}
 .thermal-room small{display:block;font-weight:400}
 .thermal summary{cursor:pointer;list-style:none;min-height:56px;padding:10px 0}
@@ -222,16 +223,19 @@ const css = `
 .inspection .analysis-body ha-card{gap:0;padding:0;overflow:hidden}
 .inspection .journal{--ha-row-item-padding-inline:12px;--ha-row-item-padding-block:8px;--ha-row-item-gap:9px}
 .inspection .journal .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
-.inspection .journal time{margin-right:8px}
+.inspection .journal ha-list-item-button::part(headline){overflow-wrap:anywhere}
 .inspection .journal time,.inspection .amount{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap;align-self:center}
-.inspection .journal time{font-size:13px}
+.inspection .journal time{margin-inline-start:7px;font-size:13px}
 .inspection ha-list-item-button.current{background:color-mix(in srgb,var(--primary-color) 13%,transparent)}
 .inspection .detail-heading{padding:13px 15px;justify-content:space-between;min-height:53px;flex-wrap:wrap}
 .inspection .detail-heading h2{font-size:17px}
 .inspection .detail-heading .paging{display:flex;align-items:center;--ha-icon-button-size:40px}
 .inspection .detail-heading:has(.paging){padding-block:5px}
 .inspection .event-selector{display:none;--ha-icon-button-size:44px;justify-content:space-between;background:color-mix(in srgb,var(--primary-color) 11%,transparent)}
-.inspection .event-selector ha-button::part(base){height:auto;min-height:44px;padding-inline:10px}
+.inspection .event-selector ha-icon-button{flex:none}
+.inspection .event-selector ha-button{display:block;max-width:100%}
+.inspection .event-selector ha-button::part(base){width:100%;height:auto;min-height:44px;padding-inline:10px}
+.inspection .event-selector ha-button::part(label){overflow-wrap:anywhere}
 .inspection .basis{padding:0 15px 13px;gap:10px}
 .inspection .basis .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
 .inspection .basis .muted{margin-top:3px}
@@ -239,7 +243,7 @@ const css = `
 .inspection .checks h3{margin:2px 0 4px;color:var(--secondary-text-color);font-size:13px}
 .inspection .rule-button{width:100%;display:block}
 .inspection .rule-button::part(base){width:100%;padding:8px 10px;border-radius:12px;text-align:left}
-.inspection .rule-button::part(label){flex:1;color:var(--primary-text-color)}
+.inspection .rule-button::part(label){flex:1;overflow-wrap:anywhere;color:var(--primary-text-color)}
 .inspection .rule-button .priority{font-size:12px}
 .inspection .rule-button ha-icon{--mdc-icon-size:18px;color:var(--secondary-text-color)}
 .inspection .matched,.inspection .pass{color:var(--success-color)}
@@ -467,6 +471,9 @@ function showLearning(panel, host, signal, ui, room) {
   const clock = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.ha.config.time_zone, hour: "2-digit", minute: "2-digit",
   });
+  const date = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: panel.ha.config.time_zone, day: "2-digit", month: "2-digit",
+  });
   function render(data) {
     const expanded = new Set([...card.querySelectorAll("details[open]")].map((d) => d.dataset.key));
     function section(key, glyph, label, value, ...content) {
@@ -485,9 +492,11 @@ function showLearning(panel, host, signal, ui, room) {
     let message = hint && !observation && (data.count || !data.live_heat) ? note(hint) : null;
     if (data.holding) message = note("Maintien en température");
     if (forecast) {
+      const arrival = forecast.arrival * 1000;
+      const day = date.format(arrival);
       message = el("div", "thermal-eta", icon("mdi:clock-outline"),
         el("span", "", "Température cible atteinte vers", el("small", "", "Confiance " + ui.confidence[forecast.confidence])),
-        el("strong", "", clock.format(forecast.arrival * 1000)));
+        el("strong", "", clock.format(arrival), day === date.format() ? null : el("small", "", day)));
     }
     if (data.slow_heating) message = el("p", "thermal-warning", "Chauffe insuffisante · Vérifiez le circuit de chauffage et la vanne.");
 
@@ -1109,7 +1118,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         "Planning interne · " +
         expected +
         " demandé · " +
-        (slot == null ? "hors créneau" : c.attribute === "target" ? profile(slot) : "actif")
+        (slot == null ? "plage libre" : c.attribute === "target" ? profile(slot) : "actif")
       );
     }
     if (c.condition === "numeric_state" && label) {
@@ -1166,7 +1175,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
           : code == null
             ? "Non évaluée"
             : code === outcome.noSlot
-              ? "Hors créneau"
+              ? "Plage libre"
               : code === outcome.unavailable
                 ? "Indisponible"
                 : "Non retenue";
@@ -1180,7 +1189,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       else if (code === outcome.noReturn) data.append(note("La date de retour est passée ou indisponible."));
       else if (code === outcome.noSlot)
         data.append(
-          note("Aucun créneau explicite. Le profil de repli ne valide pas cette condition."),
+          note("Aucun créneau actif pour ce profil."),
         );
       else if (code === outcome.unavailable) data.append(note("Entrée indisponible ou condition en erreur."));
       else if (code == null) data.append(note("Évaluation arrêtée à la première correspondance."));
@@ -1269,14 +1278,11 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const [t, s] = snapshot;
     const a = s.analysis;
     const paused = s.source === "disabled";
-    const title = paused
-      ? sources.disabled
-      : s.manual
-        ? "Pilotage manuel"
-        : s.target == null
-          ? "Décision en attente"
-          : "Pourquoi " + temp(s.target) + " ?";
-    const planned = a?.planned_name || (typeof a?.slot === "number" ? "Fixe" : profile(a?.slot ?? room.assignments.idle));
+    const title = passive(s)
+      ? s.manual ? "Pilotage manuel" : sources[s.source]
+      : s.target == null ? "Décision en attente" : "Pourquoi " + temp(s.target) + " ?";
+    const planned = a?.planned_name || (a?.slot == null ? "Plage libre"
+      : typeof a.slot === "number" ? "Fixe" : profile(a.slot));
     const context = [
       a?.common_name || (a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null),
       a?.closed ? "Fenêtre fermée" : null,
@@ -1291,10 +1297,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
         "div",
         "spacer",
         s.plan || "Planning",
-        a ? " · " + planned + (a.slot == null ? " par défaut" : "") : "",
+        a ? " · " + planned + (a.slot == null && a.planned != null ? " par défaut" : "") : "",
         context.length ? note(context.join(" · ")) : null,
       ),
-      a ? el("span", "amount", temp(a.planned)) : null,
+      a?.planned != null ? el("span", "amount", temp(a.planned)) : null,
     );
     const body = [
       mobile,
@@ -1348,7 +1354,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const checking = s.source !== "window" && s.contact;
     const waiting = checking || (s.fault === false && s.error) ||
       (s.pending && "Confirmation en attente");
-    const verdict = paused
+    const verdict = paused || s.source === "gap"
       ? "Aucun ordre transmis"
       : s.manual
         ? "Suivi suspendu"
@@ -1359,7 +1365,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         "div",
         "proof",
         icon(
-          s.manual || paused
+          passive(s)
             ? "mdi:information-outline"
             : waiting
               ? "mdi:clock-outline"

@@ -382,6 +382,66 @@ def test_estimate_adds_durations_and_recalculates_at_each_reading():
     assert m.summary()["current"] is None
 
 
+def test_cooling_forecast_sums_indoor_outdoor_bands_until_target():
+    m = RoomModel()
+    m.history["cooling"] = [
+        {"time": i, "air": air, "outdoor": 5, "rate": rate}
+        for air, rate, count in [(21, 0.5, 10), (20, 0.25, 5)]
+        for i in range(count)
+    ]
+    t = DAY
+    m.observe(Reading(t, 21, 21, True, 5))
+    m.observe(Reading(t + MINUTE, 21, 19.5, False, 5, air_time=t))
+    # One degree at 0.5 °C/h, then half a degree at 0.25 °C/h.
+    assert m.summary()["current"] == dict(
+        minutes=240, matches=5, confidence="medium", arrival=t + 241 * MINUTE
+    )
+    assert m.predict(m.previous) == 0
+    m.observe(Reading(t + 10 * MINUTE, 20.8, 19.5, False, 5))
+    assert m.summary()["current"]["minutes"] == 216
+    m.observe(Reading(t + 11 * MINUTE, 20.8, 20, False, 5))
+    assert m.summary()["current"]["minutes"] == 96
+    m.observe(Reading(t + 12 * MINUTE, 20, 20, False, 5))
+    assert m.summary()["current"] is None
+
+
+def test_cooling_forecast_requires_a_possible_and_measured_path():
+    m = RoomModel()
+    m.observe(Reading(0, 21, 19, False, 5))
+    assert m.summary()["current"] is None
+    rows = m.history["cooling"]
+    rows.append({"time": 0, "air": 21, "outdoor": 5, "rate": 0.5})
+    assert m.summary()["current"] is None  # Missing the last band.
+    rows.append({"time": 0, "air": 20, "outdoor": 5, "rate": 0})
+    assert m.summary()["current"] is None
+    m.observe(Reading(1, 21, 19, False, 19))
+    rows.append({"time": 0, "air": 21, "outdoor": 19, "rate": 0.2})
+    assert m.summary()["current"] is None  # Target at outdoor temperature.
+    m.observe(Reading(2, 21, 20, False, 19))
+    assert m.summary()["current"]["minutes"] == 300
+    m.observe(Reading(3, 21, 20, True, 19))
+    assert m.summary()["current"] is None
+    m.observe(Reading(4, 21, 20, None, 19))
+    assert m.summary()["current"] is None
+
+
+def test_cooling_without_outdoor_uses_positive_median_with_low_confidence():
+    m = RoomModel()
+    m.observe(Reading(0, 20, 20, False))
+    m.observe(Reading(60, 20, 19, False, air_time=0))
+    assert m.summary()["current"] is None
+    m.history["cooling"] = [{"time": i, "rate": 0.25} for i in range(10)]
+    assert m.summary()["current"] == dict(
+        minutes=240, matches=10, confidence="low", arrival=241 * MINUTE
+    )
+    for t, air in [(30, 20), (60, 20), (90, 20.5)]:
+        m.observe(Reading(t * MINUTE, air, 19, False))
+    assert m.summary()["external_gain"]
+    assert m.summary()["current"] is None
+    m.interrupt("Fenêtre ouverte")
+    assert m.summary()["current"] is None
+
+
 def test_weighted_median_dispersion_and_independent_cycles():
     m = RoomModel()
     for day in range(3):

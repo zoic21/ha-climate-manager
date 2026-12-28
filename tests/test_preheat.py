@@ -161,6 +161,7 @@ async def test_return_uses_arrival_slot_or_existing_fixed_advance(conditions_has
             {"timestamp": when.timestamp(), "has_date": True, "has_time": True},
         )
 
+    r["plans"][0]["week"][0].insert(0, dict(start=0, end=420, target="idle"))
     back(DUE)
     p = Planner(config, r)
     await p.prepare(hass)
@@ -245,9 +246,10 @@ async def test_live_preheat_confirmation_manual_and_restart(climate_server):
     due = now + timedelta(minutes=30)
     minute = due.hour * 60 + due.minute
     week = [[] for _ in range(7)]
-    week[due.weekday()] = [
-        {"start": minute, "end": min(minute + 45, 1440), "target": "home"}
-    ]
+    week[now.weekday()] = [dict(start=0, end=1440, target="idle")]
+    week[due.weekday()] = (
+        [dict(start=0, end=minute, target="idle")] if minute else []
+    ) + [{"start": minute, "end": min(minute + 45, 1440), "target": "home"}]
     r["plans"][0]["week"] = week
     attrs = {**hass.states.get(climate).attributes, "current_temperature": 18.5}
     hass.states.async_set(climate, "heat", attrs)
@@ -311,8 +313,18 @@ async def test_midnight_variant_and_rule_on_upcoming_slot(conditions_hass):
                     "state": "on",
                 }
             ],
-            "week": [[{"start": 10, "end": 120, "target": "home"}]]
-            + [[] for _ in range(6)],
+            "week": [
+                [
+                    dict(start=0, end=10, target="idle"),
+                    dict(start=10, end=120, target="home"),
+                ],
+                [],
+                [],
+                [],
+                [],
+                [],
+                [dict(start=0, end=1440, target="idle")],
+            ],
         }
     )
     r["rules"] = [
@@ -353,10 +365,10 @@ async def test_midnight_variant_and_rule_on_upcoming_slot(conditions_hass):
         assert before()["preheat"]["due"] == DUE.replace(hour=0, minute=10).timestamp()
         hass.states.async_set("input_boolean.limit", "on")
         assert before()["target"] == 18
-        assert p.explain()["rules"] == [-3]
+        assert p.explain()["rules"] == [0]
         hass.states.async_set("input_boolean.holiday", "off")
         assert before()["plan"] == "Standard"
-        assert before()["source"] == "schedule"
+        assert before()["source"] == "gap"
     finally:
         p.conditions.close()
 
@@ -439,7 +451,10 @@ async def test_no_preheat_for_a_skipped_spring_slot(conditions_hass):
     config = settings()
     config["common_rules"] = []
     r = config["rooms"][0]
-    r["plans"][0]["week"][6] = [{"start": 130, "end": 160, "target": "home"}]
+    r["plans"][0]["week"][6] = [
+        dict(start=0, end=130, target="idle"),
+        dict(start=130, end=160, target="home"),
+    ]
     conditions_hass.states.async_set("binary_sensor.window", "off")
     planner = Planner(config, r)
     await planner.prepare(conditions_hass)
@@ -484,6 +499,7 @@ async def test_only_advance_a_scheduled_drop_in_auto(conditions_hass):
     config = settings()
     r = config["rooms"][0]
     r.update(delay=0, rules=room(0)["rules"][:1])
+    r["plans"][0]["week"][0].append(dict(start=480, end=1440, target="idle"))
     r["prestop"] = 1
     with pytest.raises(ValueError):
         validate(config)
@@ -507,7 +523,7 @@ async def test_only_advance_a_scheduled_drop_in_auto(conditions_hass):
         )
 
     try:
-        assert at(-10)[0]["source"] == "schedule"
+        assert at(-10)[0]["source"] == "gap"
         assert at(29)[0]["target"] == 21
         status, slot, deadline = at(30)
         assert slot == "home" and p.explain()["planned"] == 21
@@ -558,11 +574,10 @@ async def test_anticipation_checks_the_variant_at_the_deadline(
     room = config["rooms"][0]
     room.update(contacts=[], preheat=not drop, prestop=drop)
     fallback = "home" if drop else "idle"
-    variant = (
-        dict(start=0, end=420, target="home")
-        if drop
-        else dict(start=420, end=480, target="home")
-    )
+    variant = [
+        dict(start=0, end=420, target="home" if drop else "idle"),
+        dict(start=420, end=480, target="idle" if drop else "home"),
+    ]
     room["plans"][0]["week"][0] = [
         dict(start=0, end=420, target="night"),
         dict(start=420, end=480, target=fallback if expires else "night"),
@@ -578,7 +593,7 @@ async def test_anticipation_checks_the_variant_at_the_deadline(
                     "state": "night",
                 }
             ],
-            "week": [[variant]] + [[] for _ in range(6)],
+            "week": [variant] + [[] for _ in range(6)],
         }
     )
     validate(config)
@@ -641,6 +656,7 @@ async def test_live_prestop_holds_after_echo_and_restores_comfort(
         week[now.weekday()] = [{"start": 0, "end": 1440, "target": "home"}]
     if end:
         week[due.weekday()] = [{"start": 0, "end": end, "target": "home"}]
+    week[due.weekday()].append(dict(start=end, end=1440, target="idle"))
     r["plans"][0]["week"] = week
     attrs = {
         **hass.states.get(climate).attributes,

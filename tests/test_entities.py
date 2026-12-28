@@ -9,6 +9,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 GLOBAL = "switch.climate_manager_pilotage_global"
 AUTO = "switch.climate_manager_bureau_suivi_automatique"
@@ -58,7 +59,6 @@ async def house(climate_server):
                 "advance": 0,
                 "rules": [],
                 "strategy": "heating",
-                "assignments": {"idle": "idle"},
                 "profiles": {
                     "home": {"name": "Confort", "temperature": 21, "tolerance": 0},
                     "idle": {"name": "Éco", "temperature": 18, "tolerance": 0},
@@ -68,7 +68,10 @@ async def house(climate_server):
                 "plans": [
                     {
                         "name": "Standard",
-                        "week": [[] for _ in range(7)],
+                        "week": [
+                            [{"start": 0, "end": 1440, "target": "idle"}]
+                            for _ in range(7)
+                        ],
                         "conditions": [],
                     }
                 ],
@@ -113,7 +116,8 @@ async def test_devices_and_profile_lifecycle(house):
             "Auto": {"name": "Auto", "temperature": 18.5, "tolerance": 0},
         }
     )
-    room["plans"][0]["week"][0] = [{"start": 60, "end": 90, "target": "idle"}]
+    tomorrow = (dt_util.now().weekday() + 1) % 7
+    room["plans"][0]["week"][tomorrow] = [{"start": 0, "end": 90, "target": 18}]
     await manager.replace(1, cfg)
     await hass.async_block_till_done()
     custom = "number.climate_manager_bureau_temperature_lecture"

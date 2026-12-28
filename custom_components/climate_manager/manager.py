@@ -33,7 +33,7 @@ def valid_memory(record, strategy):
                 type(record["since"]) in (int, float)
                 and 0 <= record["since"] < 1e11
                 and (
-                    record["auto_target"] is None
+                    record["auto_target"] in (None, "gap")
                     or strategy.valid_temperature(record["auto_target"])
                 )
             )
@@ -123,7 +123,7 @@ class Manager:
         self.ctrl.enabled = state["enabled"]
         self.ctrl.forced = forced
         if state is not original:
-            backup = self.path.with_name(self.path.name + ".v5.bak")
+            backup = self.path.with_name(f"{self.path.name}.v{original['version']}.bak")
             await self.hass.async_add_executor_job(
                 partial(
                     save_json, str(backup), original, private=True, atomic_writes=True
