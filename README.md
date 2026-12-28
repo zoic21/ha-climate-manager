@@ -98,11 +98,13 @@ Dans **Configuration → Règles communes** et **Pièces → Règles**, l’inte
 
 Faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre et les changements d’activation.
 
-Dans **Délais et indisponibilité**, réglez les délais d’activation et de désactivation. Si une condition est indisponible, Climate Manager passe par défaut à la règle suivante. Vous pouvez aussi suspendre l’envoi des consignes jusqu’au retour de la donnée. Pour une règle déjà active, le délai de désactivation s’applique d’abord.
+Dans **Délais**, indiquez combien de minutes les conditions doivent rester réunies pour activer la règle ou cesser de l’être pour la désactiver. La valeur 0 donne un effet immédiat.
+
+Dans **Donnée indisponible**, choisissez entre **Passer à la règle suivante** (par défaut) et **Suspendre l’envoi des consignes** jusqu’au retour de la donnée. Pour une règle déjà active, le délai de désactivation s’applique d’abord. Les délais des règles plus prioritaires continuent de s’écouler.
 
 ### Comment la consigne est choisie
 
-En Auto, la première ligne applicable de ce tableau a la priorité. Une règle de minimum fournit sa propre consigne si le planning et les règles précédentes n’en donnent aucune. Sinon, elle relève seulement une consigne inférieure.
+En Auto, la première ligne applicable de ce tableau a la priorité. Un minimum relève une consigne plus basse. Sur une plage libre sans autre consigne, le minimum est comparé au réglage du thermostat.
 
 | Priorité | Situation | Consigne |
 |---|---|---|
@@ -260,7 +262,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - L’anticipation exige une vitesse médiane de chauffe positive. Chaque tranche traversée doit avoir une vitesse positive et au moins cinq montées indépendantes, avec un écart absolu médian au plus égal à 25 % de la vitesse médiane. Une prévision au-delà de 4 h reste informative. Sans estimation fiable, la consigne change à l’heure habituelle. Si la pièce est déjà à température, aucune avance n’est nécessaire.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Une règle commune active suspend l’anticipation des créneaux. Le nom du profil n’a aucun effet particulier.
-- Avec **Retour programmé** et une date future, la pièce vise la consigne du planning à l’heure du retour. L’avance fixe dans **Pièces → Pilotage → Retour programmé** sert de repli quand les observations manquent. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
+- Avec **Retour programmé** et une date future, la pièce vise la consigne du planning à l’heure du retour. L’avance fixe dans **Pièces → Pilotage → Retour programmé** rend la main au planning quand les observations manquent ou qu’aucun créneau n’est prévu à l’heure du retour. Elle peut dépasser la limite de l’avance calculée. Les deux avances ne se cumulent pas.
 - Dans **Analyse**, choisir une pièce et ouvrir **Chauffe** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Sauvegarde YAML

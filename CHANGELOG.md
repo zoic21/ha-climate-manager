@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.3.0-dev.5
+
+- Dans les règles communes et celles des pièces, **Délais** et **Donnée indisponible** ont chacun leur ligne. Le volet explique quand la règle s’active ou s’arrête et ce que fera le thermostat si une donnée manque. Les réglages existants sont conservés.
+- Le premier changement d’interrupteur dans une pièce signale immédiatement les modifications non enregistrées et permet de les annuler.
+- Une règle qui attend une donnée ne remet plus à zéro le délai d’activation d’une règle plus prioritaire. **Analyse** conserve le détail de cette attente.
+- Sur une plage libre, la condition **Plage libre OU profil Éco** fonctionne dans les deux sens. Sans autre consigne, une règle de minimum à 19 °C laisse la vanne à 21 °C si elle est déjà réglée ainsi.
+- Une réponse tardive de la vanne après une courte plage libre est reconnue pendant les 120 secondes suivant l’ordre initial. Les relances restent arrêtées pendant la plage libre.
+- Pour un retour programmé, l’avance fixe ne met plus fin au mode Manuel quand l’apprentissage prévoit une chauffe plus tardive. Sans créneau à l’heure du retour, l’avance fixe rend la main au planning, même avec l’anticipation intelligente activée.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.4
 
 - Les plages libres n’imposent plus de profil. Sans règle applicable ni forçage, la vanne garde son réglage. Pour qu’elle passe en Éco à la fin d’un créneau, programmez un créneau Éco à sa suite. La protection des ouvrants reste active en Auto.

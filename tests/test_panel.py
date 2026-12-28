@@ -1345,16 +1345,15 @@ async def test_create_edit_and_compare(
         deactivation = settings.get_by_role("spinbutton", name="Désactivation")
         await activation.fill("5")
         await deactivation.fill("10")
+        rows = settings.locator(".rule-delay")
+        await expect(rows.first).to_contain_text("restent réunies pendant 5 min")
+        await expect(rows.last).to_contain_text("ne sont plus réunies pendant 10 min")
+        missing = settings.locator("summary").filter(has_text="Donnée indisponible")
+        await activate(missing)
         await expect(
-            settings.get_by_text("Si une donnée manque", exact=False)
+            settings.get_by_text("Si la règle est déjà active")
         ).to_contain_text("10 min")
-        assert (
-            abs(
-                (await activation.bounding_box())["y"]
-                - (await deactivation.bounding_box())["y"]
-            )
-            < 2
-        )
+        await expect(settings.get_by_role("radio").first).to_be_checked()
         await activate(target)
         await expect(activation).not_to_be_visible()
         await expect(delays).to_contain_text("Activation 5 min · Désactivation 10 min")
@@ -1403,6 +1402,7 @@ async def test_create_edit_and_compare(
         await choose(settings.locator("ha-select"), "Température fixe")
         await expect(settings.get_by_role("spinbutton", name="Fixe")).to_be_visible()
         await activate(settings.locator("ha-switch"))
+        await expect(settings.get_by_text("Sans autre consigne")).to_be_visible()
         await activate(delays)
         await expect(target).to_contain_text("19 °C minimum")
         await deactivation.fill("1441")
@@ -2378,12 +2378,8 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await expect(exceptions).to_contain_text("Profil « Confort » absent")
         await fits(panel)
         await page.screenshot(path=tmp_path / "common.png")
-        await expect(drawer.locator(".rule-settings summary")).to_have_count(2)
-        await (
-            drawer.locator("summary")
-            .filter(has_text="Délais et indisponibilité")
-            .click()
-        )
+        await expect(drawer.locator(".rule-settings summary")).to_have_count(3)
+        await drawer.locator("summary").filter(has_text="Donnée indisponible").click()
         await drawer.get_by_text("Suspendre l’envoi des consignes").click()
         await drawer.get_by_role("button", name="Options des conditions").click()
         await (
@@ -2525,6 +2521,7 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         "conditions": [{"condition": "state", "entity_id": mode, "state": "Absent"}],
         "targets": {r["id"]: "idle" for r in rooms},
         "return_entity": entity,
+        "required": True,
     }
 
     def set_return(day, **attrs):
@@ -2573,12 +2570,28 @@ async def test_return_condition(climate_server, monkeypatch, engine, width, tmp_
         await expect(drawer.locator(".condition-and")).to_have_text("ET")
         await expect(native).to_have_count(1)
         await expect(native).to_be_in_viewport()
-        await expect(drawer.locator("summary")).to_have_count(2)
+        await expect(drawer.locator("summary")).to_have_count(3)
         await expect(
             drawer.locator(".rule-settings summary").filter(has_text="Retour programmé")
         ).to_have_count(0)
         await fits(panel)
         await drawer.screenshot(path=tmp_path / "return.png")
+        await expect(drawer.locator(".rule-settings ha-switch")).to_have_count(0)
+        delays = drawer.locator("summary").filter(has_text="Délais")
+        await delays.click()
+        await expect(drawer.locator(".rule-delay").first).to_contain_text(
+            "Dès que toutes"
+        )
+        await fits(panel)
+        await drawer.screenshot(path=tmp_path / "delay-settings.png")
+        missing = drawer.locator("summary").filter(has_text="Donnée indisponible")
+        await expect(missing).to_contain_text("Suspendre l’envoi des consignes")
+        await missing.click()
+        await expect(drawer.get_by_role("radio").last).to_be_checked()
+        await expect(drawer.get_by_text("Sans date de retour valide")).to_be_visible()
+        await fits(panel)
+        await drawer.screenshot(path=tmp_path / "missing-settings.png")
+        await missing.click()
         await page.clock.fast_forward(301000)
         await expect(condition).to_contain_text("Retour passé · Règle ignorée")
         await expect(condition).to_contain_text("30 décembre 2026")
@@ -2810,20 +2823,23 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
             await expect(
                 drawer.get_by_role("textbox", name="Nom de la règle")
             ).to_have_value(name)
-            await expect(drawer.locator("summary")).to_have_count(2)
+            await expect(drawer.locator("summary")).to_have_count(3)
             await expect(drawer.get_by_text("Règle activée")).to_have_count(0)
             await (
-                drawer.locator("summary")
-                .filter(has_text="Délais et indisponibilité")
-                .click()
+                drawer.locator("summary").filter(has_text="Donnée indisponible").click()
             )
-            await expect(
-                drawer.get_by_text("Passer à la règle suivante")
-            ).to_be_visible()
+            choices = drawer.get_by_role("radio")
+            await expect(choices.first).to_be_checked()
             if scope == "local":
                 await drawer.get_by_text("Suspendre l’envoi des consignes").click()
+                await expect(choices.last).to_be_checked()
                 await fits(panel)
-                await drawer.screenshot(path=tmp_path / "delays.png")
+                await drawer.screenshot(path=tmp_path / "missing.png")
+                missing = drawer.locator("summary").filter(
+                    has_text="Donnée indisponible"
+                )
+                await missing.click()
+                await expect(missing).to_contain_text("Suspendre l’envoi des consignes")
                 await drawer.get_by_role("button", name="Valider").click()
             else:
                 await drawer.get_by_role("button", name="Fermer").click()
@@ -2857,6 +2873,16 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
         await save.click()
         await expect(save).to_be_hidden()
         assert manager.ctrl.analysis[key]["common_name"] == "Vacances"
+        # A first edit from the switch refreshes the header without remounting the list.
+        await nav.locator('a[href="/climate-manager/rooms"]').click()
+        await panel.locator(".profiles-view .comparison-row").first.click()
+        await items.first.locator("ha-switch").click()
+        header = panel.locator(".room-settings")
+        await expect(header.locator(".sheet-picker small")).to_have_text(
+            "Modifications non enregistrées"
+        )
+        await header.get_by_role("button", name="Options de la pièce").click()
+        await expect(header.get_by_text("Annuler les modifications")).to_be_visible()
         assert not errors
         await browser.close()
 

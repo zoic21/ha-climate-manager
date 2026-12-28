@@ -11,6 +11,8 @@ from test_engine import mode_config
 
 from custom_components.climate_manager.controller import Controller
 from custom_components.climate_manager.engine import control
+from custom_components.climate_manager.manager import valid_memory
+from custom_components.climate_manager.strategy import Heating
 
 
 def command(value):
@@ -65,6 +67,24 @@ def test_new_target_gets_own_deadlines_and_tolerates_previous_reply():
     assert (sent, wake) == (command("off"), 40)
     assert cycle(memory, 20.5, 20, target="off")[1:] == (None, 40)
     assert cycle(memory, 22, 20, target="off")[0]["manual"]
+
+
+def test_short_gap_remembers_only_the_cancelled_order_until_its_deadline():
+    pending, _, _ = cycle({}, 18, 0, target=21)
+    gap, sent, due = cycle(pending, 18, 10, target=None, source="gap")
+    assert sent is None and due == 120
+    assert valid_memory(gap, Heating())
+    assert cycle(gap, 18, 90, target=None, source="gap") == (gap, None, 120)
+    assert cycle(gap, 18, 120, target=None, source="gap") == ({}, None, None)
+    for next_target in (18, 19):
+        memory, _, _ = cycle(gap, 18, 95, target=next_target)
+        assert valid_memory(memory, Heating())
+        assert not cycle(memory, 21, 119, target=next_target)[0].get("manual")
+        assert cycle(memory, 21, 120, target=next_target)[0]["manual"]
+        assert cycle(memory, 23, 100, target=next_target)[0]["manual"]
+    assert not valid_memory({"echo": command(21)}, Heating())
+    assert not valid_memory({"until": 120}, Heating())
+    assert not valid_memory({**gap, "until": True}, Heating())
 
 
 @pytest_asyncio.fixture

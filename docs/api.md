@@ -219,7 +219,7 @@ Pour chaque pièce, le moteur sélectionne la première règle commune applicabl
 |---|---|
 | `enabled` | Vrai par défaut. Une règle désactivée peut être incomplète. Elle ne crée aucun abonnement. |
 | `activation`, `deactivation` | Délais en minutes entières de 0 à 1440. |
-| `minimum` | Faux par défaut. Fournit la cible si elle manque ou relève une cible inférieure. Incompatible avec une cible nulle ou un retour programmé. |
+| `minimum` | Faux par défaut. Relève une cible inférieure. Sans autre cible, conserve une consigne déjà supérieure sur le thermostat. Incompatible avec une cible nulle ou un retour programmé. |
 | `required` | Faux par défaut. Si vrai, suspend la commande sur condition indisponible après le délai éventuel. |
 | `return_entity` | Assistant `input_datetime` avec date et heure. La règle n’agit que pour un retour futur. Le calcul utilise l’apprentissage de chaque pièce ou l’avance fixe `advance`. |
 | `origin` | Les règles issues de la migration gardent les valeurs historiques `night`, `away` ou `vacation` du capteur d’origine. Omettre ce champ pour une nouvelle règle. |

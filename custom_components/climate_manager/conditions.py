@@ -10,7 +10,11 @@ from functools import lru_cache
 
 import probatio
 from homeassistant.core import State, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import (
+    ConditionError,
+    ConditionErrorMessage,
+    HomeAssistantError,
+)
 from homeassistant.helpers import condition
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import (
@@ -150,6 +154,14 @@ class _EntityCondition(condition.ConditionChecker):
 
     def evaluate(self, *, variables=None):
         state = variables["schedule"] if self.entity == INTERNAL else self.entity
+        if (
+            self.entity == INTERNAL
+            and self.attribute == "target"
+            and state.state == "off"
+        ):
+            # Native OR can still succeed on another branch. NOT must not turn
+            # an absent profile into a match.
+            raise ConditionErrorMessage("schedule", "Aucun créneau")
         if self.state is not None:
             return condition.state(
                 self._hass, state, self.state, self.duration, self.attribute
@@ -172,6 +184,7 @@ class _Rule:
         self.inputs = set()
         self.slot = False
         self.target = False
+        self.requires_target = False
         self.checks = []
         self.tracing = False
         self.cacheable = True
@@ -198,7 +211,7 @@ class _Rule:
         return False
 
     def matches(self, get, slot):
-        if self.target and slot is None:
+        if self.requires_target and slot is None:
             return self._unavailable(NO_SLOT)
         states = []
         try:
@@ -222,6 +235,10 @@ class _Rule:
                 result = copy_context().run(self._traced, variables)
             else:
                 result = self._evaluate(variables)
+        except ConditionError:
+            return self._unavailable(
+                NO_SLOT if self.target and slot is None else UNAVAILABLE
+            )
         except HomeAssistantError, ValueError, TypeError, ArithmeticError:
             return self._unavailable()
         if self.cacheable:
@@ -307,7 +324,7 @@ class Conditions:
             self.close()
             raise ValueError(f"{room['name']} · condition invalide : {err}") from err
 
-    async def _compile(self, hass, configs, rule):
+    async def _compile(self, hass, configs, rule, *, in_or=False):
         checks = []
         # Every successfully constructed subtree owns its children, including on failure.
         with ExitStack() as pending:
@@ -320,18 +337,20 @@ class Conditions:
                 )
                 kind = config["condition"]
                 if kind in GROUPS:
-                    children = await self._compile(hass, config["conditions"], rule)
+                    children = await self._compile(
+                        hass, config["conditions"], rule, in_or=in_or or kind == "or"
+                    )
                     checker = GROUPS[kind](hass, children)
                     await checker.async_setup()
                 else:
-                    checker = await self._leaf(hass, config, rule)
+                    checker = await self._leaf(hass, config, rule, in_or)
                 pending.callback(checker.async_unload)
                 checks.append(checker)
             require(checks, "Aucune condition active")
             pending.pop_all()
         return checks
 
-    async def _leaf(self, hass, config, rule):
+    async def _leaf(self, hass, config, rule, in_or):
         kind = config["condition"]
         require(
             kind != "trigger",
@@ -401,6 +420,7 @@ class Conditions:
             require(attr in (None, "target"), "Attribut de planning inconnu")
             rule.slot = True
             rule.target |= attr == "target"
+            rule.requires_target |= attr == "target" and not in_or
             ids.remove(INTERNAL)
         self.entities.update(ids)
         for entity in ids:

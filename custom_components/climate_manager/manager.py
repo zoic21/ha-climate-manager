@@ -43,16 +43,20 @@ def valid_memory(record, strategy):
 
     target = strategy.valid_command
 
+    if "echo" in record or "until" in record:
+        if not (
+            target(record.get("echo"))
+            and type(record.get("until")) in (int, float)
+            and 0 <= record["until"] < 1e11
+        ):
+            return False
+        record = {k: v for k, v in record.items() if k not in ("echo", "until")}
+        if not record:
+            return True
     if not target(record.get("order")):
         return False
     if record.keys() == {"order"}:
         return True
-    if record.keys() == {"order", "echo", "until"}:
-        return (
-            target(record["echo"])
-            and type(record["until"]) in (int, float)
-            and 0 <= record["until"] < 1e11
-        )
     keys = {"order", "before", "sent", "step", "previous"}
     return (
         keys <= record.keys() <= keys | {"intermediate"}

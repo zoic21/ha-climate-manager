@@ -673,6 +673,13 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .rule-settings details[open] summary small{display:none}
 .rule-settings .fields{display:grid;gap:10px;padding-bottom:12px}
 .rule-settings .fields .row{align-items:flex-start}
+.rule-delay{display:grid;grid-template-columns:min(44%,154px) 1fr;align-items:center;gap:14px}
+.rule-choices{display:grid;gap:8px}
+.rule-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px);cursor:pointer;font-weight:500;line-height:1.4}
+.rule-option input{flex:none;accent-color:var(--primary-color);width:19px;height:19px;margin:0}
+.rule-option small{display:block;font-weight:400;margin-top:2px}
+.rule-option:has(:checked){border-color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 7%,transparent)}
+.rule-option:has(:focus-visible){outline:2px solid var(--primary-color);outline-offset:2px}
 .rule-settings .exceptions{border-top:1px solid var(--divider-color);padding-top:4px}
 .exceptions .row{gap:4px}
 .rule-settings .exceptions .row{align-items:center}
@@ -2064,6 +2071,16 @@ class ClimateManagerPanel extends HTMLElement {
     return [scope, labels.size === 1 ? [...labels][0] : labels.size && "Consignes par pièce",
       rule.minimum && "Minimum"].filter(Boolean).join(" · ");
   }
+  minimumSetting(rule) {
+    if ("return_entity" in rule && !rule.minimum) return null;
+    const help = note("Sans autre consigne, le thermostat conserve son réglage s’il est déjà plus élevé.");
+    help.hidden = !rule.minimum;
+    const input = this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (value) => {
+      rule.minimum = value;
+      help.hidden = !value;
+    });
+    return el("div", "", input, help);
+  }
   commonTargets(rule) {
     const { rooms } = this.config;
     const group = profileGroup(rule, rooms);
@@ -2115,7 +2132,7 @@ class ClimateManagerPanel extends HTMLElement {
             (exceptions.length ? " (" + exceptions.length + ")" : "")), add),
         exceptions.length ? el("ha-list-nav", "", ...exceptions.map(item)) : null,
       ),
-      this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => { rule.minimum = v; }),
+      this.minimumSetting(rule),
     ];
   }
   commonException(rule, group, room) {
@@ -2240,6 +2257,8 @@ class ClimateManagerPanel extends HTMLElement {
         toggle.closest("ha-list-item-button").classList.toggle("inactive", !enabled);
         this.notice.hidden = !this.conflict;
         this.changed();
+        const header = this.main.querySelector(".room-settings");
+        if (header) header.replaceWith(this.roomHeader(this.config.rooms[this.index]));
       });
     });
     return toggle;
@@ -2304,42 +2323,69 @@ class ClimateManagerPanel extends HTMLElement {
       details.open = expanded === title;
       details.ontoggle = () => {
         if (!details.isConnected) return;
-        if (details.open) expanded = title;
-        else {
+        if (details.open) {
+          expanded = title;
+          if (details.querySelector(".rule-delay,.rule-choices"))
+            details.scrollIntoView({ block: "nearest" });
+        } else {
           if (expanded === title) expanded = null;
           value.textContent = summary();
         }
       };
       return details;
     };
-    const delays = () => {
-      const help = note("");
-      const explain = () => {
-        help.hidden = !rule.deactivation;
-        help.textContent = rule.deactivation
-          ? "Si une donnée manque, la règle reste active au maximum " + rule.deactivation + " min." : "";
-      };
-      const delay = (label, key) =>
-        field(label, rule[key] ?? 0, (v) => {
+    const timing = () => {
+      const hold = note("");
+      const delay = (label, key, description) => {
+        const help = note("");
+        const explain = () => {
+          help.textContent = description(rule[key]);
+          hold.hidden = !rule.deactivation;
+          hold.textContent = rule.deactivation
+            ? "Si la règle est déjà active, ce choix prend effet après " + rule.deactivation + " min sans donnée." : "";
+        };
+        explain();
+        const input = field(label, rule[key] ?? 0, (v) => {
           if (v === 0 || v === "") delete rule[key];
           else rule[key] = v;
           explain();
-        }, { type: "number", inputSuffix: "min", placeholder: "0", min: 0, max: 1440, step: 1 });
-      explain();
-      return section("Délais et indisponibilité", "mdi:timer-outline", "var(--primary-color)",
-        () => [
-          !rule.activation && !rule.deactivation && "Aucun délai",
-          rule.activation && "Activation " + rule.activation + " min",
-          rule.deactivation && "Désactivation " + rule.deactivation + " min",
-          rule.required && "Suspension si donnée manquante",
-        ].filter(Boolean).join(" · "),
-        el("div", "times", delay("Activation", "activation"), delay("Désactivation", "deactivation")),
-        help,
-        this.pick("Si une condition est indisponible", rule.required ? "pause" : "skip", [
-          ["skip", "Passer à la règle suivante"],
-          ["pause", "Suspendre l’envoi des consignes"],
-        ], (value) => { rule.required = value === "pause"; }, true, "list"),
+        }, { type: "number", inputSuffix: "min", noSpinButtons: true, placeholder: "0", min: 0, max: 1440, step: 1 });
+        return el("div", "rule-delay", input, help);
+      };
+      const skip = "Passer à la règle suivante";
+      const pause = "Suspendre l’envoi des consignes";
+      const option = (required, title, description) => {
+        const radio = el("input");
+        Object.assign(radio, { type: "radio", name: "missing-data", checked: !!rule.required === required });
+        radio.onchange = () => { rule.required = required; };
+        return el("label", "rule-option", radio, el("span", "", title, el("small", "", description)));
+      };
+      const choices = el("div", "rule-choices",
+        option(false, skip, "Les autres règles et le planning prennent le relais."),
+        option(true, pause, "Le thermostat garde sa consigne jusqu’au retour de la donnée."),
       );
+      choices.role = "radiogroup";
+      choices.ariaLabel = "Si une condition ne peut pas être vérifiée";
+      return [
+        section("Délais", "mdi:timer-outline", "var(--primary-color)",
+          () => [
+            !rule.activation && !rule.deactivation && "Aucun délai",
+            rule.activation && "Activation " + rule.activation + " min",
+            rule.deactivation && "Désactivation " + rule.deactivation + " min",
+          ].filter(Boolean).join(" · "),
+          delay("Activation", "activation", (minutes) => minutes
+            ? "Si les conditions restent réunies pendant " + minutes + " min."
+            : "Dès que toutes les conditions sont réunies."),
+          delay("Désactivation", "deactivation", (minutes) => minutes
+            ? "Si les conditions ne sont plus réunies pendant " + minutes + " min."
+            : "Dès qu’une condition cesse d’être remplie."),
+        ),
+        section("Donnée indisponible", "mdi:help-circle-outline", "var(--primary-color)",
+          () => rule.required ? pause : skip,
+          choices, hold,
+          rule.return_entity ? note("Sans date de retour valide, la règle est toujours ignorée.") : null,
+        ),
+      ];
     };
     const setTarget = (v) => {
       if (typeof v === "number") {
@@ -2364,11 +2410,9 @@ class ClimateManagerPanel extends HTMLElement {
           ) : section("Consigne", "mdi:thermometer", "var(--orange-color, #ff9800)",
             () => ruleTarget(r, rule),
             this.target(r, rule.profil || rule.temperature, setTarget),
-            this.selector("Utiliser comme minimum", { boolean: {} }, !!rule.minimum, (v) => {
-              rule.minimum = v;
-            }),
+            this.minimumSetting(rule),
           ),
-          delays(),
+          ...timing(),
         ),
       ],
       () => {

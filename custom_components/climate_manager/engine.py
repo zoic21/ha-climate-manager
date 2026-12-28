@@ -150,8 +150,9 @@ class Rules:
                         due = stamp + rule.get(key, 0) * 60
                     if stamp >= due:
                         active, due = matched, None
-                    elif not preview:
-                        deadlines.append(due)
+                    else:
+                        if not preview:
+                            deadlines.append(due)
                         if matched:
                             code = ACTIVATING
                         elif code == UNAVAILABLE:
@@ -243,7 +244,7 @@ class Planner:
 
     def _check_contacts(self, get_state, stamp, deadlines, status) -> Decision | None:
         """Track every contact, even when another one already stops heating."""
-        if not self.room["contacts"] and not status["error"]:
+        if not self.room["contacts"]:
             return None
         opening, closing = [], []
         opened = None
@@ -327,7 +328,7 @@ class Planner:
         upcoming,
         common,
     ):
-        """Apply an early setpoint without advancing the live slot or its rules."""
+        """Return the automatic reference and any temporary early setpoint."""
         room = self.room
         stamp = now.timestamp()
         change, following = upcoming
@@ -342,19 +343,19 @@ class Planner:
                 or following is None
                 or decision.base_target is None
             ):
-                return decision
+                return decision, None
             due = change.timestamp()
             # A slot inside the spring clock jump may never run at all.
             if due <= stamp or datetime.fromtimestamp(due, now.tzinfo) != change:
-                return decision
+                return decision, None
         limit = room.get("preheat_max", 2) * 3600
         window = max(limit, room["advance"] * 3600) if vacation else limit
         if stamp < due - window:
             deadlines.append(due - window)
-            return decision
+            return decision, None
 
         if not vacation and self.common.select(get_state, following, stamp):
-            return decision
+            return decision, None
         current = decision
         if vacation:
             # Use the slot at arrival. Fixed advance is only a fallback.
@@ -362,10 +363,15 @@ class Planner:
                 datetime.fromtimestamp(due, now.tzinfo), get_state, preview=True
             )
             following = arrival[0]
+            if following is None:
+                # Without an arrival target only the fixed advance can apply.
+                return decision, None
             base = resolve(room["profiles"], common["target"])
+            fallback_base = self.base
+            self.base = (common.get("origin", "common"), base[1])
             current = self.strategy.decide(
                 room["profiles"],
-                common.get("origin", "common"),
+                self.base[0],
                 *base,
                 match,
                 None,
@@ -373,28 +379,30 @@ class Planner:
             )
 
         profile, target = resolve(room["profiles"], following)
-        if target is None or target <= current.base_target:
-            return current
+        if target <= current.base_target:
+            return current, None
         rule = self.local.select(get_state, following, stamp)
         if rule:
             future = self.strategy.decide(
                 room["profiles"], "schedule", profile, target, rule, None
             )
             if future.base_target != target:
-                return current
+                return current, None
         deadlines.append((int(stamp) // 300 + 1) * 300)
         info = predict(room, stamp, due, target, vacation, limit)
         status["preheat"] = info
         if info["state"] == "unavailable":
-            return decision
-        if vacation:
-            self.base = (common.get("origin", "common"), base[1])
+            if vacation:
+                self.base = fallback_base
+            return decision, None
         if info["state"] == "planned":
             deadlines.append(info["start"])
         if info["state"] in ("ready", "active"):
-            return Decision("preheat", profile, target, self.strategy.command(target))
+            return current, Decision(
+                "preheat", profile, target, self.strategy.command(target)
+            )
         # During a vacation the fixed fallback and the learned lead never add up.
-        return current
+        return current, None
 
     def evaluate(self, now, get_state, forced=None, predict=None, stop=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
@@ -439,8 +447,6 @@ class Planner:
         }
         common = self.common.select(get_state, slot, stamp, deadlines)
         self.common_name = common["nom"] if common else None
-        if self.common.missing:
-            status["error"] = "Donnée de règle commune indisponible"
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
             self.local.delays.clear()
@@ -451,6 +457,7 @@ class Planner:
         self.closed = bool(room["contacts"] and not status["error"])
         profile, target = resolve(profiles, slot)
         source, name = "schedule", None
+        only_minimum = slot is None
         if common:
             key = common["target"]
             back = self.common.back
@@ -460,34 +467,43 @@ class Planner:
                 if stamp >= start:
                     key, source = None, "anticipation"
             if key is not None:
+                only_minimum = only_minimum and common.get("minimum")
                 candidate, value = resolve(profiles, key)
                 if not common.get("minimum") or target is None or value > target:
                     profile, target = candidate, value
                     source, name = common.get("origin", "common"), common["nom"]
         self.base = (source, target)
-        match = self.local.select(get_state, slot, stamp, deadlines)
-        if self.local.missing and not status["error"]:
-            status["error"] = "Condition de la pièce indisponible"
+        if self.common.missing:
+            # Keep the timers of higher priority common rules running.
+            self.local.delays.clear()
+            self.local.codes = []
+        else:
+            match = self.local.select(get_state, slot, stamp, deadlines)
+        if self.common.missing or self.local.missing:
+            status["error"] = status["error"] or (
+                "Donnée de règle commune indisponible"
+                if self.common.missing
+                else "Condition de la pièce indisponible"
+            )
             Decision("pending").publish(status)
             return status, slot, min(deadlines)
         decision = self.strategy.decide(
             profiles, source, profile, target, match, forced, name
         )
-        # A manual adjustment can itself interrupt anticipation. Compare the
-        # resolved schedule and rules, independently of temporary thermal leads.
-        if not status["error"]:
-            # A known gap differs from an unavailable automatic reference.
-            self.auto_target = (
-                "gap" if decision.source == "gap" else decision.base_target
-            )
+        fixed_target = forced is not None or (match and not match.get("minimum"))
         if (
-            room.get("preheat")
-            and predict
-            and not status["error"]
-            and forced is None
-            and (not match or match.get("minimum"))
+            only_minimum
+            and not fixed_target
+            and decision.base_target is not None
+            and (actual := self.strategy.reported(get_state(room["climate"])))
+            and actual["hvac_mode"] == self.strategy.mode
+            and actual["temperature"] > decision.base_target
         ):
-            decision = self._preheat(
+            # A floor alone must never turn a free interval into a setback.
+            decision = Decision("gap")
+        early = None
+        if room.get("preheat") and predict and not status["error"] and not fixed_target:
+            decision, early = self._preheat(
                 now,
                 get_state,
                 predict,
@@ -498,6 +514,14 @@ class Planner:
                 (change, following),
                 common,
             )
+        # A manual adjustment can itself interrupt anticipation. Compare the
+        # resolved schedule and rules, independently of temporary thermal leads.
+        if not status["error"]:
+            self.auto_target = (
+                "gap" if decision.source == "gap" else decision.base_target
+            )
+        if early is not None:
+            decision = early
         if (
             room.get("prestop")
             and stop
@@ -552,6 +576,17 @@ def manual_hold(memory, now, duration, auto_target):
     }, until
 
 
+def _late_echo(memory, now):
+    """Remember only a cancelled order's value and original confirmation limit."""
+    if "sent" in memory:
+        until = memory["sent"] + CHECKS[-1]
+        if now < until:
+            return {"echo": memory["order"], "until": until}
+    if now < memory.get("until", 0):
+        return {"echo": memory["echo"], "until": memory["until"]}
+    return {}
+
+
 def control(
     memory, actual, status, now, resume=False, *, duration="next", auto_target=None
 ):
@@ -564,11 +599,10 @@ def control(
     # End the previous order, including its retries. A free interval has no
     # expected valve setting against which to detect a manual override.
     if status.get("source") == "gap" and not memory.get("manual"):
-        return {}, None, None
+        echo = _late_echo(memory, now)
+        return echo, None, echo.get("until")
     old = memory.get("order")
     pending = "sent" in memory
-    # A → B → A before B was acknowledged. A is already reported, so no
-    # replacement order was sent. Only B is a possible echo until its original deadline.
     watching = "until" in memory and now < memory["until"]
     divergent = (
         actual is not None
@@ -586,7 +620,7 @@ def control(
         )
     )
     if resume and (not pending or divergent):
-        memory, old, pending, watching = {}, None, False, False
+        memory, old, pending = {}, None, False
     elif divergent or memory.get("manual"):
         hold, until = manual_hold(memory, now, duration, auto_target)
         if hold is not None:
@@ -617,20 +651,19 @@ def control(
         if actual != target and elapsed < 1800:
             status["error"] = "Ordre non confirmé après 120 s"
             return memory, None, memory["sent"] + 1800
+    echo = _late_echo(memory, now)
+    if echo.get("echo") == target:
+        echo = {}
     if actual == target:
-        if watching and old == target:
-            return memory, None, memory["until"]
-        if pending and old != target and now < memory["sent"] + CHECKS[-1]:
-            until = memory["sent"] + CHECKS[-1]
-            return {"order": target, "echo": old, "until": until}, None, until
-        return {"order": target}, None, None
+        return {"order": target, **echo}, None, echo.get("until")
     return (
         {
             "order": target,
             "before": actual,
-            "previous": old if pending else None,
+            "previous": None,
             "sent": now,
             "step": 0,
+            **echo,
         },
         target,
         now + CHECKS[0],

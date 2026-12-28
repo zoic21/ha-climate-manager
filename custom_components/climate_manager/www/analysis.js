@@ -1162,7 +1162,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
       const code = codes[j],
         match = code === outcome.match || code === outcome.deactivating || code === outcome.held;
       const shared = !!item.targets;
-      const applied = match && (variant || (shared ? s.analysis.base[0] !== "schedule" : s.source === "rule"));
+      const applied = match && (variant || (shared
+        ? s.source !== "gap" && s.analysis.base[0] !== "schedule"
+        : s.source === "rule"));
       const label = code === outcome.activating ? "Activation en attente"
         : code === outcome.noReturn ? "Aucun retour prévu"
         : code === outcome.held ? "Maintenue"
@@ -1208,7 +1210,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
           text.setAttribute("aria-label", result + " · " + text.textContent);
           data.append(el("div", "outcome", sign, text, skipped ? note(result) : null));
         });
-        if (match && !variant) {
+        if (match && !variant && item.minimum && s.source === "gap") {
+          data.append(note("La consigne du thermostat est déjà supérieure au minimum."));
+        } else if (match && !variant) {
           const target = shared ? item.targets[room.id] : item.profil || item.temperature;
           const action = item.minimum ? "Minimum" : target === null ? "Planning"
             : typeof target === "string" ? profile(target) : "Température fixe";
@@ -1335,7 +1339,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
         body.push(checks("Variantes", room.plans.slice(1), a.variants, t, a.standard, s, true));
       if (a.base && a.common && common.length)
         body.push(checks("Règles communes", common, a.common, t, a.slot, s, false));
-      if (a.base && local.length)
+      if (a.base && local.length && a.rules?.length)
         body.push(checks("Règles par ordre de priorité", local, a.rules, t, a.slot, s, false));
       if (a.base && (!a.common || !common.length) && !local.length)
         body.push(el("div", "checks", note(sources[s.source] || name(s))));
