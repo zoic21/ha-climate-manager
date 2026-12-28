@@ -2488,12 +2488,20 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await browser.close()
 
 
+async def switch_rule_editor(drawer, label):
+    header = drawer.locator("ha-dialog-header")
+    menu = header.get_by_role("button", name="Options de l’éditeur de règle")
+    await expect(menu).to_be_in_viewport(ratio=1)
+    await menu.click()
+    await header.locator("ha-dropdown-item").filter(has_text=label).click()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
 async def test_migrated_conditions(
     climate_server, monkeypatch, engine, width, tmp_path
 ):
-    """An upgraded rule remains editable in both native and JSON views."""
+    """An upgraded rule remains editable in native, JSON and YAML views."""
     from custom_components.climate_manager.formats import upgrade_config
 
     hass, entry, url = climate_server
@@ -2551,6 +2559,17 @@ async def test_migrated_conditions(
         await expect(drawer.locator(".conditions .cm-content")).to_contain_text(mode)
         await drawer.get_by_role("button", name="Éditeur Home Assistant").click()
         await expect(native).to_have_count(2)
+        await switch_rule_editor(drawer, "Modifier en YAML")
+        content = drawer.locator(".rule-yaml .cm-content")
+        await expect(content).to_contain_text("value_template: |-")
+        await expect(content).to_contain_text(entity)
+        await drawer.screenshot(path=tmp_path / "migrated-yaml.png")
+        await content.click()
+        await page.keyboard.press("Control+Home")
+        await page.keyboard.insert_text("# Vacances\n")
+        await switch_rule_editor(drawer, "Modifier visuellement")
+        await expect(native).to_have_count(2)
+        await expect(native.first).to_contain_text("Avant la date de retour")
         delays = drawer.locator("summary").filter(has_text="Délais")
         await delays.click()
         rows = drawer.locator(".rule-delay")
@@ -2957,5 +2976,106 @@ async def test_drag_rules(climate_server, monkeypatch, width):
             assert clock["x"] + clock["width"] <= label["x"]
             assert label["x"] + label["width"] <= amount["x"] + 1
         await fits(panel, editing=False)
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_path):
+    """Edit a common rule and create a local rule without touching the live config."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    common = {
+        "nom": "Éco",
+        "conditions": [
+            {"condition": "state", "entity_id": "switch.plug_0", "state": "on"}
+        ],
+        "targets": {"room_0": "home", "room_1": 18.5},
+        "profile_group": {"profile": "Confort", "rooms": ["room_0"]},
+        "deactivation": 3,
+    }
+    await manager.replace(0, {"rooms": rooms, "common_rules": [common]})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            has_touch=width < 600,
+            is_mobile=width < 600,
+            service_workers="block",
+            locale="fr-FR",
+        )
+        page.set_default_timeout(10000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url, path="/config")
+        drawer = panel.locator(".drawer")
+        yaml_editor = drawer.locator("ha-code-editor.rule-yaml")
+        content = yaml_editor.locator(".cm-content")
+        name = drawer.get_by_role("textbox", name="Nom de la règle")
+        validate = drawer.get_by_role("button", name="Valider", exact=True)
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+
+        async def replace(text):
+            await content.click()
+            await page.keyboard.press("Control+a")
+            await page.keyboard.insert_text(text)
+            await expect(content).to_contain_text(text.splitlines()[0])
+
+        await panel.locator(".common-rules .rule-list ha-list-item-button").click()
+        await name.fill("Congés")
+        await switch_rule_editor(drawer, "Modifier en YAML")
+        await expect(content).to_contain_text("nom: Congés")
+        await expect(content).to_contain_text("room_1: 18.5")
+        await fits(panel)
+        await drawer.screenshot(path=tmp_path / "rule-yaml.png")
+        await replace("nom: [incomplet")
+        await validate.click()
+        await expect(drawer.locator("ha-alert")).to_contain_text("YAML invalide")
+        await expect(content).to_contain_text("incomplet")
+        await replace("nom: Test\nnom: Doublon")
+        await switch_rule_editor(drawer, "Modifier visuellement")
+        await expect(drawer.locator("ha-alert")).to_contain_text("Clé YAML en double")
+        await expect(content).to_contain_text("Doublon")
+        assert manager.revision == 1
+        updated = dict(common, nom="Absence", activation=2)
+        await replace(yaml.safe_dump(updated, allow_unicode=True, sort_keys=False))
+        await switch_rule_editor(drawer, "Modifier visuellement")
+        await expect(name).to_have_value("Absence")
+        await validate.click()
+        await expect(save).to_be_visible()
+        assert manager.config["common_rules"] == [common]
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config["common_rules"] == [updated]
+
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await panel.locator(".profiles-view .comparison-row").first.click()
+        await panel.get_by_role("button", name="Ajouter une règle").click()
+        await switch_rule_editor(drawer, "Modifier en YAML")
+        await expect(content).to_contain_text("Nouvelle règle")
+        await switch_rule_editor(drawer, "Modifier visuellement")
+        await expect(name).to_have_value("Nouvelle règle")
+        await switch_rule_editor(drawer, "Modifier en YAML")
+        local = {
+            "nom": "Lecture",
+            "conditions": common["conditions"],
+            "profil": "night",
+            "activation": 7,
+        }
+        await replace(yaml.safe_dump(local, allow_unicode=True, sort_keys=False))
+        await validate.click()
+        await expect(save).to_be_visible()
+        assert manager.revision == 2
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config["rooms"][0]["rules"] == [*rooms[0]["rules"], local]
+        assert manager.config["common_rules"] == [updated]
         assert not errors
         await browser.close()

@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
-from .config_yaml import MAX_BYTES, export_yaml, preview
+from .config_yaml import MAX_BYTES, export_rule, export_yaml, preview, preview_rule
 from .const import DOMAIN, device_key
 from .formats import API_VERSION
 from .learning import SIGNAL
@@ -112,6 +112,7 @@ def register(hass):
         probatio.Required("room_id"): str,
         probatio.Required("revision"): int,
     }
+    yaml_input = probatio.All(str, probatio.Length(max=MAX_BYTES))
     for action, fields in {
         "get": {},
         "reset_learning": learning_fields,
@@ -125,8 +126,12 @@ def register(hass):
             probatio.Optional("auto_target"): probatio.Any(int, float),
         },
         "export": {},
-        "import": {
-            probatio.Required("yaml"): probatio.All(str, probatio.Length(max=MAX_BYTES))
+        "import": {probatio.Required("yaml"): yaml_input},
+        "export_rule": {probatio.Required("rule"): dict},
+        "import_rule": {
+            probatio.Required("yaml"): yaml_input,
+            probatio.Required("rooms"): [dict],
+            probatio.Optional("room_id"): str,
         },
     }.items():
         handler = ws.async_response(handle)
@@ -227,7 +232,7 @@ async def handle(hass, connection, msg):
                 command = manager.ctrl.manual_command(
                     msg["room_id"], msg["temperature"], msg.get("auto_target")
                 )
-            else:
+            elif action in ("get", "save", "mode"):
                 if action == "save":
                     await manager.replace(msg["revision"], msg["config"])
                 elif action == "mode":
@@ -255,6 +260,16 @@ async def handle(hass, connection, msg):
                 context=connection.context(msg),
             )
             result = None
+        elif action == "export_rule":
+            result = {
+                "yaml": await hass.async_add_executor_job(export_rule, msg["rule"])
+            }
+        elif action == "import_rule":
+            result = {
+                "rule": await preview_rule(
+                    hass, msg["yaml"], msg["rooms"], msg.get("room_id")
+                )
+            }
         elif action == "export":
             result = {"yaml": await hass.async_add_executor_job(export_yaml, config)}
         elif action == "import":

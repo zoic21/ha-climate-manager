@@ -348,3 +348,50 @@ config:
 def test_invalid_yaml(text):
     with pytest.raises(ValueError):
         _parse(text)
+
+
+@pytest.mark.asyncio
+async def test_rule_yaml_is_admin_only_and_never_applies_a_draft(climate_server):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    draft = room(0)
+    draft["profiles"]["new"] = {"name": "Cinéma", "temperature": 20, "tolerance": 0}
+    rule = {
+        "nom": "Cinéma",
+        "conditions": [
+            {"condition": "state", "entity_id": "switch.plug_0", "state": "on"}
+        ],
+        "profil": "new",
+    }
+    viewer = SimpleNamespace(is_admin=False)
+    args = {"rooms": [draft], "room_id": draft["id"]}
+    for kind, fields in [
+        ("export_rule", {"rule": rule}),
+        ("import_rule", {**args, "yaml": "nom: Règle"}),
+    ]:
+        with pytest.raises(Unauthorized):
+            await request(hass, kind, user=viewer, **fields)
+    text = (await request(hass, "export_rule", rule=rule))["yaml"]
+    assert yaml.safe_load(text) == rule
+    assert (await request(hass, "import_rule", yaml=text, **args)) == {"rule": rule}
+    for invalid in (
+        "nom: [",
+        "nom: !include test.yaml",
+        "nom: &alias Test",
+        text + "nom: Doublon",
+        text.replace("profil: new", "profil: missing"),
+        text.replace("condition: state", "condition: trigger"),
+        text + "activation: -1",
+        text + "temperature: .nan",
+        "- nom: Liste",
+    ):
+        with pytest.raises(ValueError, match="invalid_config"):
+            await request(hass, "import_rule", yaml=invalid, **args)
+    with pytest.raises(ValueError, match="invalid_config"):
+        await request(hass, "import_rule", yaml=text, rooms=rooms)
+    with pytest.raises(ValueError, match="Pièce inconnue"):
+        await request(hass, "import_rule", yaml=text, rooms=rooms, room_id="unknown")
+    assert manager.config == {"rooms": rooms, "common_rules": []}
+    assert manager.revision == 1

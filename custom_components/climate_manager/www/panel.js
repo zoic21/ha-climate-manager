@@ -445,6 +445,7 @@ ha-dropdown-item{padding:10px 16px;--mdc-icon-size:20px}
 ha-dialog{--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto;overflow-wrap:anywhere}
 ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
 ha-code-editor{--code-editor-max-height:50vh}
+.drawer .rule-yaml{--code-editor-max-height:65dvh;min-width:0}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
 ha-card.compact{gap:0;align-self:stretch;padding:18px 18px 4px;box-shadow:0 2px 6px #00000005;line-height:1.35}
 .page.overview-only{padding-bottom:var(--safe-area-inset-bottom,0px)}
@@ -1627,9 +1628,9 @@ class ClimateManagerPanel extends HTMLElement {
   // The open form owns a local copy. Only validating it updates the global draft.
   openDetail(title, fields, apply, options = {}) {
     if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, options));
-    const { drawer = this.tab !== 2, expanded = false, secondaryAction } = options;
+    const { drawer = this.tab !== 2, expanded = false } = options;
     const opener = this.shadowRoot.activeElement;
-    this.detail = { title, fields, apply, scroll: this.page.scrollTop, drawer, expanded, opener, secondaryAction };
+    this.detail = { title, fields, apply, scroll: this.page.scrollTop, drawer, expanded, opener, ...options };
     if (!drawer) this.page.scrollTop = 0;
     this.render();
   }
@@ -1645,8 +1646,10 @@ class ClimateManagerPanel extends HTMLElement {
     if (before !== subject()) this.changed();
     return true;
   }
-  closeDetail({ accept = false, removed = false } = {}) {
-    if (!this.detail) return;
+  async closeDetail({ accept = false, removed = false } = {}) {
+    const detail = this.detail;
+    if (!detail) return;
+    if (accept && detail.beforeAccept && (!await detail.beforeAccept() || detail !== this.detail)) return;
     const { scroll, opener } = this.detail;
     const controls = "ha-list-item-button,ha-button,ha-icon-button";
     const position = [...this.main.querySelectorAll(controls)].indexOf(opener);
@@ -2229,9 +2232,66 @@ class ClimateManagerPanel extends HTMLElement {
     const rules = common ? this.config.common_rules : r.rules;
     i ??= rules.length;
     const creating = i === rules.length;
-    const rule = creating
+    let rule = creating
       ? { nom: "Nouvelle règle", conditions: [], minimum: false, ...(common ? { targets: {} } : { profil: firstProfile(r) }) }
       : structuredClone(rules[i]);
+    let yaml = null, original, pending = false;
+    const label = el("span", "", "Modifier en YAML");
+    const headerAction = dropdown(iconButton("Options de l’éditeur de règle", "dots-vertical"), [
+      [label, () => convert(false), "mdi:playlist-edit"],
+    ]);
+    headerAction.placement = "bottom-end";
+    const convert = async (accept) => {
+      if (pending || this.errors.size) return false;
+      if (accept && yaml === null) return true;
+      const detail = this.detail, body = this.drawer.body;
+      pending = body.inert = true;
+      try {
+        if (yaml === null) {
+          const result = await this.call("export_rule", { rule });
+          if (detail !== this.detail) return false;
+          original = yaml = result.yaml;
+        } else {
+          // A new, incomplete rule can still switch back without changes.
+          if (accept || yaml !== original) {
+            const result = await this.call("import_rule", {
+              yaml,
+              // Only the main plan is needed for room validation. Skip unrelated conditions.
+              rooms: (common ? this.config.rooms : [r]).map(({ rules, plans, ...room }) =>
+                ({ ...room, plans: [plans[0]] })),
+              ...(common ? {} : { room_id: r.id }),
+            });
+            if (detail !== this.detail) return false;
+            rule = result.rule;
+          }
+          if (accept) return true;
+          this.jsonEditors.delete(rule);
+          yaml = null;
+        }
+        label.textContent = yaml === null ? "Modifier en YAML" : "Modifier visuellement";
+        this.render();
+        body.scrollTop = 0;
+        return true;
+      } catch (e) {
+        if (detail === this.detail) this.message(e.message || "Impossible de convertir la règle.");
+        return false;
+      } finally {
+        pending = body.inert = false;
+      }
+    };
+    const yamlEditor = () => {
+      const editor = this.code(yaml, (value) => {
+        if (!editor.isConnected || value === yaml) return;
+        yaml = value;
+        if (!this.conflict) this.notice.hidden = true;
+        this.changed();
+      });
+      editor.className = "rule-yaml";
+      editor.ariaLabel = "Règle en YAML";
+      editor.linewrap = true;
+      editor.autocompleteEntities = true;
+      return editor;
+    };
     let expanded;
     const section = (title, glyph, color, summary, ...fields) => {
       const value = el("small", "", summary());
@@ -2323,7 +2383,7 @@ class ClimateManagerPanel extends HTMLElement {
     };
     this.openDetail(
       (creating ? "Ajouter une règle" : "Modifier la règle") + (common ? " commune" : ""),
-      () => [
+      () => yaml !== null ? [yamlEditor()] : [
         field("Nom de la règle", rule.nom, (v) => (rule.nom = v), {
           required: true,
           maxLength: 100,
@@ -2355,7 +2415,7 @@ class ClimateManagerPanel extends HTMLElement {
         else rules[i] = rule;
       },
       {
-        expanded: true,
+        expanded: true, headerAction, beforeAccept: () => convert(true),
         secondaryAction: creating ? null : button("Supprimer", () => {
           rules.splice(i, 1);
           this.closeDetail({ removed: true });

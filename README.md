@@ -96,6 +96,12 @@ Pour gérer une absence prolongée, placez la règle **Vacances** avant la règl
 
 **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
+### Modifier une règle en YAML
+
+Ouvrez une règle commune ou une règle de pièce, puis choisissez **⋮ → Modifier en YAML** en haut à droite du volet. Le texte reprend la règle entière, y compris les changements déjà saisis dans le formulaire. Vous pouvez aussi partir d’une nouvelle règle.
+
+Choisissez **⋮ → Modifier visuellement** pour revenir au formulaire ou **Valider** pour placer la règle dans le brouillon. En cas d’erreur, le texte reste ouvert pour correction. Seul **Enregistrer** applique le brouillon. Les commentaires et la mise en forme du YAML ne sont pas conservés.
+
 ### Activation et ordre des règles
 
 Dans **Configuration → Règles communes** et **Pièces → Règles**, l’interrupteur à droite permet de désactiver ou de réactiver une règle. Une règle désactivée reste modifiable et conserve sa place dans la liste.

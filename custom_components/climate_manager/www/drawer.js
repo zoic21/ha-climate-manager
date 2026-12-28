@@ -96,6 +96,10 @@ export function mountDrawer(panel, { el, iconButton }) {
   title.slot = "title";
   const header = el("ha-dialog-header", "", close, title);
   header.setAttribute("show-border", "");
+  if (panel.detail.headerAction) {
+    panel.detail.headerAction.slot = "actionItems";
+    header.append(panel.detail.headerAction);
+  }
   const handle = el("div", "resize");
   handle.tabIndex = 0;
   handle.role = "separator";

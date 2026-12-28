@@ -4,7 +4,7 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 
 ## Droits d’accès
 
-Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `learning`, `recalculate_learning` et `reset_learning` exigent une session administrateur.
+Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `import_rule`, `export_rule`, `learning`, `recalculate_learning` et `reset_learning` exigent une session administrateur.
 
 Pour les autres comptes, `get`, `subscribe` et la réponse de `mode` contiennent uniquement `version`, `revision`, `startup_until`, `rooms` et `status`. Le serveur filtre les pièces selon le droit de lecture du thermostat et les sondes selon leurs propres droits. Chaque carte de `rooms` contient les informations nécessaires à l’affichage, dont `can_control` et, en Auto, la frise active `today` du jour local. Relire `get` au changement de jour. Ni `config` ni `analysis` ne sont transmis.
 
@@ -21,6 +21,8 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
+| `climate_manager/export_rule` | `rule` (objet) | Renvoyer dans `yaml` une seule règle, même en cours de création, sans enveloppe de configuration. |
+| `climate_manager/import_rule` | `yaml` (chaîne UTF-8, 1 Mio au maximum), `rooms` (pièces du brouillon), `room_id` (chaîne, facultatif) | Vérifier la règle avec les profils du brouillon et renvoyer `rule` sans écriture. Omettre `room_id` pour une règle commune. Pour une règle locale, fournir la pièce concernée et son identifiant. |
 | `climate_manager/save` | `revision` (entier), `config` (objet complet) | Remplacer la configuration. Les pièces actives peuvent recevoir une nouvelle consigne. |
 | `climate_manager/mode` | `room_id` (chaîne), `manual` (booléen) | Suspendre le suivi automatique avec `true`, ou reprendre avec `false`. Le pilotage global reste indépendant. |
 | `climate_manager/manual_temperature` | `room_id` (chaîne), `revision` (entier), `temperature` (nombre en °C), `auto_target` (nombre en °C, en Auto uniquement) | Régler le thermostat et passer la pièce en Manuel sans modifier la configuration ni le mode de chauffage. |
