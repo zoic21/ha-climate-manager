@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.9
+
+- L’anticipation intelligente s’applique uniquement aux créneaux du planning. La date de retour et l’avance fixe par pièce disparaissent des réglages. Une règle commune active suspend l’anticipation. Les statistiques d’anticipation conservent les essais du planning et excluent les anciens retours de vacances. L’apprentissage thermique des pièces est conservé.
+- Les règles existantes conservent leur priorité, leurs profils, leurs exceptions et leurs délais. Chaque date configurée devient une condition Home Assistant **Avant la date de retour**, modifiable dans la règle. Une date passée ou indisponible rend cette condition fausse. La vérification se fait à la minute et à chaque changement de l’entité. Le délai **Arrêter après** s’applique aussi à cette condition.
+- Si les règles **Vacances** à 15 °C et **Absent** à 16 °C se suivent, la consigne passe directement à 16 °C à la fin des vacances si le mode **Absent** est toujours actif.
+- Le stockage v8 conserve une sauvegarde de la configuration précédente (`.v7.bak` depuis la dev.8). Les exports YAML v4 et v5 restent importables. Les nouveaux exports utilisent le format v6 et le panneau utilise l’API v8.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.8
 
 - Dans **Analyse**, après une baisse de consigne, Climate Manager estime l’heure d’arrivée même si certaines tranches de refroidissement manquent. Il utilise la vitesse médiane de la pièce pour ces seules tranches et indique **Confiance faible**. Une vitesse mesurée à zéro ou une température extérieure supérieure ou égale à la cible empêchent toujours la prévision.
