@@ -85,7 +85,7 @@ Déplier **Consigne**, choisir **Température fixe** à 19 °C et cocher **Utili
 
 Sur une plage libre sans autre consigne, le minimum de 19 °C relève une vanne réglée à 17 °C et laisse une vanne réglée à 21 °C en l’état. Si le planning demande explicitement 18 °C, la consigne retenue est 19 °C dans les deux cas.
 
-Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Activation** sur 5 minutes et **Désactivation** sur 10 minutes. La règle doit rester vraie pendant 5 minutes pour agir, puis fausse pendant 10 minutes pour cesser d’agir. Un changement inverse annule le décompte. Chaque délai vaut 0 par défaut (effet immédiat).
+Pour éviter les bascules autour du seuil, déplier **Délais** et régler **Appliquer après** sur 5 minutes et **Arrêter après** sur 10 minutes. En mode Présent, si l’humidité dépasse 65 % à 8 h et reste au-dessus du seuil, la règle s’applique à 8 h 05. Si l’humidité redescend sous le seuil à 8 h 30, la règle reste active jusqu’à 8 h 40. Si elle remonte au-dessus du seuil dès 8 h 32, le décompte est annulé et la règle continue de s’appliquer. À 0 minute, le changement est immédiat.
 
 Une donnée indisponible ne peut jamais activer la règle. Si elle était déjà active, le délai de désactivation limite son maintien. Une mesure à nouveau valide qui remplit les conditions annule ce délai. Les protections des fenêtres restent prioritaires. Renommer la pièce ou modifier une autre pièce conserve l’échéance si les paramètres communs restent identiques. Le décompte repart de zéro après un redémarrage, un rechargement ou une interruption de l’évaluation par une ouverture prioritaire ou une autre règle.
 

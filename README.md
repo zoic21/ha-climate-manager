@@ -98,7 +98,7 @@ Dans **Configuration → Règles communes** et **Pièces → Règles**, l’inte
 
 Faites glisser la poignée numérotée à gauche de la règle. Au clavier, sélectionnez la ligne et utilisez **Alt + ↑** ou **Alt + ↓**. Chaque liste se lit de haut en bas. Cliquez sur **Enregistrer** pour appliquer le nouvel ordre et les changements d’activation.
 
-Dans **Délais**, indiquez combien de minutes les conditions doivent rester réunies pour activer la règle ou cesser de l’être pour la désactiver. La valeur 0 donne un effet immédiat.
+Les **Délais** permettent d’ignorer les changements trop courts. Par exemple, avec **Appliquer après** à 5 min, une absence de 2 min ne déclenche pas la règle. Avec **Arrêter après** à 10 min, un retour de 2 min ne l’interrompt pas. Chaque délai à 0 donne un effet immédiat. La date de retour programmée reste prioritaire.
 
 Dans **Donnée indisponible**, choisissez entre **Passer à la règle suivante** (par défaut) et **Suspendre l’envoi des consignes** jusqu’au retour de la donnée. Pour une règle déjà active, le délai de désactivation s’applique d’abord. Les délais des règles plus prioritaires continuent de s’écouler.
 

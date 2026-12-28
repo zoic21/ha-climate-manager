@@ -673,7 +673,10 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .rule-settings details[open] summary small{display:none}
 .rule-settings .fields{display:grid;gap:10px;padding-bottom:12px}
 .rule-settings .fields .row{align-items:flex-start}
-.rule-delay{display:grid;grid-template-columns:min(44%,154px) 1fr;align-items:center;gap:14px}
+.rule-delay{display:grid;grid-template-columns:1fr min(42%,144px);align-items:center;gap:12px}
+.rule-delay .trigger{font-weight:500;line-height:1.35;margin-bottom:3px}
+.delay-example{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-radius:var(--ha-border-radius-lg,12px);background:color-mix(in srgb,var(--primary-color) 7%,transparent);line-height:1.45;font-size:var(--ha-font-size-s,13px)}
+.delay-example ha-icon{flex:none;color:var(--primary-color);--mdc-icon-size:18px}
 .rule-choices{display:grid;gap:8px}
 .rule-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px);cursor:pointer;font-weight:500;line-height:1.4}
 .rule-option input{flex:none;accent-color:var(--primary-color);width:19px;height:19px;margin:0}
@@ -2336,21 +2339,32 @@ class ClimateManagerPanel extends HTMLElement {
     };
     const timing = () => {
       const hold = note("");
-      const delay = (label, key, description) => {
-        const help = note("");
-        const explain = () => {
-          help.textContent = description(rule[key]);
-          hold.hidden = !rule.deactivation;
-          hold.textContent = rule.deactivation
-            ? "Si la règle est déjà active, ce choix prend effet après " + rule.deactivation + " min sans donnée." : "";
-        };
-        explain();
+      const start = note(""), end = note(""), example = el("span");
+      const explain = () => {
+        const { activation, deactivation } = rule;
+        start.textContent = activation
+          ? "La règle s’applique après " + activation + " min sans interruption."
+          : "La règle s’applique immédiatement.";
+        end.textContent = deactivation
+          ? "La règle reste active " + deactivation + " min avant de s’arrêter."
+          : "La règle s’arrête immédiatement.";
+        example.textContent = !activation && !deactivation
+          ? "Avec 5 min de délai, un changement de 2 min est ignoré."
+          : "Si la situation s’inverse avant la fin du délai, le décompte est annulé.";
+        if (rule.return_entity && deactivation)
+          example.textContent += " La règle s’arrête au plus tard à la date de retour.";
+        hold.hidden = !deactivation;
+        hold.textContent = deactivation
+          ? "Si la règle est déjà active, ce choix prend effet après " + deactivation + " min sans donnée." : "";
+      };
+      explain();
+      const delay = (key, label, trigger, help) => {
         const input = field(label, rule[key] ?? 0, (v) => {
           if (v === 0 || v === "") delete rule[key];
           else rule[key] = v;
           explain();
         }, { type: "number", inputSuffix: "min", noSpinButtons: true, placeholder: "0", min: 0, max: 1440, step: 1 });
-        return el("div", "rule-delay", input, help);
+        return el("div", "rule-delay", el("div", "", el("div", "trigger", trigger), help), input);
       };
       const skip = "Passer à la règle suivante";
       const pause = "Suspendre l’envoi des consignes";
@@ -2368,17 +2382,13 @@ class ClimateManagerPanel extends HTMLElement {
       choices.ariaLabel = "Si une condition ne peut pas être vérifiée";
       return [
         section("Délais", "mdi:timer-outline", "var(--primary-color)",
-          () => [
-            !rule.activation && !rule.deactivation && "Aucun délai",
-            rule.activation && "Activation " + rule.activation + " min",
-            rule.deactivation && "Désactivation " + rule.deactivation + " min",
-          ].filter(Boolean).join(" · "),
-          delay("Activation", "activation", (minutes) => minutes
-            ? "Si les conditions restent réunies pendant " + minutes + " min."
-            : "Dès que toutes les conditions sont réunies."),
-          delay("Désactivation", "deactivation", (minutes) => minutes
-            ? "Si les conditions ne sont plus réunies pendant " + minutes + " min."
-            : "Dès qu’une condition cesse d’être remplie."),
+          () => !rule.activation && !rule.deactivation ? "Début et fin immédiats" : [
+            rule.activation ? "Début après " + rule.activation + " min" : "Début immédiat",
+            rule.deactivation ? "Fin après " + rule.deactivation + " min" : "Fin immédiate",
+          ].join(" · "),
+          delay("activation", "Appliquer après", "Quand les conditions sont réunies", start),
+          delay("deactivation", "Arrêter après", "Quand elles ne le sont plus", end),
+          el("div", "delay-example", icon("mdi:lightbulb-outline"), example),
         ),
         section("Donnée indisponible", "mdi:help-circle-outline", "var(--primary-color)",
           () => rule.required ? pause : skip,
