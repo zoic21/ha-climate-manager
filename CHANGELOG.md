@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.3.0-dev.8
+
+- Dans **Analyse**, après une baisse de consigne, Climate Manager estime l’heure d’arrivée même si certaines tranches de refroidissement manquent. Il utilise la vitesse médiane de la pièce pour ces seules tranches et indique **Confiance faible**. Une vitesse mesurée à zéro ou une température extérieure supérieure ou égale à la cible empêchent toujours la prévision.
+- Pendant le refroidissement, la fiche de la pièce et son infobulle masquent les conseils de chauffe sur les derniers 0,5 °C. Le pilotage et les mesures apprises restent inchangés.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.7
 
 - Dans **Règles communes → Retour programmé**, vous pouvez choisir la date de retour dès que la liste apparaît. **Appliquer** s’active dès le premier choix et prend bien en compte la nouvelle date si vous modifiez un retour existant.
