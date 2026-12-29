@@ -17,9 +17,12 @@ from .conditions import (
     UNAVAILABLE,
     Conditions,
     common_rules,
+    vacation_for,
 )
 from .const import DOMAIN
 from .strategy import STRATEGIES, Command, Decision, resolve
+from .thermal import HORIZON, MINUTE
+from .vacation import GRACE, Trip, current_trip, return_time
 
 CHECKS = (30, 90, 120)
 RETRIES = (180, 300, 600)
@@ -148,6 +151,9 @@ class Planner:
         self.room = room
         self.strategy = STRATEGIES[room["strategy"]]
         self.shared = common_rules(config, room)
+        self.vacation = vacation_for(config, room)
+        self.trip = None
+        self.return_until = None
         self.conditions = Conditions()
         self.common = Rules(self.conditions.common)
         self.local = Rules(self.conditions.rules)
@@ -158,7 +164,7 @@ class Planner:
         # Share observations across entry reloads, not across rooms with
         # different delays for the same sensor.
         self.contacts = hass.data.setdefault(_CONTACTS, defaultdict(Contact))
-        await self.conditions.prepare(hass, room, self.shared)
+        await self.conditions.prepare(hass, room, self.shared, self.vacation)
         self.uses_standard = any(test.slot for _, test in self.conditions.variants)
         self.weeks = {p["name"]: Week(p["week"]) for p in room["plans"]}
         # A trace references positions in this exact set of rules, even across
@@ -171,10 +177,11 @@ class Planner:
         ]
         self.local_definition = sha256(json_bytes(definitions)).hexdigest()[:20]
         self.definition = self.local_definition
-        if self.shared:
-            self.definition = sha256(
-                json_bytes([self.local_definition, self.shared])
-            ).hexdigest()[:20]
+        if self.shared or self.vacation:
+            inputs = [self.local_definition, self.shared]
+            if self.vacation:
+                inputs.append(self.vacation)
+            self.definition = sha256(json_bytes(inputs)).hexdigest()[:20]
         self.entities = self.conditions.entities | {
             room["climate"],
             *room["contacts"],
@@ -280,11 +287,77 @@ class Planner:
                 change, following = boundary, next_slots[0]
         return plan, slot, change, following
 
+    def _common(self, now, get_state, slot, predict, status, deadlines):
+        """Vacations replace only the common-rule layer for participating rooms."""
+        stamp = now.timestamp()
+        self.return_until = None
+        settings = self.vacation
+        due = return_time(get_state(settings["return_entity"])) if settings else None
+        if due is not None:
+            self.trip = current_trip(
+                self.trip, due, stamp, self.conditions.vacation, get_state, slot
+            )
+        if due is None or not self.trip or self.trip.phase == "done":
+            common, missing = self.common.select(get_state, slot, stamp, deadlines)
+            self.common_name = common["nom"] if common else None
+            return common, missing
+
+        self.common.hold = None
+        self.common.codes = []
+        if stamp >= due:
+            self.return_until = due + GRACE
+            deadlines.append(self.return_until)
+            self.common_name = "Retour de vacances"
+            return None, False
+
+        deadlines.append(due)
+        target = settings["target"]
+        origin = "vacation"
+        auto = settings["advance"] == "auto"
+        start = due - (HORIZON if auto else settings["advance"] * MINUTE)
+        if stamp < start:
+            deadlines.append(start)
+        elif target is not None:
+            # Preview the actual arrival slot, even across midnight or another variant.
+            at = datetime.fromtimestamp(due, now.tzinfo)
+            arrival = self._plan(at, get_state, preview=True)[1][0]
+            if arrival is not None:
+                origin, target = self._return_target(
+                    arrival, stamp, predict, status, deadlines
+                )
+        self.common_name = "Vacances" if origin == "vacation" else "Retour de vacances"
+        return {"nom": self.common_name, "origin": origin, "target": target}, False
+
+    def _return_target(self, arrival, stamp, predict, status, deadlines):
+        away = self.vacation["target"]
+        due = self.trip.due
+        origin = "return"
+        if self.vacation["advance"] == "auto":
+            profiles = self.room["profiles"]
+            _, target = resolve(profiles, arrival)
+            _, current = resolve(profiles, away)
+            if (
+                predict
+                and target > current
+                and self._forecast(
+                    predict, stamp, due, target, HORIZON, status, deadlines
+                )
+            ):
+                origin = "preheat"
+            elif self.trip.phase != "return":
+                return "vacation", away
+            else:
+                # A warmer reading or a restart cannot send a returning room back to Vacances.
+                status.pop("preheat", None)
+        self.trip = Trip(due, "return")
+        return origin, arrival
+
     def _allows_lead(self, get_state, following, due, status, *, heating):
         """Use known hold deadlines at the boundary, with current external inputs."""
-        common, blocked = self.common.select(get_state, following, due)
-        if blocked or common:
-            return False
+        if not self.return_until or due >= self.return_until:
+            common, blocked = self.common.select(get_state, following, due)
+            if blocked or common:
+                return False
         local, blocked = self.local.select(get_state, following, due)
         if blocked or not local:
             return not blocked
@@ -316,14 +389,17 @@ class Planner:
         if not self._allows_lead(get_state, following, due, status, heating=True):
             return None
         profile, target = status["next_profile"], status["next_target"]
+        if self._forecast(predict, stamp, due, target, limit, status, deadlines):
+            return Decision("preheat", profile, target, self.strategy.command(target))
+        return None
+
+    def _forecast(self, predict, stamp, due, target, limit, status, deadlines):
         deadlines.append((int(stamp) // 300 + 1) * 300)
-        info = predict(room, stamp, due, target, limit)
+        info = predict(self.room, stamp, due, target, limit)
         status["preheat"] = info
         if info["state"] == "planned":
             deadlines.append(info["start"])
-        if info["state"] in ("ready", "active"):
-            return Decision("preheat", profile, target, self.strategy.command(target))
-        return None
+        return info["state"] in ("ready", "active")
 
     def evaluate(self, now, get_state, forced=None, predict=None, stop=None):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
@@ -366,8 +442,9 @@ class Planner:
             "contact": None,
             "window": None,
         }
-        common, common_missing = self.common.select(get_state, slot, stamp, deadlines)
-        self.common_name = common["nom"] if common else None
+        common, common_missing = self._common(
+            now, get_state, slot, predict, status, deadlines
+        )
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
             self.local.hold = None
@@ -377,7 +454,7 @@ class Planner:
 
         self.closed = bool(room["contacts"] and not status["error"])
         profile, target = resolve(profiles, slot)
-        source, name = "schedule", None
+        source, name = "schedule", self.common_name if self.return_until else None
         only_minimum = slot is None
         if common and common["target"] is not None:
             only_minimum = only_minimum and common.get("minimum")
@@ -416,8 +493,18 @@ class Planner:
         # A manual adjustment can itself interrupt anticipation. Compare the
         # resolved schedule and rules, independently of temporary thermal leads.
         if not status["error"]:
+            reference = decision
+            if source in ("preheat", "return"):
+                # The actual transition out of Vacances occurs at the return time.
+                reference = self.strategy.decide(
+                    profiles,
+                    "vacation",
+                    *resolve(profiles, self.vacation["target"]),
+                    match,
+                    forced,
+                )
             self.auto_target = (
-                "gap" if decision.source == "gap" else decision.base_target
+                "gap" if reference.source == "gap" else reference.base_target
             )
         # A local minimum in a free interval is not a scheduled setpoint.
         scheduled_change = (

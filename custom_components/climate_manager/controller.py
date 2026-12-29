@@ -146,6 +146,16 @@ class Controller:
         self._blocked = set()
         self.startup_until = None
 
+    def inherit_trips(self, previous, kept):
+        for key in kept:
+            planner, old = self.planners[key], previous.planners[key]
+            if (
+                planner.vacation
+                and old.vacation
+                and (planner.vacation["return_entity"] == old.vacation["return_entity"])
+            ):
+                planner.trip = old.trip
+
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
         self._last_valve = previous._last_valve
@@ -155,6 +165,7 @@ class Controller:
             # Editing disabled rules must not restart a minimum duration.
             if (
                 planner.shared == old.shared
+                and planner.vacation == old.vacation
                 and local_rules(planner.room) == local_rules(old.room)
                 and all(
                     planner.room.get(k) == old.room.get(k)
@@ -480,6 +491,7 @@ class Controller:
             state = self.hass.states.get
             strategy = planner.strategy
             learning = self.learning if self.enabled else None
+            previous_trip = planner.trip
             status, _, deadline = planner.evaluate(
                 now,
                 state,
@@ -565,7 +577,7 @@ class Controller:
             if self._waiting and key == next(iter(self._waiting)):
                 deadline = min(deadline, self._next_send)
             self._arm(key, deadline)
-            if memory != previous:
+            if memory != previous or planner.trip != previous_trip:
                 await finish_mutation(
                     self._commit_cycle(
                         key, status, actual, stamp, previous, memory, send, resume

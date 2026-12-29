@@ -4,7 +4,7 @@ import json
 
 import yaml
 
-from .conditions import Conditions, common_rules, require
+from .conditions import Conditions, common_rules, require, vacation_for
 from .formats import YAML_VERSION, upgrade_config
 from .validation import validate
 
@@ -124,6 +124,8 @@ async def _check_conditions(hass, draft):
     for room in draft["rooms"]:
         checks = Conditions()
         try:
-            await checks.prepare(hass, room, common_rules(draft, room))
+            await checks.prepare(
+                hass, room, common_rules(draft, room), vacation_for(draft, room)
+            )
         finally:
             checks.close()

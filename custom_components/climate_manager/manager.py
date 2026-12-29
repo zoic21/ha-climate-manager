@@ -15,6 +15,7 @@ from .controller import Controller, finish_mutation
 from .engine import RETRIES
 from .formats import API_VERSION, STORAGE_VERSION, read_storage
 from .strategy import STRATEGIES
+from .vacation import Trip
 from .validation import validate
 
 
@@ -216,6 +217,11 @@ class Manager:
         self.memory = memory
         self.revision = state["revision"]
         self._make_controller()
+        trips = state.get("trips", {})
+        if not isinstance(trips, dict) or not trips.keys() <= rooms.keys():
+            raise ValueError("État des vacances invalide")
+        for key, row in trips.items():
+            self.ctrl.planners[key].trip = Trip.restore(row)
         self.ctrl.enabled = state["enabled"]
         self.ctrl.forced = forced
         if state is not original:
@@ -298,6 +304,9 @@ class Manager:
                 # The controller replaces journal records, never edits them in place.
                 "memory": self.memory.copy(),
             }
+            trips = {k: list(p.trip) for k, p in self.ctrl.planners.items() if p.trip}
+            if trips:
+                state["trips"] = trips
             _store_journal(state)
             await finish_mutation(
                 self.hass.async_add_executor_job(
@@ -371,7 +380,10 @@ class Manager:
         validate(config)
         if config == self.config:
             return
-        if all(self.config[k] == config[k] for k in config.keys() - {OUTDOOR}):
+        if all(
+            self.config.get(k) == config.get(k)
+            for k in (self.config.keys() | config.keys()) - {OUTDOOR}
+        ):
             # Observation sensors never change the controller or its pending orders.
             await finish_mutation(
                 self._save_edit({**config, "rooms": self.config["rooms"]})
@@ -401,6 +413,7 @@ class Manager:
         stopped = self.ctrl
         self.config = candidate.config
         self.ctrl = candidate
+        candidate.inherit_trips(stopped, kept)
         candidate.enabled = stopped.enabled
         candidate.forced = {
             k: v
@@ -420,6 +433,7 @@ class Manager:
             await candidate.async_stop()
             self.config, self.memory, self.revision = previous
             self._make_controller()
+            self.ctrl.inherit_trips(stopped, old)
             self.ctrl.enabled = stopped.enabled
             self.ctrl.forced = stopped.forced
             self.ctrl.inherit_holds(stopped, old)

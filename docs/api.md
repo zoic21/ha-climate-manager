@@ -204,7 +204,7 @@ L’import valide les réglages, les conditions locales et les règles communes 
 - `delay` exprime le délai des contacts en minutes entières de 0 à 60.
 - `manual_duration` est facultatif. La valeur `"next"` (par défaut) conserve le Manuel jusqu’au prochain changement de température automatique après arbitrage des règles et du profil forcé, avant les avances thermiques. La valeur `"indefinite"` attend une reprise explicite. Un entier strictement positif indique une durée en minutes depuis le dernier réglage manuel. Une modification de durée s’applique à la dérogation en cours.
 - `prestop` est un booléen facultatif désactivé par défaut. Il autorise la baisse anticipée du planning de 30 minutes au maximum, indépendamment de `preheat`.
-- Deux clés facultatives par pièce configurent l’anticipation de la chauffe. `preheat` est un booléen désactivé par défaut. `preheat_max` est une durée en heures, de 0,5 à 4 par demi-heure, avec 2 par défaut. L’anticipation concerne uniquement les créneaux du planning. En l’absence d’estimation fiable, la consigne change à l’heure prévue.
+- Deux clés facultatives par pièce configurent l’anticipation de la chauffe. `preheat` est un booléen désactivé par défaut. `preheat_max` est une durée en heures, de 0,5 à 4 par demi-heure, avec 2 par défaut. Ces deux réglages concernent uniquement les créneaux du planning. En l’absence d’estimation fiable, la consigne change à l’heure prévue.
 - Chaque pièce représente une zone. Le champ `strategy` est obligatoire. Seule la stratégie `heating` est disponible. La V1 refuse toute stratégie inconnue avant d’activer la pièce.
 - Chaque pièce possède au moins un profil. Sa clé est stable. Les créneaux, les règles, les conditions sur `schedule.internal` et les forçages utilisent cette clé. Pour renommer un profil, changer uniquement `name`. Le nom est unique dans la pièce sans distinction de casse (1 à 100 caractères, sans espaces en début ou fin). Les clés `fixed`, `off`, `__proto__`, `prototype` et `constructor` sont réservées.
 - En chauffage, `temperature` vaut de 10 à 25 °C par pas de 0,5 °C et `tolerance` vaut zéro en V1.
@@ -213,6 +213,23 @@ L’import valide les réglages, les conditions locales et les règles communes 
 - Les limites de créneaux sont des minutes locales de 0 à 1 440. Trier les créneaux par début croissant, sans chevauchement. Le début est inclus et la fin exclue. Dans l’exemple, le lundi de 7 h à 9 h suit Confort. Le samedi de 10 h à midi vise 19,5 °C. Le dimanche de 14 h à 18 h suit un créneau Éco explicite. Les intervalles vides laissent la consigne du planning à `null`.
 - Dans une règle locale, `profil` désigne une clé de profil. Pour une valeur fixe, utiliser `temperature` et omettre `profil`. Le champ facultatif `min_duration` fixe la durée minimale de la règle en minutes entières de 0 à 1 440 (0 par défaut). Avec `minimum: true`, la règle maintient toute consigne déjà supérieure.
 - Les règles locales acceptent aussi les booléens `enabled` (vrai par défaut) et `required` (faux par défaut). Une règle désactivée conserve sa position sans créer d’abonnement. Si une condition est indisponible, `required: true` suspend l’envoi des consignes à la fin du maintien éventuel. Sinon, le moteur passe à la règle suivante.
+
+## Mode vacances
+
+Le champ facultatif `config.vacation` contient les réglages du mode vacances. Omettez ce champ pour retirer le mode.
+
+```json
+{
+  "return_entity": "input_datetime.retour",
+  "conditions": [{"condition": "state", "entity_id": "input_select.mode_maison", "state": "Absent"}],
+  "advance": "auto",
+  "targets": {"atelier": "vacances"}
+}
+```
+
+`return_entity` désigne un `input_datetime` qui fournit la date et l’heure. Une date manquante ou invalide laisse les règles habituelles s’appliquer. La liste `conditions` peut être vide. `advance` accepte `"auto"` ou une avance fixe de 0 à 1 440 minutes entières. Les champs `targets` et `profile_group` suivent la convention des règles communes.
+
+Une pièce ayant commencé ses vacances avant la date de retour reprend le planning à cette échéance. Ses règles communes restent suspendues jusqu’à la première condition fausse ou au plus tard 4 h après le retour prévu. L’état du séjour est conservé localement, en dehors de l’export YAML.
 
 ## Règles communes
 
@@ -287,7 +304,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 
 Quand `source` vaut `gap`, la pièce reste en Auto sans ordre à envoyer. Les champs `command`, `target` et `profile` valent `null`. La consigne du thermostat reste dans `actual`.
 
-Les autres origines possibles sont `schedule`, `common`, `night`, `away`, `vacation`, `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
+Les autres origines possibles sont `schedule`, `common`, `night`, `away`, `vacation`, `return` (consigne anticipée du retour), `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
 
 ## Diagnostic et historique
 

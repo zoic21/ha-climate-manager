@@ -655,7 +655,9 @@ class Learning:
                         **self.comfort[key].summary(),
                         "plan": self.plans.get(key),
                     }
-                    if self.rooms[key].get("preheat") or self.comfort[key].rows
+                    if self.rooms[key].get("preheat")
+                    or self.comfort[key].rows
+                    or self.plans.get(key)
                     else None
                 )
             result[key] = data
@@ -669,7 +671,11 @@ class Learning:
         self.loading.discard(key)
         self.recalculating.discard(key)
         self.backfill.pop(key, None)
-        if self.rooms[key].get("preheat") or self.rooms[key].get("prestop"):
+        if (
+            self.rooms[key].get("preheat")
+            or self.rooms[key].get("prestop")
+            or self.manager.ctrl.planners[key].vacation
+        ):
             await self.manager.ctrl.async_recalculate(key)
         self.sample([key], dt_util.utcnow().timestamp())
         await self.store.async_save(self.data())

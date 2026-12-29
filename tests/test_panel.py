@@ -3492,3 +3492,110 @@ async def test_manual_service_error_keeps_reported_mode_and_target(
         await expect(card.locator(".mode")).to_have_text("Auto")
         await expect(message).to_have_count(0)
         await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_vacation_editor(climate_server, monkeypatch, engine, width, tmp_path):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    for r in rooms:
+        r["rules"] = []
+        r["profiles"]["idle"]["name"] = "Vacances"
+    entity = "input_datetime.retour"
+    due = datetime.fromtimestamp(time.time() + 86400, ZoneInfo("Europe/Paris"))
+    hass.states.async_set(
+        entity,
+        due.strftime("%Y-%m-%d %H:%M:%S"),
+        {
+            "friendly_name": "Retour maison",
+            "has_date": True,
+            "has_time": True,
+            "timestamp": due.timestamp(),
+        },
+    )
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            has_touch=width < 600,
+            is_mobile=width < 600,
+            locale="fr-FR",
+            service_workers="block",
+        )
+        page.set_default_timeout(10000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url, path="/config")
+        drawer = panel.locator(".drawer")
+        open_settings = panel.get_by_role("button", name="Configurer le mode vacances")
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        validate = drawer.get_by_role("button", name="Valider", exact=True)
+        await open_settings.click()
+        await expect(
+            drawer.get_by_role("button", name="Ajouter une condition")
+        ).to_be_visible()
+        await select_entity(
+            drawer.locator("ha-entity-picker"), "Retour maison", mobile=width < 600
+        )
+        profile, advance = (
+            drawer.locator("ha-select").first,
+            drawer.locator("ha-select").last,
+        )
+        await profile.click()
+        await profile.get_by_text("Vacances", exact=True).last.click()
+        exceptions = drawer.locator(".exceptions")
+        await exceptions.get_by_role("button", name="Ajouter une exception").click()
+        await exceptions.locator("ha-dropdown-item").filter(has_text="Bureau 1").click()
+        dialog = panel.locator("ha-dialog")
+        await dialog.get_by_text("Ne pas appliquer", exact=True).click()
+        await dialog.get_by_role("button", name="Choisir").click()
+        await expect(exceptions).to_contain_text("Ne pas appliquer")
+        await advance.click()
+        await advance.get_by_text("Fixe", exact=True).last.click()
+        await drawer.get_by_role("spinbutton", name="Avance (min)").fill("90")
+        await fits(panel)
+        await page.screenshot(path=tmp_path / "vacation.png")
+        await validate.click()
+        await expect(save).to_be_visible()
+        assert "vacation" not in manager.config
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config["vacation"] == {
+            "return_entity": entity,
+            "advance": 90,
+            "conditions": [],
+            "targets": {"room_0": "idle"},
+            "profile_group": {"profile": "Vacances", "rooms": ["room_0"]},
+        }
+        assert manager.ctrl.status["room_0"]["source"] == "vacation"
+        assert manager.ctrl.status["room_1"]["source"] == "schedule"
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
+        await open_settings.click()
+        await expect(
+            drawer.get_by_role("spinbutton", name="Avance (min)")
+        ).to_have_value("90")
+        await advance.click()
+        await advance.get_by_text("Automatique", exact=True).last.click()
+        await expect(
+            drawer.get_by_text("Chaque pièce anticipe", exact=False)
+        ).to_be_visible()
+        await validate.click()
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config["vacation"]["advance"] == "auto"
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
+        await open_settings.click()
+        await drawer.get_by_role("button", name="Supprimer", exact=True).click()
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert "vacation" not in manager.config
+        assert not errors
+        await browser.close()

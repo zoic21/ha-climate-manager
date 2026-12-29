@@ -263,6 +263,18 @@ def common_rules(config, room):
     return items
 
 
+def vacation_for(config, room):
+    settings = config.get("vacation")
+    if not settings or room["id"] not in settings["targets"]:
+        return None
+    return {
+        "conditions": settings["conditions"],
+        "return_entity": settings["return_entity"],
+        "advance": settings["advance"],
+        "target": settings["targets"][room["id"]],
+    }
+
+
 class Conditions:
     """Prepare native checkers once, sharing the controller's indexed state listener."""
 
@@ -278,16 +290,23 @@ class Conditions:
         self.variants = []
         self.rules = []
         self.common = []
+        self.vacation = []
         self._cleanup = ExitStack()
 
     def close(self):
         self._cleanup.close()
 
-    async def prepare(self, hass, room, common=()):
+    async def prepare(self, hass, room, common=(), vacation=None):
+        if vacation:
+            self.entities.add(vacation["return_entity"])
         try:
             for items, dest in (
                 (room["plans"][1:], self.variants),
                 (common, self.common),
+                (
+                    [vacation] if vacation and vacation["conditions"] else [],
+                    self.vacation,
+                ),
                 (local_rules(room), self.rules),
             ):
                 for item in items:

@@ -18,6 +18,7 @@ const sources = {
   night: "Mode nuit",
   away: "Absence",
   vacation: "Vacances",
+  return: "Retour de vacances",
   preheat: "Chauffe anticipée",
   prestop: "Baisse anticipée",
   window: "Fenêtre ouverte",
@@ -415,7 +416,7 @@ h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{fon
 .row>ha-selector,.row>ha-input{flex:1 1 152px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;align-items:start}
 ha-card,article,.conditions{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
-ha-card{padding:20px}article{padding:14px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px)}
+ha-card.vacation{padding:6px}ha-card{padding:20px}article{padding:14px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px)}
 main>ha-card,main>.row,main>.grid,main>ha-alert{margin-bottom:16px}
 main>ha-alert{display:block}
 .notice-action{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
@@ -1547,7 +1548,7 @@ class ClimateManagerPanel extends HTMLElement {
     const source = s.rule || sources[s.source] || "À enregistrer";
     const name = s.profile_name || (s.profile && profile(r, s.profile));
     const caption = contact && s.target === "off" ? s.window.name
-      : s.source === "schedule" && name ? name
+      : s.source === "schedule" && name && !s.rule ? name
       : name && name !== source ? name + " · " + source : source;
     const reason = row(
       !paused && s.manual && s.manual_until
@@ -1728,7 +1729,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.render();
   }
   applyDetail() {
-    const subject = () => JSON.stringify(this.tab === 4 ? this.config.common_rules : this.config.rooms[this.index]);
+    const subject = () => JSON.stringify(this.tab === 4 ? this.sharedSettings() : this.config.rooms[this.index]);
     const before = subject();
     const error = this.detail.apply();
     if (error) {
@@ -1787,7 +1788,7 @@ class ClimateManagerPanel extends HTMLElement {
   temperature(title, n, set) {
     return field(title, n, set, { type: "number", ...climateRange, required: true });
   }
-  conditions(item, compact = false) {
+  conditions(item, compact = false, title = "Conditions") {
     const list = Array.isArray(item.conditions) ? item.conditions : [item.conditions];
     const toggle = [
       this.jsonEditors.has(item) ? "Éditeur Home Assistant" : "Éditeur JSON",
@@ -1856,7 +1857,7 @@ class ClimateManagerPanel extends HTMLElement {
     });
     if (item.targets) {
       return el("div", "conditions", row(
-        el("h3", "spacer", "Conditions"),
+        el("h3", "spacer", title),
         iconButton(toggle[0], "code-json", toggle[1]),
       ), editor);
     }
@@ -2094,6 +2095,10 @@ class ClimateManagerPanel extends HTMLElement {
       },
     );
   }
+  sharedSettings() {
+    const { common_rules, vacation } = this.config;
+    return vacation ? [...common_rules, vacation] : common_rules;
+  }
   profileUses(r, id) {
     // A profile may also be referenced by a native condition on the internal schedule.
     const uses = (item) => {
@@ -2107,9 +2112,9 @@ class ClimateManagerPanel extends HTMLElement {
       return Object.values(item).some(uses);
     };
     const labels = [];
-    for (const rule of this.config.common_rules) {
+    for (const rule of this.sharedSettings()) {
       if (Object.hasOwn(rule.targets, r.id) && (rule.targets[r.id] === id || uses(rule.conditions)))
-        labels.push("Règle commune · " + rule.nom);
+        labels.push(rule === this.config.vacation ? "Mode vacances" : "Règle commune · " + rule.nom);
     }
     if (r.plans.some((p) => p.week.some((day) => day.some((slot) => slot.target === id))))
       labels.push("Créneaux du planning");
@@ -2145,7 +2150,7 @@ class ClimateManagerPanel extends HTMLElement {
         const key = id ?? newProfileId(r, name);
         if (id) Object.assign(r.profiles[id], { name, temperature: value });
         else r.profiles[key] = heatingProfile(name, value);
-        for (const rule of this.config.common_rules) {
+        for (const rule of this.sharedSettings()) {
           const group = rule.profile_group;
           if (!group?.profile || !group.rooms.includes(r.id)) continue;
           if (rule.targets[r.id] === key && profileKey(name) !== profileKey(group.profile)) {
@@ -2180,7 +2185,7 @@ class ClimateManagerPanel extends HTMLElement {
     });
     return el("div", "", input, help);
   }
-  commonTargets(rule) {
+  commonTargets(rule, allowMinimum = true) {
     const { rooms } = this.config;
     const group = profileGroup(rule, rooms);
     const members = new Set(group.rooms);
@@ -2231,7 +2236,7 @@ class ClimateManagerPanel extends HTMLElement {
             (exceptions.length ? " (" + exceptions.length + ")" : "")), add),
         exceptions.length ? el("ha-list-nav", "", ...exceptions.map(item)) : null,
       ),
-      this.minimumSetting(rule),
+      allowMinimum ? this.minimumSetting(rule) : null,
     ];
   }
   commonException(rule, group, room) {
@@ -2344,6 +2349,51 @@ class ClimateManagerPanel extends HTMLElement {
     wrapper.handleSelector = ".rule-handle";
     wrapper.addEventListener("item-moved", ({ detail }) => move(detail.oldIndex, detail.newIndex));
     return wrapper;
+  }
+  vacationEditor() {
+    const saved = this.config.vacation;
+    const settings = saved ? structuredClone(saved)
+      : { return_entity: "", conditions: [], targets: {}, advance: "auto" };
+    let minutes = settings.advance === "auto" ? 120 : settings.advance;
+    const fields = () => {
+      const auto = settings.advance === "auto";
+      const date = this.selector("Date et heure de retour",
+        { entity: { filter: { domain: "input_datetime" } } }, settings.return_entity || undefined,
+        (id) => { settings.return_entity = id || ""; }, true);
+      return [
+        date,
+        this.conditions(settings, true, "Conditions facultatives"),
+        el("div", "rule-settings", el("div", "fields",
+          el("h3", "", "Pièces et consignes"), ...this.commonTargets(settings, false),
+        )),
+        el("div", "rule-settings", el("div", "fields",
+          this.pick("Anticipation du retour", auto ? "auto" : "fixed",
+            [["auto", "Automatique"], ["fixed", "Fixe"]], (value) => {
+              settings.advance = value === "auto" ? "auto" : minutes;
+              this.render();
+            }),
+          auto ? note("Chaque pièce anticipe jusqu’à 4 h selon son apprentissage. Sans estimation fiable, elle attend l’heure du retour.")
+            : field("Avance (min)", minutes, (value) => { settings.advance = minutes = value; },
+              { type: "number", min: 0, max: 1440, step: 1, required: true }),
+          note("La consigne visée est celle du planning à l’arrivée. Les règles communes reprennent dès la fin des conditions ou au plus tard 4 h après le retour prévu."),
+        )),
+      ];
+    };
+    this.openDetail("Mode vacances", fields, () => {
+      if (!settings.return_entity) return "Choisissez une date et une heure de retour.";
+      const attrs = this.ha.states[settings.return_entity]?.attributes;
+      if (attrs?.has_date === false || attrs?.has_time === false)
+        return "Choisissez une entité avec une date et une heure.";
+      if (!Object.keys(settings.targets).length && !settings.profile_group?.rooms.length)
+        return "Choisissez au moins une pièce.";
+      this.config.vacation = settings;
+    }, {
+      expanded: true,
+      secondaryAction: saved ? button("Supprimer", () => {
+        delete this.config.vacation;
+        this.closeDetail({ removed: true });
+      }, deleteIcon) : null,
+    });
   }
   ruleEditor(r, i) {
     const common = !r;
@@ -2660,11 +2710,14 @@ class ClimateManagerPanel extends HTMLElement {
             "Retirer " + r.name + " et ses plannings ?",
             "Le thermostat conservera son réglage.",
             () => {
-              for (const rule of this.config.common_rules) {
+              for (const rule of this.sharedSettings()) {
                 delete rule.targets[r.id];
                 const group = rule.profile_group;
                 if (group) group.rooms = group.rooms.filter((key) => key !== r.id);
-                if (!Object.keys(rule.targets).length && !group?.rooms.length) rule.enabled = false;
+                if (!Object.keys(rule.targets).length && !group?.rooms.length) {
+                  if (rule === this.config.vacation) delete this.config.vacation;
+                  else rule.enabled = false;
+                }
               }
               rooms.splice(this.index, 1);
               this.focusRoom = false;
@@ -3224,6 +3277,7 @@ class ClimateManagerPanel extends HTMLElement {
           "",
           el("strong", "", "Maison"),
           note("Règles communes · " + config.common_rules.length),
+          config.vacation ? note("Retour de vacances · " + config.vacation.return_entity) : null,
           note("Température extérieure · " + (config.outdoor_temperature_sensor || "Non définie")),
         ),
         ...config.rooms.map((r) =>
@@ -3285,6 +3339,15 @@ class ClimateManagerPanel extends HTMLElement {
           ? "La première règle applicable modifie le planning des pièces choisies. Les règles de chaque pièce restent prioritaires."
           : "Ajoutez une pièce pour créer une règle commune."),
       ),
+      ...(c.rooms.length ? [el("ha-card", "vacation",
+        el("ha-list-nav", "", listEntry(
+          symbol("mdi:palm-tree", "#008ba8"), "Configurer le mode vacances",
+          c.vacation ? this.commonSummary(c.vacation) + " · " +
+            (c.vacation.advance === "auto" ? "Anticipation automatique" : "Avance de " + c.vacation.advance + " min")
+            : "Profils pendant l’absence et reprise du planning",
+          () => this.vacationEditor(),
+        )),
+      )] : []),
       card(
         "Apprentissage thermique",
         this.form(

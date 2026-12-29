@@ -221,10 +221,14 @@ def _validate_profile_group(group, rooms, targets):
 
 def _validate_common(rule, rooms):
     _validate_rule(rule, {"targets", "origin", "profile_group"})
-    enabled = rule.get("enabled", True)
     require(
         rule.get("origin") in (None, "night", "away", "vacation"), "Origine invalide"
     )
+    _validate_targets(rule, rooms)
+
+
+def _validate_targets(rule, rooms):
+    enabled = rule.get("enabled", True)
     targets = rule.get("targets")
     require(isinstance(targets, dict), "Cibles de règle commune invalides")
     members = (
@@ -244,11 +248,28 @@ def _validate_common(rule, rooms):
         )
 
 
+def _validate_vacation(settings, rooms):
+    require(
+        isinstance(settings, dict)
+        and settings.keys() - {"profile_group"}
+        == {"return_entity", "advance", "conditions", "targets"}
+        and entity_id(settings.get("return_entity"), "input_datetime")
+        and isinstance(settings["conditions"], list),
+        "Réglages de vacances invalides",
+    )
+    advance = settings["advance"]
+    require(
+        advance == "auto" or (type(advance) is int and 0 <= advance <= 1440),
+        "Anticipation du retour invalide (automatique ou 0 à 1 440 minutes)",
+    )
+    _validate_targets(settings, rooms)
+
+
 def validate(config):
     """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
     require(
         isinstance(config, dict)
-        and config.keys() - {OUTDOOR} == {"common_rules", "rooms"},
+        and config.keys() - {OUTDOOR, "vacation"} == {"common_rules", "rooms"},
         "Configuration incomplète ou inconnue",
     )
     require(
@@ -274,3 +295,6 @@ def validate(config):
             _validate_common(rule, rooms)
         except ValueError as exc:
             raise ValueError(f"Règle commune {index} · {exc}") from exc
+
+    if "vacation" in config:
+        _validate_vacation(config["vacation"], rooms)

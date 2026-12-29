@@ -34,7 +34,7 @@ Lors de la mise à jour depuis la 1.3.0-dev.3, le premier redémarrage conserve 
 
 Lors de la mise à jour depuis les versions 1.3.0-dev.4 à 1.3.0-dev.8, Climate Manager conserve une copie du fichier initial avec le suffixe `.v7.bak`. Les règles avec un retour programmé reçoivent une condition **Avant la date de retour** modifiable dans l’éditeur Home Assistant. Elle utilise la même entité et devient fausse si la date est passée ou indisponible. Home Assistant la réévalue à la minute et quand l’entité change.
 
-L’avance fixe par pièce disparaît. Seuls les créneaux du planning peuvent déclencher une anticipation. Si Home Assistant gère déjà le passage de **Vacances** à **Absent**, utilisez directement ces états dans vos règles communes.
+L’ancienne avance fixe par pièce disparaît. Depuis la **1.3.0-dev.15**, le [mode vacances](#mode-vacances) permet de programmer la reprise du planning. Les règles existantes restent inchangées.
 
 À partir de la **1.3.0-dev.11**, chaque règle s’applique immédiatement. L’ancien réglage **Arrêter après** devient la **Durée minimale** comptée depuis le début de la règle. L’ancien délai **Appliquer après** est supprimé. S’il était le seul délai configuré, la durée minimale vaut 0 min. Vérifiez les règles qui filtraient des déclenchements brefs. Depuis la dev.9 ou la dev.10, la copie d’origine porte le suffixe `.v8.bak`.
 
@@ -94,9 +94,23 @@ Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce ga
 
 **Ajouter une exception** permet de choisir un autre profil, une température fixe, **Planning sans anticipation** ou **Ne pas appliquer**. Ces choix restent en place quand le profil commun change. Touchez une exception puis choisissez **Profil commun** pour la retirer. Une pièce ajoutée plus tard reste exclue jusqu’à ce que vous l’incluiez.
 
-Pour gérer une absence prolongée, placez la règle **Vacances** avant la règle **Absent**. Quand la première condition cesse d’être remplie, la règle suivante prend le relais si ses propres conditions sont réunies.
+Si **Vacances** et **Absent** sont deux règles communes, la seconde reprend la main dès que la première se termine et que la maison est toujours absente. Pour reprendre le planning avant l’arrivée, utilisez le mode vacances.
 
 **Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
+
+### Mode vacances
+
+Dans **Configuration → Configurer le mode vacances**, choisissez un assistant `input_datetime` avec date et heure. Ajoutez si besoin une condition Home Assistant, par exemple « Mode maison est Absent ». Sélectionnez le profil commun et les exceptions, puis cliquez sur **Valider** et **Enregistrer**. Si vous utilisiez déjà une règle commune **Vacances**, désactivez-la pour éviter un doublon. Conservez la règle **Absent**.
+
+Le mode démarre dès que le retour est dans le futur et que toutes les conditions sont remplies. Sans condition, la date future suffit. Les pièces exclues ou sans le profil demandé conservent leurs règles habituelles.
+
+- **Automatique** vise la consigne du planning à l’arrivée. Chaque pièce utilise son apprentissage avec un maximum de 4 h d’avance, indépendamment du réglage d’anticipation des créneaux. En l’absence d’estimation fiable, la pièce attend l’heure du retour.
+- **Fixe** avance la consigne de 0 à 1 440 minutes. Pour retrouver à 18 h le confort prévu à cette heure, choisissez par exemple 120 min. La chauffe commence alors à 16 h, même si le planning indique Éco à 16 h.
+- Si l’arrivée tombe sur une plage libre, aucune consigne n’est anticipée. L’exception **Planning sans anticipation** suit les créneaux pendant les vacances.
+
+Dès l’heure prévue, le planning suit ses horaires habituels. Les règles communes restent suspendues pour les pièces concernées jusqu’à ce qu’une condition cesse d’être remplie, ou au plus tard 4 h après l’heure prévue. Un retour effectif plus tôt termine aussi les vacances. La fin du séjour est mémorisée au redémarrage. Pour le séjour suivant, programmez une nouvelle date.
+
+Consultez [un exemple de retour à 18 h](docs/plannings.md#retour-de-vacances).
 
 ### Modifier une règle en YAML
 
@@ -123,8 +137,9 @@ En Auto, une ouverture confirmée reste prioritaire. Après le maintien éventue
 | 1 | Ouverture confirmée | Chauffage coupé jusqu’à la fermeture confirmée. |
 | 2 | Profil forcé | Profil sélectionné sur la pièce. |
 | 3 | Règles de la pièce | La première règle applicable modifie le résultat de la règle commune ou du planning. |
-| 4 | Règles communes | La première règle applicable à cette pièce modifie le planning. |
-| 5 | Planning | Première variante applicable, sinon semaine standard. Sans créneau, le planning ne fournit aucune consigne. |
+| 4 | Mode vacances | Profil choisi pendant les vacances, puis reprise du planning pour les pièces concernées. |
+| 5 | Règles communes | La première règle applicable à cette pièce modifie le planning. |
+| 6 | Planning | Première variante applicable, sinon semaine standard. Sans créneau, le planning ne fournit aucune consigne. |
 
 Les variantes et les règles utilisent l’éditeur et le moteur de conditions de Home Assistant. Dans une règle locale ou une variante, **Ajouter le planning de la pièce** permet de tester un créneau ou un profil sans créer d’entité supplémentaire.
 
@@ -294,7 +309,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 
 L’export utilise le **format YAML version 7**. L’import convertit aussi les versions 4 à 6 avec les mêmes règles de migration qu’au redémarrage. Conservez un nouvel export après la mise à jour.
 
-Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles et leurs durées minimales, les contacts et leurs délais, la durée de maintien des consignes manuelles et les réglages d’anticipation du planning. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
+Dans **Configuration → Configuration YAML**, cliquer sur **Exporter YAML** pour télécharger `climate-manager.yaml`. Ce fichier contient la dernière configuration enregistrée de la maison et de **tous les thermostats**. Il inclut les identifiants des entités, les profils, les plannings et leurs variantes, les règles et leurs durées minimales, les contacts et leurs délais, la durée de maintien des consignes manuelles, le mode vacances et les réglages d’anticipation du planning. Les brouillons, l’état du pilotage global, les profils forcés, les dérogations en cours, les mesures et le journal des commandes restent hors du fichier.
 
 1. Enregistrer les modifications en cours ou recharger la page pour les abandonner. Exporter la configuration actuelle pour pouvoir la rétablir.
 2. Choisir **Importer YAML** puis sélectionner un fichier `.yaml` ou `.yml` de Climate Manager. Vérifier les entités, les pièces retirées et les thermostats associés dans l’aperçu.

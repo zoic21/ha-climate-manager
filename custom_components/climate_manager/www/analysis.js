@@ -1345,7 +1345,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       const proof = { ...ui, states: panel.ha.states, readings, room, commonRules: panel.saved.common_rules, t, s };
       if (room.plans.length > 1)
         body.push(renderChecks(proof, "Variantes", room.plans.slice(1), a.variants, a.standard, true));
-      if (a.base && a.common && common.length)
+      if (a.base && a.common?.length && common.length)
         body.push(renderChecks(proof, "Règles communes", common, a.common, a.slot, false));
       if (a.base && local.length && a.rules?.length)
         body.push(renderChecks(proof, "Règles par ordre de priorité", local, a.rules, a.slot, false));

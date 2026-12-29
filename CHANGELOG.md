@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.3.0-dev.15
+
+**Mode vacances et reprise du planning**
+
+- Ouvrez **Configuration → Configurer le mode vacances**. Choisissez un assistant Home Assistant avec date et heure, les conditions facultatives, un profil commun et les exceptions par pièce.
+- En **Automatique**, chaque pièce vise la température prévue à l’arrivée selon son apprentissage, avec un maximum de 4 h d’avance. Sans prévision fiable, la pièce attend l’heure du retour. En **Fixe**, choisissez l’avance en minutes.
+- La règle **Absent** peut rester active. Les pièces concernées reprennent le planning et ignorent les règles communes jusqu’à la fin des conditions ou au plus tard 4 h après le retour prévu. Les ouvertures, les dérogations manuelles, les profils forcés et les règles locales gardent leur priorité.
+- Un redémarrage conserve le retour en cours ou déjà terminé. Pour le prochain séjour, changez la date de retour.
+
+Redémarrez Home Assistant après la mise à jour. Le nouveau mode est facultatif. Si une ancienne règle **Vacances** assure déjà ce rôle, désactivez-la en configurant le nouveau mode. Conservez votre règle **Absent**.
+
 ## 1.3.0-dev.14
 
 **Envois échelonnés et relances des vannes**

@@ -44,6 +44,24 @@ Dans cet exemple, la fin des congés laisse la maison en mode **Éco** tant que 
 
 Réglez la durée des consignes manuelles dans **Pièces → Pilotage**. Par défaut, la fin d’une règle à 18 °C suivie d’un créneau à 18 °C conserve le Manuel. Un créneau à 20 °C rétablit l’Auto dès le changement.
 
+## Retour de vacances
+
+Pour préparer la maison avant votre arrivée, ouvrez **Configuration → Configurer le mode vacances**. Choisissez votre date de retour, ajoutez la condition « Mode maison est Absent » et sélectionnez le profil **Vacances**. Gardez cette condition dans le volet, sans y ajouter de test sur la date. Climate Manager suit déjà cette échéance.
+
+Exemple pour une arrivée à 18 h avec 120 minutes d’avance fixe, une consigne de 21 °C à 18 h et de 19 °C à 20 h.
+
+| Heure | Comportement du séjour |
+|---|---|
+| Avant 16 h | Le profil Vacances s’applique tant que la maison est absente. |
+| 16 h | La pièce demande les 21 °C prévus à 18 h. |
+| 18 h | Le planning reprend avec 21 °C même si la maison est encore absente. |
+| 20 h | Le planning passe à 19 °C. |
+| 22 h | Si la maison est encore absente, la règle Absent s’applique de nouveau. |
+
+Si vous arrivez à 18 h 15, le passage en Présent rétablit immédiatement le fonctionnement habituel. Une nouvelle sortie le même soir peut alors déclencher la règle Absent.
+
+En **Automatique**, une pièce qui nécessite 45 min de chauffe commence à 17 h 15. Une autre qui nécessite 1 h 30 commence à 16 h 30. La prévision tient compte du créneau à l’arrivée et des variantes selon les données disponibles au moment du calcul. Le moteur réévalue la prévision toutes les cinq minutes et au départ calculé.
+
 ## Saisir une condition
 
 Les règles et les variantes utilisent directement l’éditeur de conditions des automatisations Home Assistant. Sélectionner **Ajouter une condition**, choisir le type puis renseigner les champs. Pour combiner plusieurs tests, utiliser les groupes ET, OU et NON. Sans groupe, tous les tests de la liste doivent réussir.
