@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.13
+
+**Reprise automatique après une perte de liaison avec la vanne**
+
+- Une pièce en Auto reste en Auto lorsque la vanne revient avec une autre consigne ou à l’arrêt. Après 30 secondes de stabilisation, Climate Manager réévalue le planning, les règles et les ouvrants. Il envoie la consigne du moment uniquement si nécessaire.
+- Une dérogation manuelle suit toujours la durée choisie. Un réglage explicite dans Home Assistant pendant la reconnexion reste prioritaire.
+
+Redémarrez Home Assistant après la mise à jour. Si une pièce est déjà passée en Manuel par erreur, réactivez **Auto** une fois pour reprendre le pilotage.
+
 ## 1.3.0-dev.12
 
 **Ajuster le planning en moins d’étapes**

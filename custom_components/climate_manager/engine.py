@@ -515,7 +515,15 @@ def _late_echo(memory, echoes, now, target=None):
 
 
 def control(
-    memory, actual, status, now, resume=False, *, duration="next", auto_target=None
+    memory,
+    actual,
+    status,
+    now,
+    resume=False,
+    *,
+    duration="next",
+    auto_target=None,
+    lost_contact=False,
 ):
     """Advance the order state machine, returning (new memory, command, wake time).
 
@@ -523,12 +531,15 @@ def control(
     of the starting value is expected. An unrelated setpoint belongs to the user.
     """
     target = status["command"]
-    # End the previous order, including its retries. A free interval has no
-    # expected valve setting against which to detect a manual override.
+    # Neither a gap nor an outage leaves a reliable reference for detecting
+    # user adjustments. Retire the order and retries, but keep late replies.
     echoes = _live_echoes(memory, now)
-    if status.get("source") == "gap" and not memory.get("manual"):
-        echo, wake = _late_echo(memory, echoes, now)
-        return echo, None, wake
+    gap = status.get("source") == "gap"
+    if (gap or lost_contact) and not memory.get("manual"):
+        memory, wake = _late_echo(memory, echoes, now)
+        if gap or actual is None:
+            return memory, None, wake
+        echoes = _live_echoes(memory, now)
     if len(echoes) != len(memory.get("echoes", ())) + ("echo" in memory):
         memory = {
             k: v for k, v in memory.items() if k not in ("echo", "until", "echoes")

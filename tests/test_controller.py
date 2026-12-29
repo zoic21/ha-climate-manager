@@ -210,6 +210,132 @@ async def test_valve_recovery_ignores_provisional_readings(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outage", "away", "reading", "expected"),
+    [
+        (90, False, 18, [20]),
+        (90000, False, 18, [20]),
+        (90000, False, "off", [20]),
+        (90000, True, 20, [16]),
+        (90000, True, 16, []),
+        (90000, True, 18, [16]),
+    ],
+)
+async def test_auto_recovery_uses_the_current_target(
+    clock, outage, away, reading, expected
+):
+    """A valve can restart at a different setting without a user action."""
+    ctrl, hass, attrs, calls, advance = clock
+    assert ctrl.memory["a"]["order"] == command(20)
+    hass.states.async_set("climate.a", "unavailable")
+    await hass.async_block_till_done()
+    if away:
+        hass.states.async_set("input_select.mode", "Absent")
+    await advance(outage)
+    hass.states.async_set(
+        "climate.a",
+        "off" if reading == "off" else "heat",
+        attrs if reading == "off" else dict(attrs, temperature=reading),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    await advance(29)
+    assert not calls and not ctrl.status["a"]["manual"]
+    await advance(1)
+    assert not ctrl.status["a"]["manual"] and not ctrl.status["a"]["fault"]
+    assert calls == expected
+    assert ctrl.memory["a"]["order"] == command(16 if away else 20)
+    assert valid_memory(ctrl.memory["a"], Heating())
+
+    # A subsequent physical adjustment must still suspend automatic control.
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=22))
+    await hass.async_block_till_done()
+    assert ctrl.status["a"]["manual"] and calls == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("duration", "kept"), [("indefinite", True), ("next", False), (60, False)]
+)
+async def test_manual_policy_survives_long_outage(clock, duration, kept):
+    ctrl, hass, attrs, calls, advance = clock
+    ctrl.planners["a"].room["manual_duration"] = duration
+    await ctrl.async_mode("a", True)
+    hass.states.async_set("climate.a", "unavailable")
+    await hass.async_block_till_done()
+    hass.states.async_set("input_select.mode", "Absent")
+    await advance(25 * 3600)
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=18),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    assert not calls
+    await advance(30)
+    assert ctrl.status["a"]["manual"] is kept
+    assert calls == ([] if kept else [16])
+
+
+@pytest.mark.asyncio
+async def test_recovery_with_coalesced_outage_and_missing_setpoint(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    # Both events reach the subscription before the next controller cycle.
+    hass.states.async_set("climate.a", "unknown")
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=None),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    await advance(30)
+    assert not calls and ctrl.status["a"]["fault"]
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=18))
+    await hass.async_block_till_done()
+    assert calls == [20] and not ctrl.status["a"]["manual"]
+
+
+@pytest.mark.asyncio
+async def test_recovery_replaces_pending_order_but_recognizes_late_reply(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    await ctrl.async_force("a", "night")
+    assert calls == [17]
+    hass.states.async_set("climate.a", "unavailable")
+    await hass.async_block_till_done()
+    await ctrl.async_force("a", "away")
+    hass.states.async_set(
+        "climate.a",
+        "heat",
+        dict(attrs, temperature=18),
+        timestamp=dt_util.now().timestamp(),
+    )
+    await hass.async_block_till_done()
+    await advance(30)
+    assert calls == [17, 16] and not ctrl.status["a"]["manual"]
+    assert valid_memory(ctrl.memory["a"], Heating())
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=17))
+    await hass.async_block_till_done()
+    assert not ctrl.status["a"]["manual"] and calls == [17, 16]
+
+
+@pytest.mark.asyncio
+async def test_recovery_does_not_wait_for_an_expired_order(clock):
+    ctrl, hass, attrs, calls, advance = clock
+    await ctrl.async_force("a", "night")
+    hass.states.async_set("climate.a", "unavailable")
+    await hass.async_block_till_done()
+    await advance(180)
+    hass.states.async_set(
+        "climate.a", "heat", attrs, timestamp=dt_util.now().timestamp()
+    )
+    await hass.async_block_till_done()
+    await advance(30)
+    assert calls == [17, 17] and not ctrl.status["a"]["fault"]
+
+
+@pytest.mark.asyncio
 async def test_confirmed_five_resumes_only_after_valve_recovery(clock):
     ctrl, hass, attrs, calls, advance = clock
     await ctrl.async_mode("a", True)

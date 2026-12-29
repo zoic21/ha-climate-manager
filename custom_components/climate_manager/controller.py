@@ -478,6 +478,11 @@ class Controller:
             actual = strategy.reported(device)
             status["actual"] = setpoint(actual)
 
+            # Loss and recovery can be coalesced into one refresh. Check the
+            # recovery marker before _stabilize consumes it, even on a late wake.
+            lost_contact = (
+                device is None or device.state in MISSING or key in self._ready_at
+            )
             deadline = self._stabilize(key, stamp, status, deadline)
             # Show provisional readings, but never infer a manual change or a
             # 5 °C resume from them. Explicit user actions take precedence.
@@ -514,6 +519,7 @@ class Controller:
                     status,
                     stamp,
                     resume,
+                    lost_contact=lost_contact,
                     duration=planner.room.get("manual_duration", "next"),
                     auto_target=planner.auto_target
                     if self.startup_until is None
