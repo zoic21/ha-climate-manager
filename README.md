@@ -62,7 +62,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, **Réglages** y mène directement.
+Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, toucher le nom de la pièce puis **Réglages**.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
@@ -151,19 +151,23 @@ Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de l
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ou la pastille bleue de la vanne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
+Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail avec le nom complet, le programme du jour et les éventuels messages d’erreur. Les administrateurs peuvent aussi y ouvrir **Réglages** et **Planning**.
+
+Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
 Dans **Réglages → Mesures**, choisir si besoin une sonde de température et une sonde d’humidité, puis valider et enregistrer. Laisser un champ vide pour détecter automatiquement le capteur de ce type sur l’appareil du thermostat. Cette détection exige un seul capteur correspondant. Les deux choix sont indépendants et ne changent aucune règle de chauffage. Un avertissement signale quand un changement de thermostat, de sonde de température ou de contacts d’ouverture remettra à zéro l’apprentissage de la pièce et le suivi de ses anticipations à l’enregistrement.
 
-Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et la ligne d’humidité disparaît.
+Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et l’humidité disparaît.
 
-En **Auto**, l’interrupteur est activé et la barre colorée représente les créneaux du jour. En **Manuel**, une icône de pause et la mention **Planning en pause** accompagnent une barre grise hachurée. Le repère indique toujours l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning.
+Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main jaune en **Manuel**. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
+
+Dans le détail, la barre colorée représente les créneaux du jour. En **Manuel**, la barre est hachurée et la mention **Planning en pause** apparaît. Le repère et les horaires suivent l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning, y compris si une règle impose une autre consigne.
 
 Les boutons **−** et **+** règlent directement la consigne affichée sur la carte. En **Auto**, l’envoi d’une nouvelle consigne passe uniquement cette pièce en **Manuel**. Les profils et le planning restent inchangés. Les boutons suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. Plusieurs appuis rapides envoient une seule consigne. Revenir à la valeur de départ avant l’envoi conserve le mode en cours. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.
 
-Si la consigne indiquée par le thermostat diffère de celle affichée en grand, une pastille bleue avec une horloge précise le réglage de la vanne, par exemple **Vanne à 18,5 °C**. Elle disparaît dès que les deux consignes concordent.
+Si la consigne indiquée par le thermostat diffère de celle affichée en grand, la tuile signale l’écart. Le détail affiche le réglage de la vanne, par exemple **Vanne à 18,5 °C**. Toucher cette valeur ouvre la fiche du thermostat. L’indication disparaît dès que les deux consignes concordent. En cas de défaut, toucher le message au bas de la tuile pour lire l’explication complète.
 
-En **Auto**, l’icône de la pièce est verte au repos. Pendant la chauffe ou le préchauffage, un cercle orange entoure l’icône et une flamme accompagne la mention **En chauffe** sous le nom de la pièce. Si une pastille occupe cette ligne, la flamme apparaît sur l’icône. L’icône reste grise en **Manuel**, quand le pilotage global est arrêté ou quand le thermostat ne communique pas son activité.
+La couleur de l’icône représente l’activité du thermostat, quel que soit le mode de pilotage. Elle est verte au repos et grise si l’activité est inconnue. Pendant la chauffe ou le préchauffage, elle devient orange et une flamme apparaît en bas à droite.
 
 Le passage en **Manuel** peut avoir lieu avant que Home Assistant signale un échec de l’appel au thermostat. La vanne peut encore répondre. Vérifiez le mode et la consigne relevée, puis sélectionnez **Auto** pour reprendre le suivi si nécessaire. Avec une durée indéfinie, la pièce peut rester en Manuel après cet échec.
 
@@ -181,9 +185,9 @@ En Manuel, la carte affiche la consigne relevée sur le thermostat. Le pilotage 
 
 Climate Manager attend la fin du démarrage de Home Assistant, puis **60 secondes** avant d’envoyer des commandes automatiques. Le bandeau bleu de la **Vue d’ensemble** affiche le temps restant. Les réglages manuels restent disponibles. À la fin du décompte, chaque pièce est réévaluée avec les derniers états connus, par exemple celui de la prise du bureau. Modifier la configuration ou recharger l’intégration ne relance pas le décompte.
 
-Climate Manager accepte immédiatement une première lecture « fermé ». Si une fenêtre s’ouvre, la tuile conserve la consigne et son origine pendant le délai réglé dans **Ouvertures**. Aucun ordre automatique ne part pendant cette vérification.
+Climate Manager accepte immédiatement une première lecture « fermé ». Si une fenêtre s’ouvre, la tuile conserve la consigne pendant le délai réglé dans **Ouvertures**. Aucun ordre automatique ne part pendant cette vérification.
 
-Sous le nom de la pièce, une pastille orange **Ouverte · 1:59** indique le temps restant avant la coupure. Après confirmation, elle affiche **Fenêtre ouverte** et le nom de l’ouvrant apparaît sous la consigne. À la fermeture, la pastille verte **Fermée · 1:59** décompte le temps avant la reprise. Elle disparaît à la fin de la vérification. Le survol de la pastille et le journal permettent d’identifier l’ouvrant. En cas d’écart de consigne, la pastille bleue de la vanne se déplace sur la ligne du profil.
+Au bas de la tuile, **Ouverte · 1:59** indique le temps restant avant la coupure. Après confirmation, cette ligne affiche **Fenêtre ouverte**. À la fermeture, **Fermée · 1:59** décompte le temps avant la reprise. Toucher cette ligne pour identifier l’ouvrant et consulter le détail de la consigne.
 
 Avec un délai de deux minutes, refermer la fenêtre après une minute annule immédiatement son décompte. Si elle reste ouverte deux minutes, le chauffage se coupe. La reprise attend alors que tous les ouvrants concernés soient fermés de manière stable. Sur une plage libre sans autre consigne, le thermostat reste alors à l’arrêt jusqu’au prochain ordre. Chaque contact a son propre décompte. Une modification des réglages ne remet pas le délai à zéro.
 

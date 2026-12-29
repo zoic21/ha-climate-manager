@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.16
+
+**Vue d’ensemble compacte**
+
+- L’accueil affiche deux pièces par ligne sur mobile et trois sur grand écran. Température, humidité et boutons **−** et **+** restent directement accessibles.
+- Touchez l’icône de la pièce pour changer de mode. Les flèches vertes indiquent **Auto**, la main jaune **Manuel**. La flamme apparaît à droite uniquement pendant la chauffe ou le préchauffage.
+- L’heure de fin du créneau s’affiche à côté du profil quand elle est connue. Une alerte remplace cette ligne en cas de problème, sans agrandir la tuile.
+- Touchez le nom ou la ligne du bas pour retrouver le nom complet, les détails du défaut, le planning du jour et les commandes de la pièce. Les administrateurs y retrouvent aussi **Réglages** et **Planning**.
+
 ## 1.3.0-dev.15
 
 **Mode vacances et reprise du planning**
