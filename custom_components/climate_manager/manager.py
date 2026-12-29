@@ -12,6 +12,7 @@ from homeassistant.util.json import load_json
 
 from .const import DOMAIN, OUTDOOR, device_key
 from .controller import Controller, finish_mutation
+from .engine import RETRIES
 from .formats import API_VERSION, STORAGE_VERSION, read_storage
 from .strategy import STRATEGIES
 from .validation import validate
@@ -98,7 +99,7 @@ def valid_memory(record, strategy):
         return True
     keys = {"order", "before", "sent", "step", "previous"}
     return (
-        keys <= record.keys() <= keys | {"intermediate"}
+        keys <= record.keys() <= keys | {"intermediate", "retry"}
         and target(record["before"])
         and all(
             record.get(k) is None or target(record[k])
@@ -106,14 +107,22 @@ def valid_memory(record, strategy):
         )
         and type(record["sent"]) in (int, float)
         and 0 <= record["sent"] < 1e11
+        and (
+            "retry" not in record
+            or type(record["retry"]) in (int, float)
+            and record["sent"] + RETRIES[0] <= record["retry"] < 1e11
+        )
         and type(record["step"]) is int
         and record["step"] in (0, 1, 2)
     )
 
 
-def _store_echoes(state):
-    """Leave a readable single echo for older v9 readers on rollback."""
+def _store_journal(state):
+    """Keep the original v9 records readable on rollback."""
     for key, record in state["memory"].items():
+        if "retry" in record:
+            record = state["memory"][key] = record.copy()
+            state.setdefault("last_retries", {})[key] = record.pop("retry")
         if "echoes" not in record:
             continue
         entry = record.copy()
@@ -122,17 +131,24 @@ def _store_echoes(state):
         state.setdefault("older_echoes", {})[key] = older
 
 
-def _restore_echoes(state):
-    """Recombine the optional v9 extension before validating every record."""
+def _restore_journal(state):
+    """Recombine the optional v9 extensions before validating every record."""
     memory = state.get("memory")
     if not isinstance(memory, dict):
         raise ValueError("Format de stockage incompatible")
+    retries = state.get("last_retries", {})
+    if not isinstance(retries, dict):
+        raise ValueError("Journal de pilotage incomplet ou invalide")
+    memory = memory.copy()
+    for key, retry in retries.items():
+        if not isinstance(record := memory.get(key), dict) or "retry" in record:
+            raise ValueError("Journal de pilotage incomplet ou invalide")
+        memory[key] = {**record, "retry": retry}
     if "older_echoes" not in state:
         return memory
     extras = state["older_echoes"]
     if not isinstance(extras, dict) or not extras:
         raise ValueError("Journal de pilotage incomplet ou invalide")
-    memory = memory.copy()
     for key, older in extras.items():
         current = memory.get(key)
         if not (
@@ -174,7 +190,7 @@ class Manager:
             self._make_controller()
             return
         state = read_storage(original)
-        memory = _restore_echoes(state)
+        memory = _restore_journal(state)
         validate(state.get("config"))
         if type(state.get("revision")) is not int or state["revision"] < 0:
             raise ValueError("Révision de configuration invalide")
@@ -282,7 +298,7 @@ class Manager:
                 # The controller replaces journal records, never edits them in place.
                 "memory": self.memory.copy(),
             }
-            _store_echoes(state)
+            _store_journal(state)
             await finish_mutation(
                 self.hass.async_add_executor_job(
                     partial(

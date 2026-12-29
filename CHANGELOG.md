@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.3.0-dev.14
+
+**Envois échelonnés et relances des vannes**
+
+- Lorsque plusieurs vannes doivent changer de consigne, la première reçoit son ordre immédiatement. Climate Manager attend ensuite entre 1 et 2 secondes, au hasard, entre deux vannes. Il vérifie à nouveau la consigne et le mode de la pièce avant chaque envoi.
+- Si la vanne ne confirme pas, les relances ont lieu après 30 s, 90 s, 3 min, 5 min et 10 min, puis toutes les 15 min. L’alerte reste visible à partir de 120 s. Si la vanne est déjà en mode chauffage, les relances envoient uniquement la température.
+- Une confirmation, un passage en Manuel ou la fin de la consigne annule les relances correspondantes. Un redémarrage conserve la dernière relance.
+
+Redémarrez Home Assistant après la mise à jour. Aucun réglage supplémentaire n’est nécessaire.
+
 ## 1.3.0-dev.13
 
 **Reprise automatique après une perte de liaison avec la vanne**

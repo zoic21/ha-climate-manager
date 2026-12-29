@@ -4,6 +4,7 @@ import asyncio
 import json
 from copy import deepcopy
 from datetime import timedelta
+from itertools import cycle
 from unittest.mock import Mock, patch
 
 import pytest
@@ -76,6 +77,167 @@ async def install(manager, *rooms):
 def shared_rooms(count):
     rule = {"condition": "state", "entity_id": "switch.shared", "state": "on"}
     return [make_room(f"room_{i}", [rule]) for i in range(count)]
+
+
+@pytest.mark.asyncio
+async def test_stagger_initial_orders_and_retries_for_nine_valves(manager, monkeypatch):
+    hass = manager.hass
+    now = dt_util.now().replace(minute=0, second=0, microsecond=0) + timedelta(days=1)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    gaps = cycle([1.25, 1.75, 1.5, 1])
+
+    def jitter(low, high):
+        assert (low, high) == (1, 2)
+        return next(gaps)
+
+    monkeypatch.setattr("custom_components.climate_manager.controller.uniform", jitter)
+    calls = []
+
+    @callback
+    def record(call):
+        calls.append((now.timestamp(), dict(call.data)))
+
+    hass.services.async_register("climate", "set_temperature", record)
+    hass.states.async_set("switch.shared", "off")
+    ctrl = await install(manager, *shared_rooms(9))
+    hass.states.async_set("switch.shared", "on")
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert sum("sent" in state for state in ctrl.memory.values()) == 1
+    assert all(state["target"] == 22 for state in ctrl.status.values())
+    # Recalculating all rooms must not move any reserved time.
+    deadlines = ctrl._timers.copy()
+    await ctrl.async_recalculate()
+    assert ctrl._timers == deadlines
+
+    end = now.timestamp() + 60
+    for _ in range(40):
+        due, key = min((value[0], k) for k, value in ctrl._timers.items())
+        if due >= end:
+            break
+        assert due > now.timestamp()
+        now = now.fromtimestamp(due, now.tzinfo)
+        await ctrl._refresh(key)
+        await hass.async_block_till_done()
+    assert len(calls) == 18
+    for start in (0, 9):
+        batch = calls[start : start + 9]
+        assert len({data["entity_id"] for _, data in batch}) == 9
+        assert all(data["temperature"] == 22 for _, data in batch)
+        assert all(("hvac_mode" in data) == (start == 0) for _, data in batch)
+        intervals = [batch[i][0] - batch[i - 1][0] for i in range(1, 9)]
+        assert min(intervals) >= 1 and max(intervals) <= 2
+        assert len(set(intervals)) > 1
+    for key, memory in ctrl.memory.items():
+        assert memory["sent"] == next(
+            t for t, data in calls if data["entity_id"] == f"climate.{key}"
+        )
+        assert memory["step"] == 1
+
+
+@pytest.mark.asyncio
+async def test_waiting_valves_recheck_manual_target_and_pause(manager, monkeypatch):
+    hass = manager.hass
+    now = dt_util.now().replace(minute=0, second=0, microsecond=0) + timedelta(days=1)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    calls = []
+
+    @callback
+    def record(call):
+        calls.append((call.data["entity_id"], call.data["temperature"]))
+
+    hass.services.async_register("climate", "set_temperature", record)
+    hass.states.async_set("switch.shared", "on")
+    ctrl = await install(manager, *shared_rooms(5))
+    assert calls == [("climate.room_0", 22)]
+    await ctrl.async_mode("room_1", True)
+    await ctrl.async_force("room_2", "night")
+    assert not ctrl.status["room_2"]["manual"]
+    assert not ctrl.status["room_2"]["pending"]
+    # Several late timers in one turn still release only one current order.
+    now += timedelta(seconds=12)
+    await ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    assert calls == [("climate.room_0", 22), ("climate.room_2", 17)]
+    assert "sent" not in ctrl.memory["room_3"]
+    await ctrl.async_enable(False)
+    now += timedelta(seconds=300)
+    await ctrl.async_recalculate()
+    await hass.async_block_till_done()
+    assert not ctrl._waiting and len(calls) == 2
+    assert ctrl.status["room_1"]["manual"]
+
+
+@pytest.mark.asyncio
+async def test_changes_while_waiting_for_first_send(manager, monkeypatch):
+    hass = manager.hass
+    now = dt_util.now() + timedelta(days=1)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    calls = []
+
+    @callback
+    def record(call):
+        calls.append(call.data["entity_id"])
+
+    hass.services.async_register("climate", "set_temperature", record)
+    hass.states.async_set("switch.shared", "on")
+    ctrl = await install(manager, *shared_rooms(4))
+    for i, value, context in [
+        (1, 22, None),
+        (2, 20, None),
+        (3, 22, Context(user_id="me")),
+    ]:
+        valve = hass.states.get(f"climate.room_{i}")
+        hass.states.async_set(
+            valve.entity_id,
+            "heat",
+            dict(valve.attributes, temperature=value),
+            context=context,
+        )
+    await hass.async_block_till_done()
+    now += timedelta(seconds=12)
+    await ctrl.async_recalculate()
+    assert calls == ["climate.room_0"]
+    assert not ctrl.status["room_1"]["manual"]
+    assert ctrl.status["room_2"]["manual"] and ctrl.status["room_3"]["manual"]
+    assert not ctrl._waiting
+
+
+@pytest.mark.asyncio
+async def test_late_retry_survives_reload_and_stops_on_confirmation(
+    manager, monkeypatch
+):
+    hass = manager.hass
+    now = dt_util.now().replace(minute=0, second=0, microsecond=0) + timedelta(days=1)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    calls = []
+
+    @callback
+    def record(call):
+        calls.append(dict(call.data))
+
+    hass.services.async_register("climate", "set_temperature", record)
+    hass.states.async_set("switch.shared", "on")
+    ctrl = await install(manager, *shared_rooms(1))
+    now += timedelta(seconds=180)
+    await ctrl.async_recalculate()
+    assert len(calls) == 2 and ctrl.status["room_0"]["fault"]
+    assert ctrl.memory["room_0"]["retry"] == now.timestamp()
+    await manager.stop()
+    await manager.load()
+    await manager.start()
+    ctrl = manager.ctrl
+    assert len(calls) == 2 and ctrl.status["room_0"]["fault"]
+    assert ctrl._timers["room_0"][0] == now.timestamp() + 120
+    valve = hass.states.get("climate.room_0")
+    hass.states.async_set(
+        valve.entity_id, "heat", dict(valve.attributes, temperature=22)
+    )
+    await hass.async_block_till_done()
+    assert not ctrl.status["room_0"]["fault"]
+    now += timedelta(minutes=30)
+    await ctrl.async_recalculate()
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio
@@ -189,6 +351,8 @@ async def test_one_sensor_pass_per_burst(climate_server, monkeypatch):
 @pytest.mark.parametrize("slow", [False, True])
 async def test_batch_across_journal_writes(manager, slow, monkeypatch):
     hass = manager.hass
+    now = dt_util.now() + timedelta(days=1)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
     hass.states.async_set("switch.shared", "off")
     rooms = shared_rooms(2)
     await install(manager, *rooms)
@@ -204,7 +368,10 @@ async def test_batch_across_journal_writes(manager, slow, monkeypatch):
 
     @callback
     def send(call):
+        nonlocal now
         commands.append(call.data["entity_id"])
+        # Let both writes proceed in one batch, outside the valve spacing window.
+        now += timedelta(seconds=3)
 
     async def save():
         # A slow second write must not hold the first decision indefinitely.

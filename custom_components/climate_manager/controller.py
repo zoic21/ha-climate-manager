@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from functools import partial
 from math import isclose
+from random import uniform
 
 from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.const import EVENT_CALL_SERVICE, UnitOfTemperature
@@ -129,6 +130,9 @@ class Controller:
         self.planners = {r["id"]: Planner(config, r) for r in config["rooms"]}
         self._watched = defaultdict(set)
         self._timers = {}
+        self._waiting = {}
+        self._last_valve = None
+        self._next_send = 0
         self._listeners = []
         self.lock = asyncio.Lock()
         self._active = False
@@ -144,6 +148,8 @@ class Controller:
 
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
+        self._last_valve = previous._last_valve
+        self._next_send = previous._next_send
         for key in kept:
             planner, old = self.planners[key], previous.planners[key]
             # Editing disabled rules must not restart a minimum duration.
@@ -242,6 +248,7 @@ class Controller:
             cancel()
         self._listeners.clear()
         self._timers.clear()
+        self._waiting.clear()
         async with self.lock:
             self._queued.clear()
 
@@ -455,6 +462,13 @@ class Controller:
             status.update(wait_reason="device", error=DEVICE_WAIT, wait_until=ready)
         return min(deadline, ready)
 
+    def _can_send(self, key, stamp):
+        """Queue room IDs in arrival order, never stale commands."""
+        if self.planners[key].room["climate"] == self._last_valve:
+            return True
+        self._waiting[key] = None
+        return stamp >= self._next_send and key == next(iter(self._waiting))
+
     async def _refresh(self, key):
         async with self.lock:
             self._queued.discard(key)
@@ -520,11 +534,24 @@ class Controller:
                     stamp,
                     resume,
                     lost_contact=lost_contact,
+                    queued=key in self._waiting,
                     duration=planner.room.get("manual_duration", "next"),
                     auto_target=planner.auto_target
                     if self.startup_until is None
                     else None,
                 )
+            if send is not None and not self._can_send(key, stamp):
+                # Do not journal an unsent order or consume a retry. An expired
+                # manual hold or explicit return to Auto must still take effect.
+                # Keep the valve reading as a baseline for physical adjustments.
+                memory = (
+                    {"order": actual}
+                    if resume or lost_contact or previous.get("manual") or not previous
+                    else previous
+                )
+                send = None
+            else:
+                self._waiting.pop(key, None)
             if (
                 send is not None
                 and status["actual"] == "off"
@@ -535,6 +562,8 @@ class Controller:
                     memory["intermediate"] = strategy.command(value)
             if check is not None:
                 deadline = min(deadline, check)
+            if self._waiting and key == next(iter(self._waiting)):
+                deadline = min(deadline, self._next_send)
             self._arm(key, deadline)
             if memory != previous:
                 await finish_mutation(
@@ -544,6 +573,12 @@ class Controller:
                 )
             else:
                 self._publish_cycle(key, status, actual, stamp, memory)
+            # Only wake the next room. Its normal timer and state listeners
+            # remain active if a decision changes sooner.
+            if self._active and self._waiting:
+                first = next(iter(self._waiting))
+                if first in self._timers and self._timers[first][0] > self._next_send:
+                    self._arm(first, self._next_send)
 
     async def _write_journal(self, key, previous, memory, send, resume):
         """Compensate an interrupted dispatch before the next cycle can run."""
@@ -583,8 +618,18 @@ class Controller:
             send = None
         if send is not None:
             climate = self.planners[key].room["climate"]
+            self._last_valve = climate
+            self._next_send = dt_util.now().timestamp() + uniform(1, 2)
             try:
-                await self._dispatch(climate, send)
+                # When already heating, a retry only needs the temperature,
+                # just like a manual adjustment from the panel.
+                temperature_only = (
+                    "temperature" in send
+                    and actual["hvac_mode"] == send["hvac_mode"]
+                    and previous.get("sent") == memory["sent"]
+                    and previous.get("order") == send
+                )
+                await self._dispatch(climate, send, temperature_only)
                 if (
                     status["source"] == "preheat"
                     and status["preheat"]["state"] == "ready"
@@ -649,9 +694,10 @@ class Controller:
             self._batch_timer = None
         self.notify()
 
-    async def _dispatch(self, climate, command: Command):
+    async def _dispatch(self, climate, command: Command, temperature_only):
         service = "set_temperature" if "temperature" in command else "set_hvac_mode"
+        data = {"temperature": command["temperature"]} if temperature_only else command
         # Only state feedback confirms the request, never RPC completion.
         await self.hass.services.async_call(
-            "climate", service, {"entity_id": climate, **command}
+            "climate", service, {"entity_id": climate, **data}
         )

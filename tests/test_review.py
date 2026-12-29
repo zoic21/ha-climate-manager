@@ -542,11 +542,15 @@ async def test_drying_survives_valve_and_humidity_outage(rig, config, monkeypatc
     assert not orders(journal)
     hass.states.async_set("sensor.humidity", "unavailable")
     await hass.async_block_till_done()
+    assert orders(journal) == ["set_temperature"]
+    assert journal[-1][1]["temperature"] == 18.5
+    valve(hass, temperature=18.5)
+    await hass.async_block_till_done()
     now += timedelta(minutes=5)
     await controller.async_recalculate()
     assert controller.status["office"]["target"] == 18.5
     assert orders(journal) == ["set_temperature"]
-    assert journal[-1][1]["temperature"] == 18.5
+    assert not controller.status["office"]["fault"]
 
 
 def two_rooms(hass, manager):
@@ -672,6 +676,8 @@ async def test_cancel_during_journal_write(
         await hass.async_block_till_done()
         old = manager.ctrl
         assert orders(journal) == ["set_temperature"]
+        now = dt_util.now() + timedelta(seconds=3)
+        monkeypatch.setattr(dt_util, "now", lambda: now)
         journal.clear()
         candidate = deepcopy(config)
         candidate["rooms"].append(

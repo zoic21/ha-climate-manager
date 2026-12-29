@@ -176,7 +176,13 @@ Si un contact devient indisponible, la tuile signale le défaut et le pilotage e
 
 Au retour du thermostat, Climate Manager attend **30 secondes**, indépendamment des délais des ouvrants et du démarrage. Une pièce en Auto reste en Auto même si la vanne revient à l’arrêt ou avec une autre consigne. Le pilotage reprend selon le planning, les règles et les ouvrants du moment. Une dérogation manuelle conserve sa durée initiale. Un réglage explicite dans Home Assistant reste prioritaire pendant la stabilisation.
 
-Si la consigne tarde à changer, examiner le mode, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Les contrôles de confirmation interviennent à 30, 90 et 120 secondes. Si une règle cesse de s’appliquer avant le retour du thermostat, Climate Manager reconnaît la réponse tardive pendant les 120 secondes suivant l’ordre initial et rétablit la consigne courante si elle existe. Si la pièce entre dans une plage libre sans consigne, les relances de l’ordre précédent cessent. Une action explicite dans Home Assistant garde la priorité. Une consigne confirmée indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
+Quand plusieurs vannes doivent changer de consigne ensemble, Climate Manager envoie le premier ordre immédiatement. Il espace ensuite les envois automatiques entre vannes de **1 à 2 secondes** avec un délai aléatoire. Chaque pièce est réévaluée à son tour. Un réglage manuel dans Home Assistant garde la priorité.
+
+Si le thermostat ne confirme pas la consigne, Climate Manager la renvoie **30 s, 90 s, 3 min, 5 min et 10 min** après le premier envoi à cette vanne, puis **toutes les 15 min**. L’espacement entre vannes s’applique aussi aux relances. L’alerte « Ordre non confirmé après 120 s » reste visible pendant les nouvelles tentatives. Si la vanne est déjà en mode chauffage, seule la température est renvoyée.
+
+Une confirmation, une nouvelle cible, une plage libre sans consigne ou la suspension du pilotage annule les relances de l’ancienne consigne. Si une règle prend fin, Climate Manager reconnaît une réponse tardive pendant les 120 secondes suivant l’ordre initial ou une relance effectuée après l’alerte. Il rétablit alors la consigne courante si elle existe.
+
+Si l’alerte persiste, vérifiez le mode du thermostat, le pilotage global, les contacts de fenêtre, l’origine de la cible et les erreurs affichées. Une confirmation indique que le thermostat a rapporté le réglage attendu. Seule la température mesurée permet d’observer le résultat dans la pièce.
 
 ## Appareils et entités Home Assistant
 

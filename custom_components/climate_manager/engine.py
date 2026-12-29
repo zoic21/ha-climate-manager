@@ -22,6 +22,8 @@ from .const import DOMAIN
 from .strategy import STRATEGIES, Command, Decision, resolve
 
 CHECKS = (30, 90, 120)
+RETRIES = (180, 300, 600)
+RETRY_INTERVAL = 900
 CONTACT_WAIT = "Vérification des fenêtres"
 
 
@@ -505,13 +507,24 @@ def _echo_record(echoes):
 
 def _late_echo(memory, echoes, now, target=None):
     """Only sent commands have a deadline. Returning to a target cancels its watch."""
-    if "sent" in memory and (until := memory["sent"] + CHECKS[-1]) > now:
+    last = memory.get("retry", memory.get("sent"))
+    if last is not None and (until := last + CHECKS[-1]) > now:
         echoes = [item for item in echoes if item["echo"] != memory["order"]]
         echoes.append({"echo": memory["order"], "until": until})
     echoes = [item for item in echoes if item["echo"] != target]
     if not echoes:
         return {}, None
     return _echo_record(echoes), min(item["until"] for item in echoes)
+
+
+def _next_retry(memory):
+    """Skip missed attempts and never catch up in a burst after a late wake."""
+    start = memory["sent"]
+    last = memory.get("retry", start)
+    for offset in RETRIES:
+        if start + offset > last:
+            return max(start + offset, last + CHECKS[-1])
+    return last + RETRY_INTERVAL
 
 
 def control(
@@ -524,6 +537,7 @@ def control(
     duration="next",
     auto_target=None,
     lost_contact=False,
+    queued=False,
 ):
     """Advance the order state machine, returning (new memory, command, wake time).
 
@@ -551,6 +565,8 @@ def control(
         actual is not None
         and old is not None
         and actual != old
+        # A valve may already have reached the queued target by its turn.
+        and not (queued and actual == target)
         and not any(actual == item["echo"] for item in echoes)
         and (
             not pending
@@ -591,9 +607,13 @@ def control(
                 target if due and actual != target else None,
                 memory["sent"] + CHECKS[step],
             )
-        if actual != target and elapsed < 1800:
+        if actual != target:
             status["error"] = "Ordre non confirmé après 120 s"
-            return memory, None, memory["sent"] + 1800
+            due = _next_retry(memory)
+            if now < due:
+                return memory, None, due
+            memory = {**memory, "retry": now}
+            return memory, target, _next_retry(memory)
     echo, wake = _late_echo(memory, echoes, now, target)
     if actual == target:
         return {"order": target, **echo}, None, wake

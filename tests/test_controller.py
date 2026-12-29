@@ -56,9 +56,51 @@ def test_missed_intervals_do_not_cause_bursts_or_loop_at_timeout():
     assert (sent, wake) == (command(20.5), 120)
     assert cycle(memory, 18, 100)[1:] == (None, 120)
     status = {"command": command(20.5), "error": None}
-    assert control(memory, command(18), status, 120)[1:] == (None, 1800)
+    assert control(memory, command(18), status, 120)[1:] == (None, 180)
     assert status["error"]
-    assert cycle(memory, 18, 1800)[1:] == (command(20.5), 1830)
+    memory, sent, wake = cycle(memory, 18, 1800)
+    assert (sent, wake) == (command(20.5), 2700)
+    assert cycle(memory, 18, 1801)[1:] == (None, 2700)
+
+
+def test_unconfirmed_order_retries_until_echo_or_new_decision():
+    memory, _, _ = cycle({}, 17, 0, target=22)
+    for now, expected, wake in [
+        (30, True, 90),
+        (90, True, 120),
+        (120, False, 180),
+        (179, False, 180),
+        (180, True, 300),
+        (300, True, 600),
+        (600, True, 1500),
+        (1500, True, 2400),
+        (2400, True, 3300),
+    ]:
+        status = {"command": command(22), "error": None}
+        memory, sent, due = control(memory, command(17), status, now)
+        assert (sent, due) == (command(22) if expected else None, wake)
+        assert valid_memory(memory, Heating())
+        assert bool(status["error"]) == (now >= 120)
+        assert cycle(memory, 17, now, target=22)[1:] == (None, wake)
+    assert cycle(memory, 22, 2401, target=22) == ({"order": command(22)}, None, None)
+    assert cycle(memory, 19, 2401, target=22)[0]["manual"]
+    assert cycle(memory, 17, 3300, target=None, source="gap") == ({}, None, None)
+    new, sent, due = cycle(memory, 17, 2401, target=18)
+    assert (sent, due) == (command(18), 2431)
+    assert "retry" not in new
+    assert not cycle(new, 22, 2410, target=18)[0].get("manual")
+    assert cycle(new, 22, 2520, target=18)[0]["manual"]
+
+
+def test_late_retry_does_not_send_again_at_the_next_boundary():
+    memory, _, _ = cycle({}, 17, 0, target=22)
+    memory, sent, due = cycle(memory, 17, 299, target=22)
+    assert (sent, due) == (command(22), 419)
+    assert cycle(memory, 17, 300, target=22)[1:] == (None, 419)
+    assert cycle(memory, 17, 419, target=22, error="Ouverture")[1] is None
+    assert cycle(memory, 17, 419, target=22)[1:] == (command(22), 600)
+    for invalid in (False, None, "180", 119, float("inf")):
+        assert not valid_memory({**memory, "retry": invalid}, Heating())
 
 
 def test_new_target_gets_own_deadlines_and_tolerates_previous_reply():
@@ -146,6 +188,35 @@ async def clock(tmp_path, monkeypatch):
     finally:
         await controller.async_stop()
         await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_retry_reopens_an_off_valve_until_it_reports_heat(clock):
+    ctrl, hass, attrs, _, advance = clock
+    requests = []
+
+    async def record(call):
+        requests.append(dict(call.data))
+
+    hass.services.async_register("climate", "set_temperature", record)
+    await ctrl.async_mode("a", True)
+    hass.states.async_set("climate.a", "off", dict(attrs, temperature=18))
+    await hass.async_block_till_done()
+    await ctrl.async_mode("a", False)
+    await advance(30)
+    await advance(150)
+    assert (
+        requests == [dict(entity_id="climate.a", hvac_mode="heat", temperature=20)] * 3
+    )
+    hass.states.async_set("climate.a", "heat", dict(attrs, temperature=18))
+    await hass.async_block_till_done()
+    await advance(120)
+    assert len(requests) == 4
+    assert requests[-1] == {"entity_id": "climate.a", "temperature": 20}
+    hass.states.async_set("climate.a", "heat", attrs)
+    await hass.async_block_till_done()
+    await advance(300)
+    assert not ctrl.status["a"]["fault"] and len(requests) == 4
 
 
 @pytest.mark.asyncio

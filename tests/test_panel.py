@@ -247,6 +247,11 @@ async def test_manual_temperature_and_humidity(
     hass.states.async_set(climate, "heat", attrs)
     rooms = setup_rooms(hass)[:3]
     rooms[0].update(name="Séjour", climate=climate, rules=[])
+    # Keep the unrelated third valve on target while capturing manual calls.
+    third = hass.states.get(rooms[2]["climate"])
+    hass.states.async_set(
+        third.entity_id, "heat", dict(third.attributes, temperature=19)
+    )
     await manager.replace(0, {**manager.config, "rooms": rooms})
     await hass.async_block_till_done()
     calls = asyncio.Queue()
