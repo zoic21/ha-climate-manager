@@ -3246,6 +3246,33 @@ async def test_configuration_scope_and_delayed_notifications(
             p.setBusy(token, false);
             return kept;
         }""")
+        # A failed refresh of live readings cannot undo a confirmed save.
+        await panel.evaluate("""async p => {
+            await p.request(() => p.call("get"));
+            outdoor("sensor.confirmed");
+            const call = p.call.bind(p);
+            p.call = async (command, args) => {
+                if (command === "get") throw new Error("Offline");
+                const reply = await call(command, args);
+                if (command === "save") {
+                    const status = structuredClone(reply.status);
+                    status.room_0.manual = !status.room_0.manual;
+                    p.receive(p.session, {revision:reply.revision, status});
+                }
+                return reply;
+            };
+            try { await p.commit(); }
+            finally { p.call = call; }
+        }""")
+        assert manager.revision == 5
+        assert manager.config["outdoor_temperature_sensor"] == "sensor.confirmed"
+        assert await panel.evaluate(
+            "p => p.revision === 5 && !p.dirty && !p.conflict && !p.busy"
+        )
+        await expect(
+            panel.get_by_text("Impossible d’actualiser les relevés", exact=False)
+        ).to_be_visible()
+        await expect(save).to_be_hidden()
         await browser.close()
 
 
@@ -3321,8 +3348,11 @@ async def test_variant_and_import_draft_safety(
             p.config.rooms[1].profiles.idle.name = "Absent ici";
             week();
         }""")
-        await answer("Copier")
-        await expect(panel.get_by_text("Créez d’abord", exact=False)).to_be_visible()
+        await expect(
+            dialog.get_by_role("button", name="Copier", exact=True)
+        ).to_be_disabled()
+        await expect(dialog.locator(".copy-week li")).to_have_text(["Absent ici"])
+        await answer("Annuler")
         assert not await panel.evaluate("p => p.dirty")
         await panel.evaluate("""p => {
             p.config.rooms[1].profiles.idle.name = "Éco";

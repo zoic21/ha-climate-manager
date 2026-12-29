@@ -18,7 +18,7 @@ from .learning import Learning, learning_store
 from .manager import Manager, storage_path
 
 _FRONTEND = HassKey[tuple[str, str]](f"{DOMAIN}_frontend")
-_SCRIPTS = ("panel.js", "analysis.js", "drawer.js")
+_SCRIPTS = ("panel.js", "analysis.js", "drawer.js", "schedule.js")
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [

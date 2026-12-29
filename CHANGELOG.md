@@ -1,5 +1,18 @@
 # Climate Manager
 
+## 1.3.0-dev.12
+
+**Ajuster le planning en moins d’étapes**
+
+- Lors de la division d’un créneau, choisissez directement le profil ou la température de la seconde plage. La consigne actuelle est proposée par défaut.
+- Pour décaler la limite entre deux créneaux contigus, indiquez une seule heure et vérifiez les deux plages avant de valider. Les périodes libres sont préservées.
+- Avant de reprendre la semaine d’une autre pièce, consultez la liste complète des profils manquants dans la pièce de destination. La copie reste bloquée jusqu’à leur création.
+- **Enregistrer** applique les modifications du planning à la pièce.
+
+Le panneau protège mieux les brouillons et signale les échecs de commande du thermostat. Après un échec, vérifiez le mode et la consigne de la pièce. Les retours tardifs des thermostats sont mieux distingués des interventions manuelles.
+
+**Mise à jour** — Redémarrez Home Assistant puis actualisez le panneau. Depuis la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant.
+
 ## 1.3.0-dev.11
 
 - Un seul champ **Durée minimale** remplace les deux délais dans les règles communes et les règles de pièce. La règle démarre immédiatement. Avec 10 min de durée minimale, une condition vraie pendant 2 min garde la règle active 10 min au total. Une condition vraie pendant 30 min la garde active 30 min.

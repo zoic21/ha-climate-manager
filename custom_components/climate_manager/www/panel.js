@@ -1,4 +1,5 @@
 import { drawerStyle, loadSheet, mountDrawer } from "./drawer.js";
+import { SlotEdit, clock, dayIntervals, intervalLabel, prepareWeek, profileKey } from "./schedule.js";
 
 // Standalone HA panel. No remote dependencies or HTML interpolation.
 const tabs = [
@@ -54,7 +55,6 @@ function activationError(rule) {
     return "Choisissez au moins une pièce.";
 }
 const firstProfile = (room) => Object.keys(room.profiles)[0];
-const profileKey = (name) => name.toLocaleLowerCase("fr");
 const profileId = (room, name) => name === null ? null : Object.keys(room.profiles).find(
   (id) => profileKey(room.profiles[id].name) === profileKey(name),
 );
@@ -174,7 +174,6 @@ function nextTemperature(device, current, direction) {
   return target >= min && target <= max && target !== 5 ? target : null;
 }
 
-const clock = (n) => [Math.floor(n / 60), n % 60].map((v) => String(v).padStart(2, "0")).join(":");
 const newWeek = () => Array.from({ length: 7 }, () => []);
 
 // Expose the private schedule only to the native condition editor. HA's pickers
@@ -245,20 +244,6 @@ function windowPill(status, until) {
   return pill;
 }
 const card = (title, ...items) => el("ha-card", "", el("h2", "", title), ...items);
-const intervalLabel = (s) => clock(s.start) + " – " + clock(s.end);
-// Visual gaps must never become explicit slots for schedule.internal.
-function dayIntervals(slots) {
-  const result = [];
-  let start = 0;
-  for (const slot of slots) {
-    if (start < slot.start) result.push({ start, end: slot.start });
-    result.push(slot);
-    start = slot.end;
-  }
-  if (start < 1440) result.push({ start, end: 1440 });
-  return result;
-}
-
 function scale() {
   return el("div", "scale", ...[0, 6, 12, 18, 24].map((h) => el("span", "", h + " h")));
 }
@@ -761,6 +746,9 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
  .schedule-top .plan-menu ha-button::part(base){padding-inline:8px}
  .schedule .slot-temp{font-size:15px}
 }
+.slot-preview .changes{display:grid;gap:4px;margin-top:8px;font-variant-numeric:tabular-nums}
+.slot-preview .changes:empty{display:none}
+.copy-week{display:grid;gap:12px}
 .times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media(max-width:550px){ha-card.compact{padding:14px 14px 4px}.values{margin-top:14px}.room-title h2{font-size:17px}}
 @media(max-width:375px){.room-settings .sheet-picker ha-button::part(base){padding-inline:7px;gap:4px}.profile .room-symbol{width:24px;height:24px;--mdc-icon-size:16px}.room-top{gap:8px}.mode::part(base){flex-direction:column;gap:2px}.mode::part(label){font-size:12px}}
@@ -986,13 +974,19 @@ class ClimateManagerPanel extends HTMLElement {
       // A revision identifies settings, not live readings. If the two disagree,
       // read once more rather than replaying a possibly older service echo.
       const pending = token.pending;
+      let refreshFailed = false;
       if (pending?.revision <= data.revision) token.pending = null;
       if (pending?.revision === data.revision &&
           (pending.startup_until !== data.startup_until ||
            JSON.stringify(pending.status) !== JSON.stringify(data.status))) {
-        const latest = await this.call("get");
+        try {
+          const latest = await this.call("get");
+          if (latest.revision >= data.revision) data = latest;
+        } catch {
+          // A failed refresh must not discard an already confirmed write.
+          refreshFailed = true;
+        }
         if (this.session !== token) return;
-        if (latest.revision >= data.revision) data = latest;
       }
       if (detail !== this.detail || editCount !== this.editCount) {
         if (data.revision !== this.revision) this.showConflict();
@@ -1001,6 +995,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.load(data);
       afterLoad?.();
       this.render();
+      if (refreshFailed) this.message("Impossible d’actualiser les relevés. Les valeurs affichées peuvent être anciennes.");
     } catch (e) {
       if (this.session !== token) return;
       const message = e.message || e.error?.message || "Échec de la demande.";
@@ -1921,14 +1916,14 @@ class ClimateManagerPanel extends HTMLElement {
       choice,
     );
   }
-  target(room, value, set) {
+  target(room, value, set, label = "Cible") {
     const fixed = typeof value === "number";
     const choices = profileChoices(room);
     if (!fixed && !Object.hasOwn(room.profiles, value))
       choices.push([value, "Profil absent · " + value]);
     return row(
       this.pick(
-        "Cible",
+        label,
         fixed ? "fixed" : value,
         [...choices, ["fixed", "Température fixe"]],
         (v) => this.edit(() => set(v === "fixed" ? 19 : v)),
@@ -2945,36 +2940,55 @@ class ClimateManagerPanel extends HTMLElement {
     return calendar;
   }
   slotEditor(r, p, original, divide = false) {
-    const slots = p.week[this.day];
+    const day = this.day;
+    const slots = p.week[day];
     const creating = original.target === undefined;
-    const slot = { target: firstProfile(r), ...original };
-    const others = slots.filter((s) => s !== original);
-    let split = divide ? Math.floor((slot.start + slot.end) / 2) : null;
-    const problem = () => {
-      if (slot.start === null || slot.end === null) return "Saisissez les heures au format HH:MM.";
-      if (slot.start >= slot.end) return "La fin doit être après le début du créneau.";
-      const conflict = others.find((s) => s.start < slot.end && slot.start < s.end);
-      if (conflict) return "Chevauchement avec le créneau " + intervalLabel(conflict) + ".";
-      return null;
-    };
+    const edit = new SlotEdit(slots, original, firstProfile(r));
+    const { slot } = edit;
+    if (divide) edit.divide();
     const fields = () => {
-      const preview = el("div", "slot-preview");
+      const timeline = el("div", "slot-preview");
+      const summary = el("div", "changes");
+      summary.ariaLive = "polite";
       const update = () => {
-        const rows = problem() ? slots : [...others, slot];
-        preview.replaceChildren(dayTrack(r, rows, true), scale());
+        const { day: preview, changes } = edit.project();
+        if (changes && !this.conflict) this.notice.hidden = true;
+        // An empty temperature is transient while editing the numeric field.
+        const ready = changes?.every((s) => s.target !== "");
+        timeline.replaceChildren(dayTrack(r, ready ? preview : slots, true), scale(), summary);
+        summary.replaceChildren();
+        if (!ready || changes.length === 1) return;
+        for (const s of changes) {
+          const { label, degrees } = slotInfo(r, s.target);
+          summary.append(el("div", "", intervalLabel(s) + " · " + label + " · " + temp(degrees)));
+        }
       };
       update();
-      const context = note(r.name + " · " + p.name + " · " + days[this.day]);
-      if (split !== null)
+      const context = note(r.name + " · " + p.name + " · " + days[day]);
+      if (edit.split)
         return [
           context,
-          preview,
-          note("Diviser le créneau " + intervalLabel(slot) + " en deux créneaux de même cible."),
-          timeField("Heure de séparation", split, (v) => (split = v)),
+          timeline,
+          timeField("Heure de séparation", edit.split.at, (v) => {
+            edit.split.at = v;
+            update();
+          }),
+          this.target(r, edit.split.target, (v) => {
+            edit.split.target = v;
+            update();
+          }, "Seconde plage"),
         ];
+
+      const link = (label, key) => this.selector(label, { boolean: {} }, edit[key], (value) => {
+        edit[key] = value;
+        update();
+      });
+      const links = [];
+      if (edit.previous) links.push(link("Ajuster aussi la fin du créneau précédent", "moveStart"));
+      if (edit.next) links.push(link("Ajuster aussi le début du créneau suivant", "moveEnd"));
       return [
         context,
-        preview,
+        timeline,
         el(
           "div",
           "times",
@@ -2982,16 +2996,12 @@ class ClimateManagerPanel extends HTMLElement {
             slot.start = v;
             update();
           }),
-          timeField(
-            "Fin",
-            slot.end,
-            (v) => {
-              slot.end = v;
-              update();
-            },
-            true,
-          ),
+          timeField("Fin", slot.end, (v) => {
+            slot.end = v;
+            update();
+          }, true),
         ),
+        ...links,
         this.target(r, slot.target, (v) => {
           slot.target = v;
           update();
@@ -3001,11 +3011,11 @@ class ClimateManagerPanel extends HTMLElement {
           : row(
               button("Diviser", () => {
                 if (!this.valid()) return;
-                const error = problem();
+                const { error } = edit.project();
                 if (error) return this.message(error);
                 if (slot.end - slot.start < 2)
                   return this.message("Plage trop courte pour être divisée.");
-                split = Math.floor((slot.start + slot.end) / 2);
+                edit.divide();
                 this.detail.title = "Diviser le créneau";
                 this.drawer.setTitle(this.detail.title);
                 this.render();
@@ -3027,18 +3037,9 @@ class ClimateManagerPanel extends HTMLElement {
         ? "Ajouter un créneau"
         : "Modifier le créneau";
     this.openDetail(title, fields, () => {
-      const error = problem();
-      if (error) return error;
-      if (split !== null && (split <= slot.start || split >= slot.end))
-        return "Choisissez une heure à l’intérieur du créneau.";
-      const added =
-        split === null
-          ? [slot]
-          : [
-              { ...slot, end: split },
-              { ...slot, start: split },
-            ];
-      p.week[this.day] = [...others, ...added].sort((a, b) => a.start - b.start);
+      const result = edit.project();
+      if (result.error) return result.error;
+      p.week[day] = result.day;
     }, { drawer: true });
   }
   splitFullDay(r, p) {
@@ -3110,35 +3111,41 @@ class ClimateManagerPanel extends HTMLElement {
   }
   copyWeek(r, p, others) {
     let source = others[0];
+    let week;
+    const warning = alertBox("", "warning");
+    warning.role = "status";
+    const update = () => {
+      const result = prepareWeek(source, r);
+      week = result.week;
+      copy.disabled = !week;
+      warning.hidden = !!week;
+      warning.replaceChildren();
+      if (!week) warning.append(
+        "Profils à créer dans « " + r.name + " » avant la copie",
+        el("ul", "", ...result.missing.map((name) => el("li", "", name))),
+      );
+    };
     const choice = this.pick(
       "Pièce source",
       source.id,
       others.map((o) => [o.id, o.name]),
-      (id) => (source = others.find((o) => o.id === id)),
+      (id) => {
+        source = others.find((o) => o.id === id);
+        update();
+      },
     );
-    this.dialog(
+    const copy = this.dialog(
       "Reprendre une semaine",
       "La semaine standard de la pièce source remplacera « " +
         p.name +
         " ». Les profils gardent leurs températures locales. Les températures fixes de la semaine source sont copiées.",
       ["Copier", "mdi:content-copy"],
       () => {
-        const week = structuredClone(source.plans[0].week);
-        const byName = new Map(
-          Object.entries(r.profiles).map(([id, p]) => [p.name.toLowerCase(), id]),
-        );
-        for (const slot of week.flat()) {
-          if (typeof slot.target !== "string") continue;
-          const name = profile(source, slot.target);
-          const id = byName.get(name.toLowerCase());
-          if (!id)
-            return this.message("Créez d’abord le profil « " + name + " » dans " + r.name + ".");
-          slot.target = id;
-        }
-        this.edit(() => (p.week = week));
+        if (week) this.edit(() => (p.week = week));
       },
-      choice,
+      el("div", "copy-week", choice, warning),
     );
+    update();
   }
   variant(r, p) {
     const data = p

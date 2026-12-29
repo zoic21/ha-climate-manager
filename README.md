@@ -132,6 +132,8 @@ Une règle de minimum à 19 °C relève une cible à 18 °C et laisse inchangée
 
 Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, créer deux créneaux séparés à minuit. Choisir un profil pour propager ensuite les changements de sa température à tous les créneaux qui le référencent. Une température fixe reste indépendante. Consulter les [exemples de variantes et de règles](docs/plannings.md) pour gérer le télétravail, une absence ou un seuil d’humidité.
 
+Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de la seconde plage. Pour décaler la limite entre deux créneaux qui se touchent, ajuster la fin du premier et activer **Ajuster aussi le début du créneau suivant**. Avant une copie de semaine, la liste des profils à créer dans la pièce de destination apparaît si nécessaire.
+
 ### Après la mise en service
 
 Dans **Vue d’ensemble**, toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ou la pastille bleue de la vanne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.

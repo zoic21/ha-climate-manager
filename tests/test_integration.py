@@ -112,10 +112,12 @@ async def test_overview_permissions(climate_server):
         connection.subscriptions[1]()
 
 
-@pytest.mark.parametrize("script", ["panel.js", "analysis.js", "drawer.js"])
+@pytest.mark.parametrize(
+    "script", ["panel.js", "analysis.js", "drawer.js", "schedule.js"]
+)
 def test_panel_identity(tmp_path, script):
     """A changed dependency invalidates the entire module graph and element."""
-    for filename in ("panel.js", "analysis.js", "drawer.js"):
+    for filename in ("panel.js", "analysis.js", "drawer.js", "schedule.js"):
         (tmp_path / filename).write_text("original")
     name = _panel_name(tmp_path, "1.0.0-dev.3")
     assert name == _panel_name(tmp_path, "1.0.0-dev.3")
@@ -186,7 +188,7 @@ async def test_entry_and_yaml(climate_server):
     assert name.startswith("climate-manager-panel-")
     assert panel["module_url"] == f"/climate_manager/{version}/{name}/panel.js"
     async with aiohttp.ClientSession() as session:
-        for script in ("panel.js", "drawer.js", "analysis.js"):
+        for script in ("panel.js", "drawer.js", "analysis.js", "schedule.js"):
             async with session.get(
                 urljoin(url + panel["module_url"], script)
             ) as response:
