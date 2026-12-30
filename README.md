@@ -159,7 +159,7 @@ Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de l
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail dans la fenêtre native de Home Assistant. Sur mobile, elle s’ouvre en bas de l’écran et se ferme en glissant vers le bas. Sur grand écran, elle s’ouvre au centre.
+Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre sa fiche. Sur grand écran, elle s’ouvre dans le même volet redimensionnable à droite que les réglages. Sur écran étroit, la fiche native de Home Assistant s’ouvre en bas de l’écran et se ferme en glissant vers le bas.
 
 Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. Le bouton en haut à droite permet de passer d’**Auto** à **Manuel**. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne. **Analyse** ouvre les courbes de cette pièce. Les administrateurs peuvent aussi ouvrir **Réglages** et **Planning**.
 
@@ -171,14 +171,14 @@ Si le capteur est indisponible ou que la détection ne permet pas de trancher, l
 
 Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main ambrée en **Manuel**. En **Manuel**, le temps restant apparaît à droite si une durée est définie. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
 
-Dans la fiche, toucher le profil actif pour consulter l’origine de la consigne et la valeur relevée sur la vanne. Si aucun changement n’est prévu, la fiche affiche un résumé compact.
+Dans la fiche, toucher le profil actif pour consulter l’origine de la consigne et la valeur relevée sur la vanne. La frise apparaît dès qu’un changement a été enregistré aujourd’hui ou qu’un changement est prévu. Sinon, la fiche affiche un résumé compact.
 
-Lorsqu’un changement est prévu, le repère de la frise sépare l’historique du planning à l’heure de Home Assistant, même en déplacement.
+Le repère de la frise indique l’heure de Home Assistant, même en déplacement. Quand le profil et la consigne se poursuivent à l’identique, la période en cours reste d’un seul tenant.
 
 - À gauche, **Historique** reprend la dernière consigne signalée par la vanne dans chaque minute. Le capteur **Origine de la consigne** permet de distinguer les profils, les règles, les passages en manuel et les écarts entre la demande et la valeur relevée. Les périodes sans données disponibles sont grisées. Vérifier que Home Assistant enregistre ce capteur et que le compte peut le lire.
 - À droite, **Planning** indique les créneaux à venir en teinte plus claire. Les plages libres sont hachurées.
 
-Toucher une période pour consulter ses horaires et sa consigne sans modifier le chauffage. Un deuxième appui réaffiche le prochain changement. L’historique est chargé uniquement à l’ouverture de la fiche pour la pièce concernée.
+Toucher une période pour consulter ses horaires et sa consigne sans modifier le chauffage. Un deuxième appui ferme ce détail et réaffiche le prochain changement s’il y en a un. L’historique est chargé uniquement à l’ouverture de la fiche pour la pièce concernée.
 
 En **Manuel**, la fiche indique **Planning en pause** et le temps restant si une durée est définie. Seule la partie à venir de la frise est atténuée. L’heure du prochain créneau reste indicative si le pilotage est manuel ou si une règle prend le dessus sur le planning.
 

@@ -89,16 +89,17 @@ function setupResize(panel, drawer, handle) {
   return observer;
 }
 
-export function mountDrawer(panel, { el, iconButton }) {
-  const close = iconButton("Fermer", "close", () => panel.closeDetail());
+export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
+  const dismiss = detail.onClose || (() => panel.closeDetail());
+  const close = iconButton("Fermer", "close", dismiss);
   close.slot = "navigationIcon";
-  const title = el("span", "", panel.detail.title);
+  const title = el("span", "", detail.title);
   title.slot = "title";
   const header = el("ha-dialog-header", "", close, title);
   header.setAttribute("show-border", "");
-  if (panel.detail.headerAction) {
-    panel.detail.headerAction.slot = "actionItems";
-    header.append(panel.detail.headerAction);
+  if (detail.headerAction) {
+    detail.headerAction.slot = "actionItems";
+    header.append(detail.headerAction);
   }
   const handle = el("div", "resize");
   handle.tabIndex = 0;
@@ -106,20 +107,20 @@ export function mountDrawer(panel, { el, iconButton }) {
   handle.setAttribute("aria-label", "Largeur du volet");
   handle.setAttribute("aria-orientation", "vertical");
   const body = el("div", "detail ha-scrollbar");
-  const actions = panel.detail.apply
-    ? el("div", "drawer-actions", panel.detail.secondaryAction, panel.validateButton)
+  const actions = detail.apply
+    ? el("div", "drawer-actions", detail.secondaryAction, panel.validateButton)
     : null;
   const card = el("ha-card", "drawer", handle, header, body, actions);
   card.role = "dialog";
   card.ariaModal = "false";
-  card.ariaLabel = panel.detail.title;
+  card.ariaLabel = detail.title;
   card.setAttribute("outlined", "");
   let resize;
   card.onkeydown = (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || panel.detail.modified) return;
+    if (event.key !== "Escape" || event.defaultPrevented || detail.modified) return;
     if (event.composedPath().some((n) => n.matches?.('ha-dropdown[open],ha-select[open],[aria-expanded="true"][role="combobox"]'))) return;
     event.stopPropagation();
-    panel.closeDetail();
+    dismiss();
   };
   let sheet;
   function place() {
@@ -128,10 +129,10 @@ export function mountDrawer(panel, { el, iconButton }) {
     if (tag && !sheet) {
       sheet = el(tag, "mobile-sheet", card);
       sheet.label = card.ariaLabel;
-      if (panel.detail.expanded) sheet.snapTo?.("full");
-      sheet.dismissable = !panel.detail.modified;
+      if (detail.expanded) sheet.snapTo?.("full");
+      sheet.dismissable = !detail.modified;
       sheet.addEventListener("bottom-sheet-closed", (e) => {
-        if (e.target === sheet && sheet.isConnected) panel.closeDetail();
+        if (e.target === sheet && sheet.isConnected) dismiss();
       });
       panel.shadowRoot.append(sheet);
     } else if (!tag) {
@@ -147,7 +148,7 @@ export function mountDrawer(panel, { el, iconButton }) {
   }
   place();
   return {
-    body, place,
+    card, header, body, place, close,
     setTitle(value) {
       title.textContent = card.ariaLabel = value;
       if (sheet) sheet.label = value;

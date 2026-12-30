@@ -326,7 +326,8 @@ export function watchReportedDay(panel, signal, sensor, roomId, date, localTime,
     }
     receive(spans);
   }
-  streamHistory(panel, signal, [sensor], start, null, ({ states }) => {
+  // Recorder uses strict timestamp bounds. Include an event at exactly 00:00.
+  streamHistory(panel, signal, [sensor], start - 1, null, ({ states }) => {
     if (signal.aborted) return;
     for (const row of states?.[sensor] || []) {
       const stamp = row.lu * 1000;

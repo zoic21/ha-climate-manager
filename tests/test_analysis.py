@@ -29,40 +29,62 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
     )
     manager = entry.runtime_data
-    room = dict(setup_rooms(hass)[0], name="Chambre principale", rules=[])
+    rooms = setup_rooms(hass)
+    room = dict(rooms[0], name="Chambre principale", rules=[])
+    living = dict(rooms[1], name="Séjour", rules=[])
+    living["profiles"]["home"]["temperature"] = 20.5
+    hass.states.async_set(
+        living["climate"],
+        "heat",
+        dict(
+            hass.states.get(living["climate"]).attributes,
+            temperature=20.5,
+            current_temperature=20.5,
+            current_humidity=57,
+            hvac_action="heating",
+        ),
+    )
+    living["plans"][0]["week"] = [
+        [{"start": 0, "end": 1440, "target": "home"}] for _ in range(7)
+    ]
     room["profiles"]["idle"].update(name="Lecture", icon="mdi:book", color="#8c44ce")
     room["plans"][0]["week"] = [
         [
-            {"start": 0, "end": 1140, "target": "idle"},
-            {"start": 1140, "end": 1440, "target": "home"},
+            {"start": 0, "end": 1080, "target": "idle"},
+            {"start": 1080, "end": 1440, "target": "home"},
         ]
         for _ in range(7)
     ]
-    await manager.replace(0, {"rooms": [room], "common_rules": []})
+    await manager.replace(0, {"rooms": [room, living], "common_rules": []})
     await hass.async_block_till_done()
-    sensor = manager.snapshot()["analysis"][room["id"]]["sensor"]
+    sensors = manager.snapshot()["analysis"]
     start = dt_util.start_of_local_day() - timedelta(days=1)
 
-    def record(hour, source, actual, **attrs):
+    def record(hour, source, actual, *, item=room, minute=0, **attrs):
         hass.states.async_set(
-            sensor,
+            sensors[item["id"]]["sensor"],
             source,
-            dict(room_id=room["id"], actual=actual, **attrs),
-            timestamp=(start + timedelta(hours=hour)).timestamp(),
+            dict(room_id=item["id"], actual=actual, **attrs),
+            timestamp=(start + timedelta(hours=hour, minutes=minute)).timestamp(),
         )
 
     record(1, "schedule", 17, target=17, profile_name="Nuit")
-    record(5, "manual", 20, manual=True)
-    record(6, "manual", 20, manual=True, pending=False)
-    record(8, "unavailable", None)
-    record(10, "schedule", 18, target=21, profile_name="Confort")
+    record(3, "manual", 20, manual=True)
+    record(4, "manual", 20, manual=True, pending=False)
+    record(5, "unavailable", None)
+    record(7, "schedule", 18, target=19, profile_name="Lecture")
     record(
-        12,
+        8,
         "schedule",
         18,
+        minute=48,
         target=18,
         profile_name="Lecture",
         profile_style={"color": "#8c44ce", "icon": "mdi:book"},
+    )
+    record(0, "common", 20, item=living, profile_name="Nuit", target=20, rule="Nuit")
+    record(
+        8, "schedule", 20.5, item=living, minute=48, target=20.5, profile_name="Confort"
     )
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
@@ -78,33 +100,42 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
             service_workers="block",
         )
         page.set_default_timeout(10000)
-        await page.clock.set_fixed_time(start + timedelta(hours=14, minutes=15))
+        await page.clock.set_fixed_time(start + timedelta(hours=8))
         panel = await open_panel(page, hass, url, group=role)
-        detail = await open_room(panel, panel.locator("ha-card.compact"))
+        cards = panel.locator("ha-card.compact")
+        detail = await open_room(panel, cards.first)
         recorded = detail.locator(".recorded")
-        await expect(recorded).to_have_count(6)
+        await expect(recorded).to_have_count(5)
         await expect(recorded.nth(2)).to_have_accessible_name(
-            re.compile("05:00 – 08:00 · Manuel · 20 °C")
+            re.compile("03:00 – 05:00 · Manuel · 20 °C")
         )
         await expect(recorded.nth(3)).to_have_accessible_name(
-            re.compile("08:00 – 10:00 · Sans historique")
+            re.compile("05:00 – 07:00 · Sans historique")
         )
         await expect(recorded.nth(4)).to_have_accessible_name(
             re.compile("Écart de consigne · 18 °C")
         )
-        await expect(recorded.last.locator("ha-icon")).to_have_js_property(
-            "icon", "mdi:book"
+        current = detail.locator(".day-bands .current")
+        # A mismatch must stay visible even when the name and reading match.
+        await expect(current).to_have_count(0)
+        await expect(detail.locator(".planned").first).to_have_accessible_name(
+            re.compile("08:00 – 18:00 · Lecture · 18 °C")
         )
+        await page.clock.set_fixed_time(start + timedelta(hours=13, minutes=32))
+        await panel.evaluate("p => p.render()")
+        await expect(current).to_have_accessible_name(
+            re.compile("En cours · 08:48 – 18:00 · Lecture · 18 °C")
+        )
+        await expect(detail.locator(".room-day time")).to_have_text("13:32")
+        await expect(current.locator("ha-icon")).to_have_js_property("icon", "mdi:book")
         planned = detail.locator(".planned")
-        await expect(planned).to_have_count(2)
-        await expect(planned.first).to_have_accessible_name(
-            re.compile("14:15 – 19:00 · Lecture")
-        )
-        await expect(planned.first.locator("ha-icon")).to_have_js_property(
-            "icon", "mdi:book"
-        )
-        await recorded.nth(2).click()
+        await expect(planned).to_have_count(1)
         info = detail.locator(".transition")
+        await current.click()
+        await expect(info).to_contain_text("08:48 – 18:00")
+        await expect(info).to_contain_text("En cours")
+        await page.screenshot(path=tmp_path / "continuous.png")
+        await recorded.nth(2).click()
         await expect(info).to_contain_text("Consigne relevée")
         await expect(info).to_contain_text("20 °C")
         await page.screenshot(path=tmp_path / "hybrid.png")
@@ -120,6 +151,40 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
         await page.keyboard.press("Escape")
         await expect(detail).to_have_count(0)
         assert await panel.evaluate("p=>p.dayView===null")
+        # A rule changed the actual profile even though the plan is constant.
+        await open_room(panel, cards.last)
+        await expect(detail.locator(".source")).to_contain_text(
+            "Aucun changement prévu"
+        )
+        await expect(recorded).to_have_accessible_name(
+            re.compile("00:00 – 08:48 · Nuit")
+        )
+        await expect(current).to_have_accessible_name(
+            re.compile("08:48 – 24:00 · Confort · 20,5 °C")
+        )
+        await recorded.click()
+        await expect(info).to_contain_text("20 °C")
+        await expect(info).to_contain_text("Consigne relevée")
+        await page.screenshot(path=tmp_path / "living.png")
+        if width < 600:
+            # Keep the room, selection and permissions when rotating a tablet.
+            await page.set_viewport_size({"width": 1180, "height": 820})
+            await expect(panel.locator("ha-card.drawer.room-detail")).to_be_visible()
+            await expect(info).to_contain_text("00:00 – 08:48")
+            await expect(detail.locator(".room-actions ha-button")).to_have_text(
+                ["Analyse"]
+            )
+            await page.screenshot(path=tmp_path / "tablet.png")
+            await page.set_viewport_size({"width": 820, "height": 1180})
+            await expect(detail.get_by_role("dialog")).to_be_visible()
+            await expect(info).to_contain_text("00:00 – 08:48")
+            await current.click()
+            await expect(info).to_contain_text("08:48 – 24:00")
+            await page.screenshot(path=tmp_path / "portrait.png")
+        else:
+            await open_room(panel, cards.first)
+            await expect(current).to_have_accessible_name(re.compile("Lecture · 18 °C"))
+            await expect(info).not_to_contain_text("00:00 – 08:48")
         await browser.close()
 
 

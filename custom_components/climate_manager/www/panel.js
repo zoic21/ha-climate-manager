@@ -389,6 +389,7 @@ function recordedSlot(room, value) {
   if (mismatch) return { name: "Écart de consigne", degrees: actual, theme: ["mdi:alert-outline", "#c47719"] };
   const label = name || sources[source] || "Vanne";
   return {
+    profileName: source === "window" ? null : name || room.profiles?.[profile]?.name,
     name: rule && rule !== label ? label + " · " + rule : label,
     degrees: actual,
     theme: source === "window" ? ["mdi:window-open-variant", "#657983"]
@@ -396,8 +397,37 @@ function recordedSlot(room, value) {
   };
 }
 
-// The two sides of the cursor never borrow values from each other.
-function roomDay(room, slots, today, status, upcoming, day) {
+// Clip the two data sources before joining matching profiles at the cursor.
+function dayPeriods(room, planned, day, manual) {
+  const now = day.minute;
+  const periods = [];
+  if (!day.spans.length && now)
+    periods.push({ start: 0, end: now, kind: "recorded", ...recordedSlot(room) });
+  for (const { start, end, value } of day.spans) {
+    if (start >= now) break;
+    periods.push({ start, end: Math.min(now, end), kind: "recorded", ...recordedSlot(room, value) });
+  }
+  for (const slot of planned) {
+    if (slot.end <= now) continue;
+    const { label, degrees } = slotInfo(room, slot.target);
+    const name = slot.label ?? label;
+    const style = typeof slot.target === "string" ? room.profiles[slot.target] : slot;
+    const theme = profileTheme(name, style);
+    const last = periods.at(-1);
+    if (!manual && last?.kind === "recorded" && last.profileName && (slot.label || typeof slot.target === "string") &&
+        profileKey(last.profileName) === profileKey(name) && last.degrees === degrees) {
+      last.kind = "current";
+      last.name = name;
+      last.end = slot.end;
+      last.theme = theme;
+    } else {
+      periods.push({ start: Math.max(now, slot.start), end: slot.end, kind: "planned", name, degrees, theme });
+    }
+  }
+  return periods;
+}
+
+function roomDay(room, slots, today, status, upcoming, day, info) {
   const track = el("div", "day-bands");
   const time = el("time");
   const past = el("span", "", "Historique"), future = el("span", "", "Planning");
@@ -405,30 +435,41 @@ function roomDay(room, slots, today, status, upcoming, day) {
   const result = el("div", "transition", ...upcoming);
   result.setAttribute("aria-live", "polite");
   const planned = dayIntervals(slots);
+  const container = el("div", "room-day");
+  const labels = { recorded: "Historique", current: "En cours", planned: "Planning" };
   function paint() {
     const now = day.minute;
+    const periods = dayPeriods(room, planned, day, status.manual);
+    const visible = upcoming.length > 0 || periods.filter((p) => p.kind !== "planned" && p.degrees != null).length > 1;
+    info.classList.toggle("scheduled", visible);
+    if (!visible) {
+      container.remove();
+      day.selection = null;
+      return;
+    }
+    if (!container.parentNode) info.append(container);
+    timeline.classList.toggle("continuous", periods.some((p) => p.kind === "current"));
     time.textContent = clock(now);
     past.hidden = now < 510;
     future.hidden = now > 950;
     const buttons = [];
     let selected;
-    function segment(start, end, recorded, { name, degrees, theme }) {
-      if (end <= start) return;
+    for (const { start, end, kind, name, degrees, theme } of periods) {
       const hours = intervalLabel({ start, end });
-      const part = el("button", "reading " + (recorded ? "recorded" : "planned"), icon(theme[0]));
+      const part = el("button", "reading " + kind, icon(theme[0]));
       part.style.flex = String(end - start);
       part.style.setProperty("--accent", theme[1]);
-      part.classList.toggle(recorded ? "unknown" : "gap", degrees == null);
-      const kind = recorded ? "Consigne relevée" : "Consigne prévue";
-      part.ariaLabel = part.title = [recorded ? "Historique" : "Planning", hours, name,
+      part.classList.toggle(kind === "recorded" ? "unknown" : "gap", degrees == null);
+      const caption = kind === "current" ? "En cours" : kind === "recorded" ? "Consigne relevée" : "Consigne prévue";
+      part.ariaLabel = part.title = [labels[kind], hours, name,
         degrees == null ? null : temp(degrees)].filter(Boolean).join(" · ");
       function select() {
         if (selected) selected.ariaPressed = "false";
         selected = part;
         part.ariaPressed = "true";
-        day.selection = { at: recorded ? start : end - 1, recorded };
+        day.selection = kind === "planned" ? end - 1 : start;
         result.replaceChildren(profileLabel(name, theme), el("span", "hours", hours),
-          ...(degrees == null ? [] : [el("strong", "", temp(degrees)), el("span", "kind", kind)]));
+          ...(degrees == null ? [] : [el("strong", "", temp(degrees)), el("span", "kind", caption)]));
       }
       part.ariaPressed = "false";
       part.onclick = () => {
@@ -438,20 +479,8 @@ function roomDay(room, slots, today, status, upcoming, day) {
         result.replaceChildren(...upcoming);
       };
       const choice = day.selection;
-      if (choice?.recorded === recorded && choice.at >= start && choice.at < end) select();
+      if (choice != null && choice >= start && choice < end) select();
       buttons.push(part);
-    }
-    if (!day.spans.length) segment(0, now, true, recordedSlot(room));
-    for (const slot of day.spans) {
-      if (slot.start >= now) break;
-      segment(slot.start, Math.min(now, slot.end), true, recordedSlot(room, slot.value));
-    }
-    for (const slot of planned) {
-      if (slot.end <= now) continue;
-      const { label, degrees } = slotInfo(room, slot.target);
-      const name = slot.label ?? label;
-      const theme = profileTheme(name, typeof slot.target === "string" ? room.profiles[slot.target] : slot);
-      segment(Math.max(now, slot.start), slot.end, false, { name, degrees, theme });
     }
     if (!selected) {
       day.selection = null;
@@ -461,11 +490,11 @@ function roomDay(room, slots, today, status, upcoming, day) {
   }
   day.minute = today.minute;
   day.paint = paint;
-  paint();
   timeline.role = "group";
   timeline.ariaLabel = [status.manual ? "Planning en pause" : "Planning du jour", status.plan, days[today.day]].filter(Boolean).join(" · ");
   track.classList.toggle("suspended", status.manual);
-  return el("div", "room-day", timeline, scale(), result);
+  container.append(timeline, scale(), result);
+  paint();
 }
 
 function icon(name, slot) {
@@ -743,6 +772,13 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
  .reason{padding:0;font-size:13px}
 }
 .room-body{display:grid;gap:16px;container:room / inline-size;font-size:14px;overflow-wrap:anywhere}
+.room-detail.drawer{container:thermostat / inline-size}
+.room-detail.drawer .room-body{gap:24px}
+.room-detail.drawer .room-control{padding-block:10px}
+.room-detail.drawer .room-actions{padding:10px 12px}
+@container thermostat (max-width:420px){
+ .room-actions ha-button::part(base){flex-direction:column;gap:3px}
+}
 .room-detail .measurements{justify-content:start;gap:12px;padding:0;flex-wrap:wrap}
 .room-detail .measurements .reading{min-height:26px;font-size:14px;--mdc-icon-size:16px}
 .room-detail ha-switch{flex:none;margin-inline-end:16px;--auto:color-mix(in srgb,var(--green-color,#4caf50) 74%,var(--primary-text-color));--ha-switch-checked-background-color:color-mix(in srgb,var(--auto) 16%,var(--card-background-color));--ha-switch-checked-border-color:var(--auto);--ha-switch-checked-thumb-background-color:var(--auto);--ha-switch-checked-thumb-border-color:var(--auto)}
@@ -791,6 +827,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .day-header{display:flex;align-items:center;justify-content:space-between;height:22px;font-size:13px;color:var(--secondary-text-color)}
 .day-header span:last-child{margin-inline-start:auto}
 .room-day .timeline::after{top:21px;height:43px;width:2px;pointer-events:none;box-shadow:0 0 0 1px var(--card-background-color)}
+.room-day .timeline.continuous::after{top:19px;height:9px;width:9px;border-radius:0;clip-path:polygon(0 0,100% 0,50% 100%);box-shadow:none}
 .room-day time{position:absolute;top:0;left:clamp(23px,var(--now),100% - 23px);transform:translateX(-50%);border-radius:7px;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;font-weight:600;padding:2px 6px;font-variant-numeric:tabular-nums}
 .day-bands{display:flex;height:46px}
 .day-bands button{display:grid;place-items:center;container-type:inline-size;position:relative;--mdc-icon-size:16px;color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color))}
@@ -799,6 +836,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .day-bands .gap ha-icon,.day-bands .unknown ha-icon{display:none}
 .day-bands button[aria-pressed=true]::after{content:"";position:absolute;bottom:1px;width:min(17px,85%);height:3px;background:currentColor;border-radius:4px}
 .day-bands .recorded{--tint:29%}
+.day-bands .current{--tint:24%}
 .day-bands .unknown{--tint:13%}
 .day-bands button[aria-pressed=true]:not(.unknown){--tint:43%}
 .day-bands button:not(.gap)::before{background:color-mix(in srgb,var(--accent) var(--tint,13%),transparent)}
@@ -807,6 +845,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .day-bands.suspended .planned{filter:grayscale(.45);opacity:.7}
 .room-day .scale{margin-top:-3px}
 .transition{display:flex;align-items:center;gap:8px;margin-top:8px;min-height:28px}
+.transition:empty{display:none}
 .transition strong{flex:none;margin-inline-start:auto;white-space:nowrap;font-size:16px;font-weight:600}
 .transition .hours{flex:none;color:var(--secondary-text-color);font-variant-numeric:tabular-nums}
 .transition:has(.kind){display:grid;grid-template-columns:1fr auto;gap:3px 8px}
@@ -1101,6 +1140,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.toggleAttribute("narrow", value);
     if (changed && this.nav) this.nav.tabs = this.visibleTabs;
     if (changed && this.drawer) this.drawer.place();
+    if (changed && this.overviewRoom && this.isConnected) this.render();
     if (changed && value && this.ha) this.prepareSheet();
     for (const control of this.shadowRoot.querySelectorAll(
       "ha-form, ha-selector",
@@ -1120,6 +1160,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   disconnectedCallback() {
     this.analysis?.abort();
+    this.removeRoomPanel();
     this.closeDay();
     clearTimeout(this.clockTimer);
     for (const id of this.adjustments.keys()) this.clearAdjustment(id);
@@ -1415,6 +1456,8 @@ class ClimateManagerPanel extends HTMLElement {
     const rooms = this.config.rooms;
     if (!rooms.length) this.focusRoom = false;
     if (this.overviewRoom && (this.tab || !rooms.some((r) => r.id === this.overviewRoom))) this.overviewRoom = null;
+    if (this.roomPanel && (this.roomPanel.id !== this.overviewRoom || this.roomPanel.narrow !== Boolean(this.narrow) ||
+        !this.roomPanel.host.isConnected)) this.removeRoomPanel();
     if (!this.overviewRoom) this.closeDay();
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
@@ -1437,7 +1480,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.drawer = null;
     this.updateHeading = null;
     const lastScroll = this.page.scrollTop;
-    if (!this.overviewRoom) this.page.querySelector(".room-detail")?.remove();
     this.main.replaceChildren(this.notice);
     if (!this.detail && this.dirtyTabs.has(this.tab)) {
       const resets = rooms.filter((r) => this.resetsLearning(r));
@@ -1601,11 +1643,11 @@ class ClimateManagerPanel extends HTMLElement {
   }
   startClock(today, update) {
     // Share one local clock. Only tick every second while a hold is visible.
-    const waits = this.page.querySelectorAll(".wait time");
+    const waits = this.shadowRoot.querySelectorAll(".wait time");
     const tick = (now) => {
       if (!this.isConnected) return;
       if (now.date !== today.date) return this.admin ? this.render() : this.reload();
-      this.page.style.setProperty("--now", now.minute / 14.4 + "%");
+      this.style.setProperty("--now", now.minute / 14.4 + "%");
       update?.(now);
       let step = 60000;
       const stamp = Date.now();
@@ -1721,7 +1763,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (temperature === target) return;
     const { actual, manual } = this.status[id];
     this.adjustmentErrors.delete(id);
-    this.page.querySelector(".adjustment-error[data-room=" + CSS.escape(id) + "]")?.remove();
+    this.shadowRoot.querySelector(".adjustment-error[data-room=" + CSS.escape(id) + "]")?.remove();
     const token = this.session;
     const change = { temperature, revision: this.revision, actual, manual, target };
     this.adjustments.set(id, change);
@@ -1977,30 +2019,42 @@ class ClimateManagerPanel extends HTMLElement {
     update();
     this.readings.set(r.climate, update);
   }
-  roomDetail(r, i, s, view, { today, suspended, setpoint, caption, when, contact, until }) {
-    // Keep HA's dialog mounted while live updates rebuild the overview.
-    let dialog = this.page.querySelector(".room-detail");
-    if (!dialog) {
-      dialog = el("ha-adaptive-dialog", "room-detail");
+  removeRoomPanel() {
+    this.roomPanel?.remove();
+    this.roomPanel = null;
+  }
+  mountRoomPanel(r) {
+    const dismiss = () => {
+      if (this.overviewRoom !== r.id) return;
+      this.overviewRoom = null;
+      this.render();
+      const index = this.config.rooms.findIndex((room) => room.id === r.id);
+      const title = this.main.querySelectorAll(".room-title")[index];
+      requestAnimationFrame(() => title?.focus({ preventScroll: true }));
+    };
+    if (this.narrow) {
+      const dialog = el("ha-adaptive-dialog", "room-detail");
       dialog.addEventListener("hass-more-info", () => { dialog.open = false; });
-      dialog.addEventListener("closed", (event) => {
-        if (event.target !== dialog || !dialog.isConnected) return;
-        this.overviewRoom = null;
-        this.render();
-        // HA finishes releasing focus after the close event.
-        const index = this.config.rooms.findIndex((room) => room.id === r.id);
-        const title = this.main.querySelectorAll(".room-title")[index];
-        requestAnimationFrame(() => title?.focus({ preventScroll: true }));
+      dialog.addEventListener("closed", (e) => {
+        if (e.target === dialog && dialog.isConnected) dismiss();
       });
       this.page.append(dialog);
       dialog.open = true;
+      return { id: r.id, narrow: true, host: dialog, remove: () => dialog.remove() };
     }
-    dialog.headerTitle = r.name;
-    view.measurements.slot = "headerSubtitle";
+    const drawer = mountDrawer(this, { el, iconButton }, { title: r.name, onClose: dismiss });
+    drawer.card.classList.add("room-detail");
+    drawer.card.addEventListener("hass-more-info", dismiss);
+    return { id: r.id, narrow: false, host: drawer.card, drawer, remove: drawer.remove };
+  }
+  roomDetail(r, i, s, view, { today, suspended, setpoint, caption, when, contact, until }) {
+    // Keep the shell, resize handle and history subscription across live updates.
+    const { host: dialog, drawer } = this.roomPanel ??= this.mountRoomPanel(r);
+    view.measurements.slot = drawer ? "subtitle" : "headerSubtitle";
     const offline = s.actual == null && s.fault;
     const mode = this.roomMode(r, s);
     if (offline) mode.disabled = true;
-    mode.slot = "headerActionItems";
+    mode.slot = drawer ? "actionItems" : "headerActionItems";
     view.activity = el("div", "activity");
     const body = el("div", "room-body");
     if (s.fault && s.error) body.append(alertBox(s.error));
@@ -2023,9 +2077,9 @@ class ClimateManagerPanel extends HTMLElement {
     }
     const plan = !this.dirty && r.plans?.find((p) => p.name === s.plan);
     const slots = plan ? plan.week[today.day] : r.today;
-    const showDay = !offline && when && s.enabled && slots;
+    const showDay = !offline && s.enabled && slots;
     if (!showDay) this.closeDay();
-    const info = el("div", showDay ? "mini-info scheduled" : "mini-info");
+    const info = el("div", "mini-info");
     const name = s.profile_name || profile(r, s.profile);
     const date = when && (when.date === today.date ? "" : days[when.day].slice(0, 3).toLowerCase() + ". ");
     const at = when && date + clock(when.minute);
@@ -2049,16 +2103,17 @@ class ClimateManagerPanel extends HTMLElement {
       info.append(el("div", "next wait", icon("mdi:timer-outline"), "Retour en Auto dans ", countdown(s.manual_until)));
     if (until)
       info.append(el("div", "next wait", icon("mdi:timer-outline"), el("span", "", s.error || "En attente"), countdown(until)));
+    const upcoming = [];
     if (when && s.enabled) {
-      const upcoming = [el("span", "hours", suspended ? "Prévu · " + at : followsPlan ? "Ensuite" : "Au planning")];
+      upcoming.push(el("span", "hours", suspended ? "Prévu · " + at : followsPlan ? "Ensuite" : "Au planning"));
       if (s.next_target == null) upcoming.push(el("span", "", "Fin du créneau"));
       else {
         const next = s.next_profile_name || profile(r, s.next_profile);
         upcoming.push(profileLabel(next, profileTheme(next, s.next_profile_style)), el("strong", "", temp(s.next_target)));
       }
-      info.append(showDay ? roomDay(r, slots, today, s, upcoming, this.openDay(r, today))
-        : el("div", "transition", ...upcoming));
     }
+    if (showDay) roomDay(r, slots, today, s, upcoming, this.openDay(r, today), info);
+    else if (upcoming.length) info.append(el("div", "transition", ...upcoming));
     body.append(info);
     const actions = el("div", "room-actions");
     if (this.admin) {
@@ -2074,8 +2129,20 @@ class ClimateManagerPanel extends HTMLElement {
       this.historyDate = null;
       this.navigate(3, i);
     }, "mdi:chart-line"));
-    actions.slot = "footer";
-    dialog.replaceChildren(view.measurements, mode, body, actions);
+    if (drawer) {
+      drawer.setTitle(r.name);
+      drawer.header.querySelectorAll('[slot="subtitle"],[slot="actionItems"]').forEach((item) => item.remove());
+      drawer.header.append(view.measurements, mode);
+      drawer.body.replaceChildren(body);
+      dialog.querySelector(".room-actions")?.remove();
+      dialog.append(actions);
+      // Temporarily disabling the setpoint buttons can leave Escape on the page.
+      if (document.activeElement === document.body) drawer.close.focus({ preventScroll: true });
+    } else {
+      dialog.headerTitle = r.name;
+      actions.slot = "footer";
+      dialog.replaceChildren(view.measurements, mode, body, actions);
+    }
   }
 
   // HA loads the appropriate picker/editor lazily for each selector schema.

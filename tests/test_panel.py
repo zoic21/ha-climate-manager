@@ -231,9 +231,16 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
                 assert c["rows"] == pytest.approx(layout[0]["rows"], abs=1)
             await page.screenshot(path=tmp_path / f"grid-{size}.png")
         await offline.locator(".reason").click()
-        detail = panel.locator("ha-adaptive-dialog.room-detail")
-        native = "ha-bottom-sheet" if width < 600 else "ha-dialog"
-        await expect(detail.locator(native + " dialog")).to_be_visible()
+        detail = panel.locator(".room-detail")
+        if width < 600:
+            await expect(detail.locator("ha-bottom-sheet dialog")).to_be_visible()
+        else:
+            await expect(panel.locator("ha-card.drawer.room-detail")).to_be_visible()
+            bounds = await detail.bounding_box()
+            assert bounds["x"] + bounds["width"] == pytest.approx(1440 - 24, abs=1)
+            handle = detail.get_by_role("separator", name="Largeur du volet")
+            await handle.press("ArrowRight")
+            assert (await detail.bounding_box())["width"] == bounds["width"] - 16
         await expect(detail.locator("ha-alert")).to_contain_text("indisponible")
         await expect(detail.locator(".room-body > .row")).to_contain_text("18 °C")
         await expect(detail.locator(".room-control")).to_have_count(0)
@@ -242,7 +249,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         await page.screenshot(path=tmp_path / "offline.png")
         await detail.get_by_role("button", name="Fermer").click()
         await cards.last.locator(".room-title").click()
-        await expect(detail.get_by_role("dialog")).to_have_accessible_name(names[-1])
+        await expect(panel.get_by_role("dialog")).to_have_accessible_name(names[-1])
         await expect(detail.locator("ha-dialog-header .header-title")).to_be_visible()
         assert await detail.locator(".room-body").evaluate(
             "d => d.scrollWidth <= d.clientWidth"
@@ -272,7 +279,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
                 .get_by_role("button", name="Détails · Chambre principale")
                 .click()
             )
-        await expect(detail.get_by_role("dialog")).to_have_accessible_name(names[2])
+        await expect(panel.get_by_role("dialog")).to_have_accessible_name(names[2])
         await expect(detail.locator(".next")).to_contain_text(end)
         actions = detail.locator(".room-actions ha-button")
         await expect(actions).to_have_text(["Réglages", "Planning", "Analyse"])
@@ -296,8 +303,8 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
 
 async def open_room(panel, card):
     await card.locator(".room-title").click()
-    detail = panel.locator("ha-adaptive-dialog.room-detail")
-    await expect(detail.get_by_role("dialog")).to_be_visible()
+    detail = panel.locator(".room-detail")
+    await expect(panel.get_by_role("dialog")).to_be_visible()
     return detail
 
 
@@ -1133,7 +1140,9 @@ async def test_manual_temperature_and_humidity(
             detail.locator(".setpoint ha-icon-button").first
         ).to_have_js_property("disabled", False)
         await expect(valve).to_be_hidden()
-        assert await room_dialog.evaluate("el => el.isConnected && el.open")
+        assert await room_dialog.evaluate(
+            "el => el.isConnected && (el.open || el.matches('ha-card.drawer'))"
+        )
         await page.keyboard.press("Escape")
         await expect(minus).to_be_enabled()
         await expect(plus).to_be_disabled()
