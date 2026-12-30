@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.30
+
+**Des tuiles plus aérées sur l’accueil**
+
+- La consigne reste au centre. Le profil actif et la température mesurée partagent la dernière ligne, à gauche et à droite. Sur mobile, les tuiles mesurent 140 px de haut.
+- Les règles à température fixe affichent directement leur nom sur la tuile, par exemple « Séchage du linge ». Le libellé complet et l’humidité restent disponibles dans la fiche de la pièce.
+- Sur grand écran, l’heure de fin du profil reste visible sur la tuile. Sur mobile, touchez le nom de la pièce pour la consulter.
+- Sur ordinateur, la touche Échap permet de fermer le volet même si la sonde sélectionnée au clavier devient indisponible.
+
 ## 1.3.0-dev.29
 
 **Frise horaire et personnalisation des profils**

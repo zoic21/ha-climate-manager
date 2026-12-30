@@ -166,7 +166,9 @@ Dans le **Planning** d’une pièce, **Diviser** permet de choisir tout de suite
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre sa fiche. Sur grand écran, elle s’ouvre dans le même volet redimensionnable à droite que les réglages. Sur écran étroit, la fiche native de Home Assistant s’ouvre en bas de l’écran et se ferme en glissant vers le bas.
+Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. La consigne figure au centre de chaque tuile. En bas, le profil ou la règle active apparaît à gauche et la température mesurée à droite. Pour une règle à température fixe, la tuile affiche directement le nom de la règle.
+
+Toucher le nom de la pièce ou le libellé en bas à gauche ouvre sa fiche. Sur grand écran, elle s’ouvre dans le même volet redimensionnable à droite que les réglages. Sur écran étroit, la fiche native de Home Assistant s’ouvre en bas de l’écran et se ferme en glissant vers le bas.
 
 Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. L’interrupteur permet de passer d’**Auto** à **Manuel**. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne. **Analyse** ouvre les courbes de cette pièce, même sans frise. Pour les administrateurs, la roue dentée ouvre la fiche réunissant réglages et planning.
 
@@ -178,7 +180,7 @@ Dans **Réglages → Mesures**, choisir si besoin une sonde de température et u
 
 Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et l’humidité disparaît.
 
-Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main ambrée en **Manuel**. En **Manuel**, le temps restant apparaît à droite si une durée est définie. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
+Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main ambrée en **Manuel**. En **Manuel**, le temps restant apparaît à côté du libellé si une durée est définie. Lorsque le planning détermine le profil, son heure de fin apparaît dans la fiche de la pièce et, sur grand écran, sur la tuile.
 
 Dans la fiche, toucher le profil actif pour consulter l’origine de la consigne et la valeur relevée sur la vanne. La frise apparaît dès qu’un changement a été enregistré aujourd’hui ou qu’un changement est prévu. Sinon, la fiche affiche un résumé compact.
 

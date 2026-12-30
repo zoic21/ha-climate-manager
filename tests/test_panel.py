@@ -125,6 +125,21 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             item["plans"][0]["week"] = [
                 [{"start": 0, "end": 1440, "target": key}] for _ in range(7)
             ]
+        if i == 7:
+            hass.states.async_set("sensor.linge", "61")
+            item["rules"] = [
+                {
+                    "nom": "Séchage du linge",
+                    "temperature": target,
+                    "conditions": [
+                        {
+                            "condition": "numeric_state",
+                            "entity_id": "sensor.linge",
+                            "above": 57,
+                        }
+                    ],
+                }
+            ]
         hass.states.async_set(
             item["climate"],
             "heat",
@@ -161,6 +176,11 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         )
         cards = panel.locator("ha-card.compact")
         await expect(cards).to_have_count(9)
+        await expect(cards.locator(".humidity")).to_have_count(0)
+        await expect(cards.locator(".room-footer .measurements")).to_have_count(9)
+        drying = cards.nth(7).locator(".reason .caption")
+        await expect(drying).to_have_text("Séchage du linge")
+        assert await drying.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         for index, name in [(0, "Confort"), (3, "Nuit"), (6, "Éco")]:
             source = cards.nth(index).locator(".reason .source")
             await expect(source).to_have_text(name)
@@ -190,7 +210,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         until = cards.nth(2).locator(".until")
         await expect(until).to_contain_text(end)
         if width < 600:
-            await expect(until.locator("b")).to_be_hidden()
+            await expect(until).to_be_hidden()
             await page.add_style_tag(
                 content=""":root {
                 --app-safe-area-inset-top: 62px !important;
@@ -204,7 +224,9 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             await expect(until.locator("b")).to_be_visible()
             await expect(until.locator("b")).to_have_text("Jusqu’à")
         await page.screenshot(path=tmp_path / "overview.png")
-        height = (await cards.first.bounding_box())["height"]
+        height = await cards.first.evaluate("el => getComputedStyle(el).height")
+        if width < 600:
+            assert height == "140px"
         hass.states.async_set(rooms[5]["climate"], "unavailable")
         offline = cards.nth(5)
         await expect(offline.locator(".reason")).to_have_text("Vanne hors ligne")
@@ -214,7 +236,8 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         for step in await steps.all():
             await expect(step).to_have_js_property("disabled", True)
         await page.screenshot(path=tmp_path / "fault.png")
-        assert (await offline.bounding_box())["height"] == height
+        # HA may replace the card while the valve status is being refreshed.
+        await expect(offline).to_have_css("height", height)
         for size in [402, 375, 320] if width < 600 else [1280, 1024, 1440]:
             await page.set_viewport_size({"width": size, "height": 874})
             await fits(panel, editing=False)
@@ -222,13 +245,17 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             layout = await cards.evaluate_all("""cards => cards.map(c => {
                 const b = c.getBoundingClientRect();
                 const rows = [...c.children].map(n => n.getBoundingClientRect().top - b.top);
-                const overflow = [...c.querySelectorAll('.setpoint, .measurements, .room-top, .reason')]
+                const overflow = [...c.querySelectorAll('.setpoint, .measurements, .room-top, .room-footer, .reason')]
                   .filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className);
-                return {x:b.x, rows, overflow};
+                const reason = c.querySelector('.reason').getBoundingClientRect();
+                const air = c.querySelector('.measurements').getBoundingClientRect();
+                return {x:b.x, rows, overflow, aligned: reason.right <= air.left &&
+                    Math.abs(reason.top - air.top) < 1 && air.right <= b.right};
             })""")
             assert len({c["x"] for c in layout}) == columns
             for c in layout:
                 assert not c["overflow"]
+                assert c["aligned"] and len(c["rows"]) == 3
                 assert c["rows"] == pytest.approx(layout[0]["rows"], abs=1)
             await page.screenshot(path=tmp_path / f"grid-{size}.png")
         await offline.locator(".reason").click()
@@ -839,7 +866,7 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         hass.services.async_register("climate", "set_temperature", calls.put)
         card = panel.locator("ha-card.compact")
         await expect(card.locator(".measurements strong")).to_have_text("20,5 °C")
-        await expect(card.locator(".reason")).to_have_text("Fixe · Séchage")
+        await expect(card.locator(".reason")).to_have_text("Séchage")
         detail = await open_room(panel, card)
         await household_tabs()
         await expect(detail.locator(".timeline")).to_have_count(0)
@@ -1056,8 +1083,8 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
         await expect(sliding).to_be_visible()
         await expect(value).to_have_text("19,5 °C")
         # A live measurement must not overwrite the preview or lose the command.
-        hass.states.async_set(climate, "heat", {**attrs, "current_humidity": 63})
-        await expect(panel.locator(".compact .humidity")).to_have_text("63 %")
+        hass.states.async_set(climate, "heat", {**attrs, "current_temperature": 20.3})
+        await expect(panel.locator(".compact .measurements")).to_have_text("20,3 °C")
         await expect(value).to_have_text("19,5 °C")
         await page.wait_for_timeout(450)
         await page.screenshot(path=tmp_path / "drag.png")
@@ -1158,26 +1185,15 @@ async def test_manual_temperature_and_humidity(
         plus = card.get_by_role("button", name="Augmenter la consigne · Séjour")
         minus = card.get_by_role("button", name="Diminuer la consigne · Séjour")
         value = card.locator(".setpoint strong")
-        wet = card.locator(".humidity")
         await expect(card.locator(".mode")).to_be_checked()
         await expect(card.locator(".reason")).to_have_text("Éco")
         await expect(card.get_by_text("Consigne", exact=True)).to_have_count(0)
         await expect(cards.nth(1).locator(".adjustable")).to_be_visible()
         await expect(cards.nth(1).locator(".reason")).to_have_text("Écart de consigne")
-        await expect(wet).to_have_text("42 %")
+        await expect(card.locator(".humidity")).to_have_count(0)
         await expect(plus).to_be_enabled()
         await fits(panel, editing=False)
         height = (await card.bounding_box())["height"]
-        measured = await card.locator(".measurements strong").bounding_box()
-        percent = await wet.locator("span").bounding_box()
-        assert percent["x"] > measured["x"] + measured["width"]
-        assert (
-            abs(
-                (percent["y"] + percent["height"] / 2)
-                - (measured["y"] + measured["height"] / 2)
-            )
-            < 2
-        )
         # A unique probe takes precedence over the built-in reading. Both
         # actions use the native HA dialog even when the thermostat differs.
         air = card.get_by_role("button", name="Température mesurée · 20,7 °C")
@@ -1194,7 +1210,11 @@ async def test_manual_temperature_and_humidity(
         await expect(native).to_have_js_property("_entityId", air_sensor)
         await page.keyboard.press("Escape")
         await expect(page.get_by_role("dialog")).to_be_hidden()
+        detail = await open_room(panel, card)
+        wet = detail.locator(".humidity")
+        await expect(wet).to_have_text("42 %")
         await wet.click()
+        await expect(detail).to_have_count(0)
         await expect(page.get_by_role("dialog")).to_be_visible()
         await expect(native).to_have_js_property("_entityId", sensor)
         await page.keyboard.press("Escape")
@@ -1233,6 +1253,7 @@ async def test_manual_temperature_and_humidity(
         assert await page.evaluate("window.openedEntities") == [rooms[1]["climate"]]
         assert calls.empty()
         # Zero is valid. Thermostat attributes have no separate native dialog.
+        await open_room(panel, card)
         hass.states.async_set(sensor, "0", probe)
         await expect(wet).to_have_text("0 %")
         await wet.click()
@@ -1247,6 +1268,8 @@ async def test_manual_temperature_and_humidity(
         attrs.pop("current_humidity")
         hass.states.async_set(climate, "heat", attrs)
         await expect(wet).to_be_hidden()
+        await page.keyboard.press("Escape")
+        await expect(detail).to_have_count(0)
         assert (await card.bounding_box())["height"] == height
 
         # Returning to the scheduled target before dispatch must leave Auto on.
@@ -1426,11 +1449,12 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         panel = await open_panel(page, hass, url)
         card = panel.locator("ha-card.compact")
         measured = card.locator(".measurements button").first
-        wet = card.locator(".humidity")
         await expect(measured).to_have_text("19 °C")
         await expect(measured).to_be_disabled()
+        detail = await open_room(panel, card)
+        wet = detail.locator(".humidity")
         await expect(wet).to_be_disabled()
-        await open_settings(panel)
+        await detail.get_by_role("button", name="Réglages").click()
         await panel.get_by_role("button", name="Mesures").click()
         pickers = panel.locator(".drawer ha-entity-picker")
         await expect(pickers).to_have_count(2)
@@ -1452,7 +1476,6 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         await expect(panel.locator(".room-settings")).to_be_visible()
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(measured).to_have_text("20,5 °C")
-        await expect(wet).to_have_text("65 %")
         assert manager.config["rooms"][0]["temperature_sensor"] == "sensor.wall"
         assert manager.config["rooms"][0]["humidity_sensor"] == "sensor.wet"
         await page.evaluate("""() => {
@@ -1463,6 +1486,8 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
             }, true);
         }""")
         await measured.click()
+        await open_room(panel, card)
+        await expect(wet).to_have_text("65 %")
         await wet.click()
         assert await page.evaluate("window.openedEntities") == [
             "sensor.wall",
@@ -1471,7 +1496,7 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         hass.states.async_set("sensor.wall", "21.5", air)
         await expect(measured).to_have_text("21,5 °C")
         # Clearing one field restores automatic detection independently.
-        await open_settings(panel)
+        await detail.get_by_role("button", name="Réglages").click()
         await panel.get_by_role("button", name="Mesures").click()
         await pickers.first.get_by_role("button", name="Effacer").click()
         await panel.get_by_role("button", name="Valider", exact=True).click()
@@ -1481,6 +1506,7 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(measured).to_have_text("19 °C")
         await expect(measured).to_be_disabled()
+        await open_room(panel, card)
         await expect(wet).to_have_text("65 %")
         assert "temperature_sensor" not in manager.config["rooms"][0]
         assert manager.config["rooms"][0]["humidity_sensor"] == "sensor.wet"
@@ -1605,7 +1631,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width, tmp_
         await expect(detail.locator(".valve")).to_be_hidden()
         await page.keyboard.press("Escape")
         await expect(second.locator(".temperature-wave.heating")).to_be_visible()
-        await expect(second.locator(".reason")).to_have_text("Fixe · Séchage")
+        await expect(second.locator(".reason")).to_have_text("Séchage")
         colors = """panel => {
             const style = getComputedStyle(panel.shadowRoot.querySelector("ha-card.compact"));
             return [style.backgroundColor, style.borderColor, style.boxShadow];
