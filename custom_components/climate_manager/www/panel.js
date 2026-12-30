@@ -846,7 +846,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-day .timeline{padding-top:22px}
 .room-day .timeline::after{top:21px;height:43px;width:2px;pointer-events:none;box-shadow:0 0 0 1px var(--card-background-color)}
 .room-day .timeline.continuous::after{top:19px;height:9px;width:9px;border-radius:0;clip-path:polygon(0 0,100% 0,50% 100%);box-shadow:none}
-.room-day time{position:absolute;top:0;left:clamp(23px,var(--now),100% - 23px);transform:translateX(-50%);border-radius:7px;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;font-weight:600;padding:2px 6px;font-variant-numeric:tabular-nums}
+.room-day time{position:absolute;top:0;white-space:nowrap;left:clamp(2.1em,var(--now),100% - 2.1em);transform:translateX(-50%);border-radius:7px;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;font-weight:600;padding:2px 6px;font-variant-numeric:tabular-nums}
 .day-bands{display:flex;height:46px}
 .day-bands button{display:flex;align-items:center;justify-content:center;container-type:inline-size;position:relative;--mdc-icon-size:16px;color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color))}
 .day-bands button span{display:none;position:relative;margin-inline-start:5px;font-size:12px;font-weight:500;max-width:calc(100% - 36px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
