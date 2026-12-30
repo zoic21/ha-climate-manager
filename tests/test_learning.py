@@ -315,6 +315,17 @@ def test_change_of_target_and_acknowledgement_are_not_new_cycles():
     assert m.summary()["count"] == 2
 
 
+def test_stale_wall_probe_during_acknowledgement_ends_the_old_cycle():
+    model = RoomModel()
+    model.observe(Reading(0, 18, 20, True))
+    model.observe(Reading(15 * MINUTE, 18.5, 20, True))
+    model.observe(Reading(55 * MINUTE, 18.5, 20, True, air_time=15 * MINUTE))
+    model.interrupt(pending=True)
+    model.observe(Reading(61 * MINUTE, 19, 21, True))
+    model.observe(Reading(73 * MINUTE, 19.5, 21, False))
+    assert [row["minutes"] for row in model.history["heating"]] == [15, 12]
+
+
 def test_plateau_is_not_ignored_and_a_loss_covers_each_crossed_band():
     m = RoomModel()
     for t, air in [(0, 18.75), (15, 18.75), (30, 19), (45, 18.25)]:
@@ -361,6 +372,18 @@ def test_new_report_required_to_time_cooling():
     assert not m.summary()["rests"]
     m.observe(Reading(105 * MINUTE, 19.5, 18, False, 4))
     assert m.summary()["cooling"] == 0.4
+
+
+def test_stale_wall_probe_cannot_bridge_a_cooling_window():
+    model = RoomModel()
+    # The room sensor stops reporting just as the first cooling window begins.
+    for t, report in [(0, 0), (30, 30), (60, 30), (75, 30), (76, 76), (90, 90)]:
+        air = 20 if report <= 30 else 19.5
+        model.observe(Reading(t * MINUTE, air, 18, False, 4, air_time=report * MINUTE))
+    assert model.summary()["rests"] == 0
+    for t in (106, 136, 166):
+        model.observe(Reading(t * MINUTE, 19.5 if t < 166 else 19, 18, False, 4))
+    assert model.summary()["cooling"] == 0.5
 
 
 def test_estimate_adds_durations_and_recalculates_at_each_reading():
@@ -1083,6 +1106,20 @@ def test_fresh_wall_probe_keeps_real_short_cycles():
     probe_sample(model, DAY, 18, DAY, True)
     probe_sample(model, DAY + 12 * MINUTE, 19, DAY + 12 * MINUTE, False)
     assert model.summary()["speed"] == 5
+
+
+@pytest.mark.parametrize("minutes, expected", [(45, 1), (46, 0)])
+def test_thermostat_updates_cannot_hide_a_gap_in_wall_probe_reports(minutes, expected):
+    model = RoomModel()
+    for t in range(0, 46, 5):
+        probe_sample(model, DAY + t * MINUTE, 18, DAY, True)
+    resumed = DAY + minutes * MINUTE
+    probe_sample(model, resumed, 19, resumed, True)
+    assert model.summary()["count"] == expected
+    if not expected:
+        # The next independent 12-minute rise must still be measured.
+        probe_sample(model, resumed + 720, 20, resumed + 720, False)
+        assert model.summary()["speed"] == 5
 
 
 def test_stale_wall_probe_restarts_the_window_at_the_fresh_sample():

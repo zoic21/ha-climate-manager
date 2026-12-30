@@ -124,8 +124,8 @@ async def test_benchmark(conditions_hass):
                     hass.states.async_set("sensor.humidity_0", "58" if i % 2 else "56")
                 else:
                     hass.states.async_set("input_number.limit", "57" if i % 2 else "59")
-                await asyncio.sleep(0)
-                await asyncio.sleep(0)
+                # Dispatching a command can take more turns than a no-op refresh.
+                await hass.async_block_till_done()
                 assert ctrl.status["room_0"]["target"] == (19 if i % 2 else 18)
                 assert ctrl.status["room_6"]["target"] == (
                     18 if scenario == "shared" and not i % 2 else 19

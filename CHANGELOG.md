@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.3.0-dev.28
+
+**Un volet de décision sans décalage et un pilotage plus fiable**
+
+- Dans **Analyse**, le volet **Détail de la décision** se superpose au graphique comme les autres volets. Vous pouvez ajuster sa largeur sans déplacer la page. Le texte `null` n’apparaît plus quand aucune autre règle n’est à afficher.
+- Le déplacement du curseur conserve les courbes et l’onde de chauffe. La sélection au clavier garde le focus sur le profil. Le graphique reste utilisable pendant l’actualisation de l’historique.
+- Le planning et l’anticipation de chauffe tiennent compte de l’heure supprimée au printemps et de l’heure répétée à l’automne.
+- L’apprentissage thermique interrompt le cycle après plus de 45 minutes sans mesure de la sonde d’ambiance, même si la vanne continue de communiquer.
+- Un horaire invalide fourni par Home Assistant ne bloque plus le calcul des prochaines échéances. La règle est réévaluée dès que l’horaire est corrigé.
+
 ## 1.3.0-dev.27
 
 **Comprendre une décision directement depuis le graphique**

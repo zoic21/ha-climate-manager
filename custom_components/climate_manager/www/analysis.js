@@ -37,7 +37,7 @@ function indexAt(points, at) {
 }
 
 // The list of rooms and the chart share the same Home Assistant side panel.
-function inspector(panel, ui, signal, title, content, options = {}) {
+function inspector(panel, ui, signal, title, content) {
   let opener;
   function dismiss() {
     panel.inspectionDrawer?.remove();
@@ -48,7 +48,7 @@ function inspector(panel, ui, signal, title, content, options = {}) {
   return () => {
     if (!panel.inspectionDrawer) {
       opener = panel.shadowRoot.activeElement;
-      const drawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true, ...options });
+      const drawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true });
       panel.inspectionDrawer = drawer;
       drawer.body.classList.add("inspection");
       drawer.body.append(content);
@@ -357,7 +357,7 @@ const css = `
 .profiles>*{position:absolute;top:0;bottom:0}
 .profiles .unknown{height:100%}
 .period{container-type:inline-size;display:flex;align-items:center;justify-content:center;gap:5px;padding:0;overflow:hidden;cursor:pointer;border:0;border-radius:8px;border-inline:1px solid var(--card-background-color);font:inherit;font-size:13px;font-weight:600;background:color-mix(in srgb,var(--accent) 15%,transparent);color:color-mix(in srgb,var(--accent) 70%,var(--primary-text-color))}
-.period:is(.chosen,:hover){box-shadow:inset 0 0 0 1px currentColor}
+.period:is([aria-pressed=true],:hover){box-shadow:inset 0 0 0 1px currentColor}
 .period ha-icon{--mdc-icon-size:16px;flex:none}
 .period span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:65%}
 .period small{font-size:12px;font-weight:400;white-space:nowrap;margin-left:4px}
@@ -1495,7 +1495,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const local = (room.rules || []).filter((rule) => rule.enabled !== false);
   const decision = panel.decisionSensor(room);
   if (decision || panel.admin) body.prepend(details);
-  const inspect = inspector(panel, ui, signal, "Détail de la décision", rules, { sideBySide: true });
+  const inspect = inspector(panel, ui, signal, "Détail de la décision", rules);
   const watched = (info?.entities || []).filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
   const sensors = panel.measurementSensors(room);
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
@@ -1510,7 +1510,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   const ids = [...new Set([decision, room.climate, sensors.temperature, humidity, ...inputs].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
-  let readings, target, heating, decisions;
+  let readings, target, heating, decisions, step;
+  let decisionsDirty = true;
   const hidden = new Set(["humidity"]);
   const chart = el("ha-chart-base");
   chart.selectMode = "point";
@@ -1547,6 +1548,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const tracks = el("div", "tracks", wave, ticks, profiles);
   let snapshots = [], series = [], selected = null, redraw, timer;
   let lastDecision, lastCount, until, slim;
+  const bands = [];
+  let chosenBand;
   const percent = (ms) => 100 * ms / (until - start) + "%";
   const onSelect = (stamp) => {
     selected = Math.max(start, Math.min(stamp, until));
@@ -1562,7 +1565,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (slim !== (graph.clientWidth < 560)) renderPlot();
     else {
       paintStrokes(wave);
-      renderPins(selected ?? until, series.filter((s) => !hidden.has(s.id)));
+      renderIncidents();
+      renderCursor(selected ?? until);
     }
     if (!chart.hidden && chart.clientWidth && chart.chart) {
       sharpenChart(chart);
@@ -1574,8 +1578,14 @@ export function showAnalysis(panel, room, host, signal, ui) {
   function update() {
     if (signal.aborted) return;
     until = Math.max(start + 1, Math.min(end, Date.now()));
-    // Keep decision references stable across ambient sensor updates.
-    if (!target) ({ target, decisions, snapshots } = projectDecisions(history, decision, room.id));
+    // Keep the previous frame usable by the cursor and resize observer until
+    // the whole decision series has been rebuilt.
+    if (decisionsDirty) {
+      ({ target, decisions, snapshots } = projectDecisions(history, decision, room.id));
+      decisionsDirty = false;
+    }
+    step = target.findLastIndex(([t, v], i) => t <= until && v != null &&
+      target[i - 1]?.[1] != null && target[i - 1][1] !== v);
     ({ readings, series, heating } = projectSeries(history, {
       room, sensors, humidity, inputs, target, start, until, ui,
     }));
@@ -1583,7 +1593,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (!series.length)
       graph.replaceChildren(note("Aucune mesure enregistrée pour cette journée."));
     else if (!chart.isConnected) graph.replaceChildren(keys, plot, tracks);
-    renderSelection();
+    renderPlot();
   }
 
   function identity(s) {
@@ -1595,7 +1605,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
 
   // This band explains the requested setpoint, including manual changes.
   // Never extrapolate the plan into missing Recorder intervals.
-  function renderProfiles(stamp) {
+  function renderProfiles() {
     // Start with an unrecorded interval if the first event follows midnight.
     const periods = [];
     let last;
@@ -1618,6 +1628,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
       periods.push(last);
     }
     profiles.replaceChildren();
+    bands.length = 0;
+    chosenBand = null;
     profiles.hidden = !periods.length;
 
     for (const period of periods) {
@@ -1632,21 +1644,18 @@ export function showAnalysis(panel, room, host, signal, ui) {
         band.ariaLabel = band.title;
         band.style.setProperty("--accent", theme[1]);
         band.append(icon(theme[0]), el("span", "", label), el("small", "", temp(value)));
-        const chosen = selected !== null && stamp >= t && stamp < end;
-        band.classList.toggle("chosen", chosen);
-        band.ariaPressed = chosen;
+        band.ariaPressed = false;
         band.onclick = () => onSelect(t);
       }
+      bands.push([t, key ? band : null]);
       profiles.append(band);
     }
-    if (rules.isConnected) showStrip(stamp);
+    if (rules.isConnected) showStrip();
   }
 
   // The mobile sheet covers the chart. Mirror its scale without duplicating buttons.
-  function showStrip(stamp) {
+  function showStrip() {
     strip.hidden = profiles.hidden;
-    const point = decisions[indexAt(decisions, stamp)];
-    strip.style.setProperty("--marker", percent((point?.[1] ? point[0] : stamp) - start));
     strip.replaceChildren(el("span", "", "0 h"), el("span", "", time(until)));
     for (const band of profiles.children) {
       const segment = el("i");
@@ -1655,10 +1664,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
     }
   }
 
-  function renderPins(stamp, visible) {
+  function renderIncidents() {
     pins.replaceChildren();
     if (chart.hidden) return;
-    const hasTarget = visible.some((s) => s.id === "target");
+    const hasTarget = !hidden.has("target") && series.some((s) => s.id === "target");
     const width = tracks.clientWidth;
     // Keep short faults reachable even when several transitions occupy one pixel.
     let right = -Infinity;
@@ -1676,9 +1685,20 @@ export function showAnalysis(panel, room, host, signal, ui) {
       pins.append(mark);
       right = x + 40;
     }
-    if (selected !== null) {
-      for (const s of visible) {
-        if (s.id !== "target" && s.id !== "temp") continue;
+  }
+
+  // Moving the cursor must not recreate the canvas data, wave or focused buttons.
+  function renderCursor(stamp) {
+    const chosen = selected !== null && stamp < until ? bands[indexAt(bands, stamp)]?.[1] : null;
+    if (chosenBand !== chosen) {
+      if (chosenBand) chosenBand.ariaPressed = false;
+      if (chosen) chosen.ariaPressed = true;
+      chosenBand = chosen;
+    }
+    for (const pin of pins.querySelectorAll(".reading-pin")) pin.remove();
+    if (!chart.hidden && selected !== null) {
+      for (const s of series) {
+        if (hidden.has(s.id) || (s.id !== "target" && s.id !== "temp")) continue;
         const i = indexAt(s.points, stamp);
         let value = s.points[i]?.[1];
         if (value == null) continue;
@@ -1694,21 +1714,11 @@ export function showAnalysis(panel, room, host, signal, ui) {
         pins.append(dot);
       }
     }
-    positionStep();
-  }
-
-  function renderPlot() {
-    const stamp = selected ?? until;
-    slim = graph.clientWidth < 560;
-    const visible = series.filter((s) => !hidden.has(s.id));
-    renderChart(chart, visible, { start, until, time, slim });
     overlays.style.setProperty("--marker", percent(stamp - start));
     cursor.textContent = time(stamp);
     cursor.disabled = selected === null;
     cursor.title = cursor.disabled ? "" : "Revenir à la dernière mesure";
     cursor.ariaLabel = cursor.disabled ? time(stamp) : time(stamp) + " · " + cursor.title;
-    const step = target.findLastIndex(([t, v], i) => t <= until && v != null &&
-      target[i - 1]?.[1] != null && target[i - 1][1] !== v);
     change.hidden = step < 0 || hidden.has("target") ||
       Math.abs(target[step][0] - stamp) * tracks.clientWidth / (until - start) < (cursor.disabled ? 82 : 94);
     if (!change.hidden) {
@@ -1718,7 +1728,15 @@ export function showAnalysis(panel, room, host, signal, ui) {
       change.dataset.target = v;
       change.textContent = time(t) + " · " + (delta > 0 ? "+" : "") + temp(Math.round(delta * 100) / 100);
     }
-    renderPins(stamp, visible);
+    positionStep();
+  }
+
+  function renderPlot() {
+    if (!series.length) return renderSelection();
+    slim = graph.clientWidth < 560;
+    const visible = series.filter((s) => !hidden.has(s.id));
+    renderChart(chart, visible, { start, until, time, slim });
+    renderIncidents();
     wave.hidden = !heating.knownMs || hidden.has("heat");
     if (!wave.hidden) drawHeating(wave, heating.spans, { el, icon, time, percent });
     const minutes = (until - start) / 60000;
@@ -1731,7 +1749,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
       tick.style.left = percent(m * 60000);
       ticks.append(tick);
     }
-    renderProfiles(stamp);
+    renderProfiles();
+    renderSelection();
   }
 
   function renderSelection() {
@@ -1747,7 +1766,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
               if (series.filter((m) => !hidden.has(m.id)).length < 2) return;
               hidden.add(s.id);
             }
-            renderSelection();
+            renderPlot();
           }, symbol(s.glyph, s.color));
         b.style.setProperty("--series", muted ? "var(--secondary-text-color)" : s.color);
         b.ariaLabel = s.name + " · " + value;
@@ -1755,10 +1774,11 @@ export function showAnalysis(panel, room, host, signal, ui) {
         b.classList.toggle("muted-series", muted);
         return b;
       }));
-      renderPlot();
+      renderCursor(stamp);
     }
     if (!decision && !panel.admin) return;
     const point = decisions[indexAt(decisions, stamp)];
+    strip.style.setProperty("--marker", percent((point?.[1] ? point[0] : stamp) - start));
     const current = point?.[1] ? point : undefined;
     if (current && lastDecision === current && lastCount === decisions.length) return;
     lastDecision = current;
@@ -1792,7 +1812,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (selected === null && lastDecision) onSelect(lastDecision[0]);
     inspect();
     panel.inspectionDrawer.card.addEventListener("keydown", navigateDecision);
-    showStrip(selected ?? until);
+    showStrip();
     renderDecision(lastDecision);
   }, "mdi:format-list-checks");
   action.append(icon("mdi:arrow-right", "end"));
@@ -1945,14 +1965,15 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (a?.closed || s.source === "window") checks.push(el("div", "basis",
       symbol(a?.closed ? "mdi:window-closed-variant" : "mdi:window-open-variant"),
       el("div", "spacer", "Ouvrants", note(a?.closed ? "Fenêtre fermée" : s.contact || "Fenêtre ouverte"))));
+    content.replaceChildren(result, ...checks, ...statusNotes(s));
     const count = other.reduce((n, group) => n + group.querySelectorAll(".rule-button").length, 0);
+    if (!count) return;
     const othersLabel = other.some((group) => group.dataset.variant)
       ? "Autres conditions (" + count + ")"
       : count + (count > 1 ? " règles non retenues" : " règle non retenue");
-    const more = count ? el("details", "other-rules",
+    content.append(el("details", "other-rules",
       el("summary", "", othersLabel, icon("mdi:chevron-down")),
-      ...other) : null;
-    content.replaceChildren(result, ...checks, ...statusNotes(s), more);
+      ...other));
   }
 
   function receive({ states }) {
@@ -1960,7 +1981,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     for (const [id, rows] of Object.entries(states || {})) {
       const buffer = history.get(id);
       if (!buffer) continue;
-      if (id === decision) target = undefined;
+      if (id === decision) decisionsDirty = true;
       for (const row of rows) {
         const t = Math.max(start, Math.floor(row.lu * 1000));
         if (t < end) buffer.set(t, row);

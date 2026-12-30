@@ -690,6 +690,27 @@ async def test_numeric_template_binds_state_and_tracks_other_entities(manager):
 
 
 @pytest.mark.asyncio
+async def test_invalid_time_helper_recovers_without_reload(manager, monkeypatch):
+    hass = manager.hass
+    now = dt_util.now().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(
+        days=1
+    )
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    key = "input_datetime.start"
+    hass.states.async_set(key, "invalid", {"hour": 25, "minute": 0, "second": 0})
+    room = make_room("time", [{"condition": "time", "after": key}])
+    room["rules"][0]["required"] = True
+    ctrl = await install(manager, room)
+    assert ctrl.status["time"]["error_code"] == "room_rule_unavailable"
+
+    # HA defaults a missing second to 59 for input_datetime conditions.
+    hass.states.async_set(key, "09:05:00", {"hour": 9, "minute": 5})
+    await hass.async_block_till_done()
+    assert ctrl._timers["time"][0] == now.timestamp() + 359
+    assert ctrl.status["time"]["target"] == 18
+
+
+@pytest.mark.asyncio
 async def test_time_helper_reschedules_at_the_exact_second(manager, monkeypatch):
     hass = manager.hass
     now = dt_util.now().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(

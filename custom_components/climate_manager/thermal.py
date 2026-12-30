@@ -39,6 +39,13 @@ class Reading:
     def gap(self):
         return round(self.target - self.air, 3)
 
+    def follows(self, previous):
+        """Frequent valve events cannot fill a gap in wall sensor reports."""
+        return (
+            0 <= self.time - previous.time <= MAX_GAP
+            and 0 <= self.observed - previous.observed <= MAX_GAP
+        )
+
 
 def _recent(samples):
     """Median of (time, value) pairs. Relative weights halve every 30 days."""
@@ -251,7 +258,7 @@ class Heating:
         """Close disjoint windows at +0.5 °C or 15 minutes of reported heating."""
         end = point.observed
         before = max(previous.observed, self.window_time)
-        if end <= self.window_time or end < previous.observed:
+        if end <= self.window_time:
             return None
         # If most of the measurement interval predates heating, its gain
         # cannot be attributed to this run. Start at the first new report.
@@ -261,9 +268,6 @@ class Heating:
             self.reset_window(point)
             return None
         self.sample_age = 0
-        if end - before > MAX_GAP:
-            self.reset_window(point)
-            return None
 
         was_holding = self.holding
         self._track_plateau(previous, point)
@@ -572,11 +576,12 @@ class RoomModel:
     def observe(self, point):
         """The previous activity owns the interval ending at this reading."""
         previous = self.previous
-        if previous and point.time < previous.time:
+        last = previous or self.pending_heat
+        if last and point.time < last.time:
             return False
-        if previous and point.time - previous.time > MAX_GAP:
+        if last and not point.follows(last):
             self.interrupt()
-            previous = None
+            previous = last = None
         self.pause_reason = None
         self.mode_wait = False
         if point.heating is None:
@@ -613,13 +618,7 @@ class RoomModel:
             if not self.rest:
                 # A valve can acknowledge the new target and idle together.
                 # Never add the acknowledgement interval to the measured rise.
-                last = previous or self.pending_heat
-                self.rest = Rest(
-                    point,
-                    last.target
-                    if last and last.heating and point.time - last.time <= MAX_GAP
-                    else None,
-                )
+                self.rest = Rest(point, last.target if last and last.heating else None)
         self.pending_heat = None
         self._restored = False
         self._check_heat(previous, point)

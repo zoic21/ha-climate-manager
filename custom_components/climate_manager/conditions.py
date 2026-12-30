@@ -470,15 +470,24 @@ class Conditions:
             state = get(key)
             if state is None or state.state in MISSING:
                 continue
-            if state.domain == "input_datetime":
-                attrs = state.attributes
-                if "hour" in attrs:
-                    yield time(attrs["hour"], attrs["minute"], attrs["second"])
-            elif state.domain == "time":
-                if at := dt_util.parse_time(state.state):
-                    yield at
-            elif at := dt_util.parse_datetime(state.state):
-                yield dt_util.as_local(at).time()
+            try:
+                if state.domain == "input_datetime":
+                    attrs = state.attributes
+                    at = time(
+                        attrs.get("hour", 23),
+                        attrs.get("minute", 59),
+                        attrs.get("second", 59),
+                    )
+                elif state.domain == "time":
+                    at = dt_util.parse_time(state.state)
+                else:
+                    stamp = dt_util.parse_datetime(state.state)
+                    at = dt_util.as_local(stamp).time() if stamp else None
+            except TypeError, ValueError, OverflowError:
+                # The condition handles availability. Retry on the next state change.
+                continue
+            if at is not None:
+                yield at
 
     async def listen(self, hass, wake):
         @callback

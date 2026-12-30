@@ -118,6 +118,31 @@ def test_dst_repeated_hour():
         assert upcoming.timestamp() - now.timestamp() == 29 * 60
 
 
+def test_spring_gap_skips_nonexistent_slot_and_starts_ongoing_slot_at_jump():
+    now = datetime(2027, 3, 28, 1, 50, tzinfo=MONDAY.tzinfo)
+    week = Week([[]] * 6 + [[slot(130, 160), slot(240, 300, "idle")]])
+    assert week.current_next(now) == (None, now.replace(hour=4, minute=0), "idle")
+    week = Week([[]] * 6 + [[slot(130, 240)]])
+    current, at, following = week.current_next(now)
+    assert (current, following) == (None, "home")
+    assert at == now.replace(hour=3, minute=0)
+    assert at.timestamp() - now.timestamp() == 600
+
+
+def test_autumn_repeats_a_slot_and_can_change_profile_at_the_jump():
+    now = datetime(2026, 10, 25, 2, 50, tzinfo=MONDAY.tzinfo)
+    for start in (120, 130):
+        week = Week([[]] * 6 + [[slot(start, 160)]])
+        current, at, following = week.current_next(now)
+        assert (current, following) == (None, "home")
+        assert at.fold == 1
+        assert at.timestamp() - now.timestamp() == (start - 110) * 60
+        assert (
+            week.current_next(at)[1].timestamp()
+            == now.replace(minute=40, fold=1).timestamp()
+        )
+
+
 @pytest.mark.asyncio
 async def test_confirmed_open_beats_missing_and_transition(
     room, conditions_hass, planners

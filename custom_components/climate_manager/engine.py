@@ -89,7 +89,25 @@ class Week:
         # During the second occurrence of a repeated hour, use that same occurrence.
         if change.timestamp() <= now.timestamp():
             change = change.replace(fold=1)
-        return self.values[idx - 1], change, self.values[idx]
+        current = self.values[idx - 1]
+        # A local boundary can be skipped, or the clock can repeat earlier
+        # slots before we reach it. Only search when the UTC offset changes.
+        end = int(change.timestamp())
+        offset = now.utcoffset()
+        if datetime.fromtimestamp(end, now.tzinfo).utcoffset() != offset:
+            start = int(now.timestamp())
+            while end - start > 1:
+                mid = (start + end) // 2
+                if datetime.fromtimestamp(mid, now.tzinfo).utcoffset() == offset:
+                    start = mid
+                else:
+                    end = mid
+            jump = datetime.fromtimestamp(end, now.tzinfo)
+            after, next_time, following = self.current_next(jump)
+            if after != current:
+                return current, jump, after
+            return current, next_time, following
+        return current, change, self.values[idx]
 
 
 def _outcomes(items):
@@ -285,7 +303,11 @@ class Planner:
             deadlines.append(change.timestamp())
         # A standard boundary can switch variants even if their own slots
         # are constant. Preview only this predictable transition.
-        if self.uses_standard and boundary and (not change or boundary <= change):
+        if (
+            self.uses_standard
+            and boundary
+            and (not change or boundary.timestamp() <= change.timestamp())
+        ):
             future, next_slots, _ = self._plan(boundary, get_state, preview=True)
             if future != plan:
                 change, following = boundary, next_slots[0]
@@ -382,9 +404,6 @@ class Planner:
         """Start early only for the next scheduled rise, subject to future rules."""
         stamp = now.timestamp()
         due = change.timestamp()
-        # A slot inside the spring clock jump may never run at all.
-        if due <= stamp or datetime.fromtimestamp(due, now.tzinfo) != change:
-            return None
         room = self.room
         limit = room.get("preheat_max", 2) * 3600
         if stamp < due - limit:
@@ -540,8 +559,6 @@ class Planner:
             and decision.source == "schedule"
             and not match
             and next_target < target
-            and change.timestamp() > stamp
-            and datetime.fromtimestamp(change.timestamp(), now.tzinfo) == change
         ):
             window = change.timestamp() - 1800
             if stamp < window:

@@ -22,7 +22,7 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 ### Après une mise à jour
 
-Redémarrer Home Assistant, puis rouvrir **Climate Manager**. Le panneau, le volet et l’analyse utilisent une adresse commune qui change avec la version de l’intégration ou le contenu de l’un des trois scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
+Redémarrer Home Assistant, puis rouvrir **Climate Manager**. L’adresse des scripts du panneau change avec la version de l’intégration ou le contenu de l’un des scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
 ### Mise à jour de la branche dev
 
@@ -294,7 +294,7 @@ Le graphique, l’onde de chauffe et la frise des profils partagent le même axe
 
 La carte sous le graphique explique la consigne à l’heure sélectionnée. Si une règle la modifie, la carte compare la consigne du planning et celle retenue. Touchez un triangle sur la courbe pour consulter le défaut de pilotage correspondant. La prévision marquée **En direct** concerne toujours la situation actuelle.
 
-Ouvrez **Détail de la décision** pour examiner le relevé sélectionné. Les flèches parcourent les décisions enregistrées de la journée, y compris celles qui ont la même heure et la même minute. Le curseur du graphique suit la sélection. Sur mobile, une frise dans le volet indique la position de la décision dans la journée.
+Ouvrez **Détail de la décision** pour examiner le relevé sélectionné. Sur grand écran, le volet se superpose à droite du graphique. Vous pouvez ajuster sa largeur sans déplacer la page. Les flèches parcourent les décisions enregistrées de la journée, y compris celles qui ont la même heure et la même minute. Le curseur du graphique suit la sélection. Sur mobile, une frise dans le volet indique la position de la décision dans la journée.
 
 Les administrateurs voient le détail des conditions des règles appliquées et peuvent déplier les autres règles pour savoir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
 

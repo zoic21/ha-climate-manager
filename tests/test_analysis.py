@@ -455,13 +455,21 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(why).not_to_contain_text("Journal des décisions")
         await expect(why).not_to_contain_text("Voir les règles")
         await expect(why.locator(".proof")).to_have_count(0)
-        full_width = (await chart.bounding_box())["width"]
+        await detail.scroll_into_view_if_needed()
+        original_plot = await chart.bounding_box()
         await detail.click()
         if width >= 600:
             plot = await chart.bounding_box()
             side = await panel.locator(".drawer").bounding_box()
-            assert plot["x"] + plot["width"] < side["x"]
-            assert plot["width"] < full_width
+            assert plot == original_plot
+            assert plot["x"] < side["x"] < plot["x"] + plot["width"]
+            handle = panel.locator(".drawer .resize")
+            await handle.press("ArrowRight")
+            assert (await panel.locator(".drawer").bounding_box())["width"] < side[
+                "width"
+            ]
+            assert await chart.bounding_box() == original_plot
+            await expect(following).to_be_disabled()
         await expect(drawer).not_to_contain_text("Consigne conforme")
         await expect(drawer).not_to_contain_text("Consigne relevée")
         await expect(following).to_be_disabled()
@@ -472,7 +480,7 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await following.click()
         await expect(clock).to_have_text("10:41:00")
         await close.click()
-        assert (await chart.bounding_box())["width"] == full_width
+        assert await chart.bounding_box() == original_plot
         await panel.locator(".cursor").click()
         await panel.locator(".incident").first.click()
         await expect(why).to_contain_text("Thermostat ou consigne indisponible")
@@ -807,6 +815,33 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
                   return Math.abs(x - band.getBoundingClientRect().right) < 2;
                 }"""
             )
+            if width in (820, 1180):
+                detail = panel.get_by_role("button", name="Détail de la décision")
+                await detail.scroll_into_view_if_needed()
+                before = await chart.bounding_box()
+                await detail.click()
+                side = panel.locator(".drawer")
+                await expect(
+                    side.get_by_role("button", name="Fermer")
+                ).to_be_in_viewport(ratio=1)
+                await expect(side.locator(".decision-content")).not_to_contain_text(
+                    "null"
+                )
+                await page.screenshot(path=tmp_path / f"decision-{width}.png")
+                overlay = await side.bounding_box()
+                if await panel.evaluate("el => el.narrow"):
+                    assert overlay["width"] == width
+                else:
+                    assert before["x"] < overlay["x"] < before["x"] + before["width"]
+                assert await chart.bounding_box() == before
+                await side.get_by_role("button", name="Fermer").click()
+                assert await chart.bounding_box() == before
+        # A selection only moves markers. Recreating these elements loses focus
+        # and sends the full day's data back through the HA chart on each click.
+        original = await chart.evaluate_handle("""el => {
+            const plot = el.closest(".plot");
+            return [el.data, plot.querySelector(".period"), plot.querySelector(".wave i")];
+        }""")
         await chart.click(position={"x": 90, "y": 120})
         await expect(panel.locator(".explanation h2")).to_have_text(
             "Pourquoi 19,5 °C ?"
@@ -815,13 +850,21 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
         await expect(panel.locator(".explanation h2")).to_have_text(
             "Pourquoi 20,5 °C ?"
         )
-        await periods.first.click()
+        await periods.first.focus()
+        await periods.first.press("Enter")
+        await expect(periods.first).to_be_focused()
+        await expect(periods.first).to_have_attribute("aria-pressed", "true")
+        await expect(periods.last).to_have_attribute("aria-pressed", "false")
         await expect(panel.locator(".explanation h2")).to_have_text(
             "Pourquoi 19,5 °C ?"
         )
         await panel.locator(".cursor").click()
         await expect(panel.locator(".explanation h2")).to_have_text(
             "Pourquoi 20,5 °C ?"
+        )
+        assert await chart.evaluate(
+            "(el, [data, band, bar]) => el.data === data && band.isConnected && bar.isConnected",
+            original,
         )
         await panel.locator(".keys ha-button").filter(has_text="Humidité").click()
         await page.wait_for_timeout(350)

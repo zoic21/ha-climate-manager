@@ -146,7 +146,7 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
             and point.heating is not None
             and previous.heating == point.heating
             and previous.target == target
-            and stamp - previous.time <= MAX_GAP
+            and point.follows(previous)
         ):
             model.interrupt(error)
         if wait == "mode":
@@ -201,19 +201,14 @@ class _HeatingReplay(RoomModel):
 
     def observe(self, point):
         heat, previous = self.heating, self.previous
-        # A stale probe can be hidden by frequent valve updates.
-        if previous and point.observed - previous.observed > MAX_GAP:
-            self.interrupt()
-            heat = previous = None
+        continuous = previous is not None and point.follows(previous)
         changed = super().observe(point)
         if self.heating and self.heating is not heat:
-            self.from_idle = bool(previous and previous.heating is False)
+            self.from_idle = continuous and previous.heating is False
         if (
             heat
-            and previous
+            and continuous
             and point.heating is False
-            and 0 <= point.time - previous.time <= MAX_GAP
-            and point.observed >= previous.observed
             and (self.originals or self.from_idle)
             and (heat.totals or heat.holding)
         ):

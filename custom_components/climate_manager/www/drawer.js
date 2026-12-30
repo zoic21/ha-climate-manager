@@ -43,20 +43,18 @@ export const drawerStyle = `
 :host([narrow]) .drawer .detail{padding:12px}
 `;
 
-function setupResize(panel, drawer, handle, sideBySide) {
-  const defaultWidth = sideBySide ? 408 : 560;
+function setupResize(panel, drawer, handle) {
+  const defaultWidth = 560;
   let max;
   const resize = (width) => {
     const value = Math.max(360, Math.min(Math.round(width), max));
-    // When inspecting a decision, leave the entire timeline in reach.
-    if (sideBySide) panel.page.style.paddingInlineEnd = panel.clientWidth >= 740 ? value + 20 + "px" : "";
     drawer.style.setProperty("--drawer-width", value + "px");
     handle.ariaValueNow = String(value);
     return value;
   };
   const fit = () => {
     // Alert Manager leaves room for the page on wide screens.
-    const available = sideBySide || window.innerWidth > 1000 ? panel.clientWidth - 384 : window.innerWidth - 64;
+    const available = window.innerWidth > 1000 ? panel.clientWidth - 384 : window.innerWidth - 64;
     max = Math.max(360, Math.min(800, available));
     handle.ariaValueMax = String(max);
     resize(panel.drawerWidth ?? defaultWidth);
@@ -125,12 +123,8 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
     dismiss();
   };
   let sheet;
-  function stopResize() {
-    resize?.disconnect();
-    if (detail.sideBySide) panel.page.style.paddingInlineEnd = "";
-  }
   function place() {
-    stopResize();
+    resize?.disconnect();
     const tag = panel.narrow && sheetTag();
     if (tag && !sheet) {
       sheet = el(tag, "mobile-sheet", card);
@@ -145,7 +139,7 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
       sheet?.remove();
       sheet = null;
       panel.shadowRoot.append(card);
-      if (!panel.narrow) resize = setupResize(panel, card, handle, detail.sideBySide);
+      if (!panel.narrow) resize = setupResize(panel, card, handle);
     }
     requestAnimationFrame(() => {
       if (close.isConnected && !card.contains(panel.shadowRoot.activeElement))
@@ -161,7 +155,7 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
     },
     protect() { if (sheet) sheet.dismissable = false; },
     remove() {
-      stopResize();
+      resize?.disconnect();
       (sheet || card).remove();
     },
   };
