@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.3.0-dev.29
+
+**Frise horaire et personnalisation des profils**
+
+- Dans le détail d’une pièce, l’heure reste sur une seule ligne aux deux extrémités de la frise, même sur mobile.
+- Pour créer ou modifier un profil, choisissez une couleur dans la palette de Home Assistant ou saisissez un code hexadécimal. Les couleurs existantes sont conservées.
+- Sur mobile, le choix de la couleur se trouve sous celui de l’icône. L’aperçu en double a été retiré.
+
 ## 1.3.0-dev.28
 
 **Un volet de décision sans décalage et un pilotage plus fiable**
