@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.3.0-dev.20
+
+**Une onde sous la consigne**
+
+- Pendant la chauffe ou le préchauffage, les traits sous la consigne forment une onde orange. Elle remplace la flamme sur l’icône de la pièce.
+- Faites glisser la consigne horizontalement pour déployer la réglette. La valeur s’affiche pendant le geste et seul le réglage final est envoyé au relâchement. Les boutons **−** et **+** restent compacts.
+- Un appui court sur la consigne ouvre toujours la fiche du thermostat. Touchez le nom de la pièce ou le message d’erreur pour lire le détail dans Home Assistant.
+
 ## 1.3.0-dev.19
 
 **Fiche de pièce native Home Assistant**

@@ -167,17 +167,19 @@ Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche 
 
 Dans le détail, la barre colorée représente les créneaux du jour. En **Manuel**, la barre est hachurée et la mention **Planning en pause** apparaît. Le repère et les horaires suivent l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning, y compris si une règle impose une autre consigne.
 
-Les boutons **−** et **+** règlent directement la consigne affichée sur la carte. En **Auto**, l’envoi d’une nouvelle consigne passe uniquement cette pièce en **Manuel**. Les profils et le planning restent inchangés. Les boutons suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. Plusieurs appuis rapides envoient une seule consigne. Revenir à la valeur de départ avant l’envoi conserve le mode en cours. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.
+Les boutons **−** et **+** règlent directement la consigne. Plusieurs appuis rapides envoient une seule consigne. Pour afficher la réglette, faire glisser la consigne horizontalement avec le doigt ou la souris. La valeur change à l’écran pendant le geste. Seule la valeur finale est envoyée au relâchement.
+
+Les deux méthodes suivent le pas et les limites de l’appareil et évitent la valeur de reprise à 5 °C. En **Auto**, l’envoi d’une nouvelle consigne passe uniquement cette pièce en **Manuel**. Les profils et le planning restent inchangés. Revenir à la valeur de départ avant l’envoi conserve le mode en cours. Sans confirmation après 30 secondes, la carte affiche de nouveau la consigne relevée et signale le délai dépassé.
 
 Si la consigne indiquée par le thermostat diffère de celle affichée en grand, la tuile signale l’écart. Le détail affiche le réglage de la vanne, par exemple **Vanne à 18,5 °C**. Toucher cette valeur ouvre la fiche du thermostat. L’indication disparaît dès que les deux consignes concordent. En cas de défaut, toucher le message au bas de la tuile pour lire l’explication complète.
 
-La couleur de l’icône représente l’activité du thermostat, quel que soit le mode de pilotage. Elle est verte au repos et grise si l’activité est inconnue. Pendant la chauffe ou le préchauffage, elle devient orange et une flamme apparaît en bas à droite.
+La couleur de l’icône représente l’activité du thermostat, quel que soit le mode de pilotage. Elle est verte au repos et grise si l’activité est inconnue. Pendant la chauffe ou le préchauffage, elle devient orange et les traits sous la consigne forment une onde de la même couleur.
 
 Le passage en **Manuel** peut avoir lieu avant que Home Assistant signale un échec de l’appel au thermostat. La vanne peut encore répondre. Vérifiez le mode et la consigne relevée, puis sélectionnez **Auto** pour reprendre le suivi si nécessaire. Avec une durée indéfinie, la pièce peut rester en Manuel après cet échec.
 
 ### Durée d’une consigne manuelle
 
-Dans **Pièces → Pilotage → Consigne manuelle**, choisissez quand la pièce revient en Auto. Le réglage s’applique aux boutons **−** et **+**, aux modifications sur le thermostat et au passage en Manuel par l’interrupteur.
+Dans **Pièces → Pilotage → Consigne manuelle**, choisissez quand la pièce revient en Auto. Le réglage s’applique aux boutons **−** et **+**, au glissement de la consigne, aux modifications sur le thermostat et au passage en Manuel par l’interrupteur.
 
 - **Jusqu’au prochain changement de consigne automatique** (par défaut). Climate Manager compare la température prévue après application du planning, des règles communes, des règles locales et du profil forcé. Si la consigne passe de 19 à 21 °C, la pièce revient en Auto, même si vous aviez déjà réglé 21 °C à la main. Deux profils consécutifs à 19 °C laissent la pièce en Manuel. Une plage libre sans règle ne met pas fin au Manuel. La prochaine consigne automatique rétablit alors le suivi. Les avances thermiques temporaires et une donnée indisponible ne déclenchent pas à elles seules la reprise.
 - **Pendant une durée définie**. Indiquez la durée en minutes. Chaque nouveau réglage manuel relance le décompte visible sur la tuile. Un redémarrage conserve le temps écoulé. À l’échéance, la pièce applique la consigne automatique du moment.

@@ -184,6 +184,78 @@ function nextTemperature(device, current, direction) {
   return target >= min && target <= max && target !== 5 ? target : null;
 }
 
+// The small wave is always visible. Only a horizontal drag opens the ruler.
+function temperatureWave() {
+  const wave = el("span", "temperature-wave");
+  wave.ariaHidden = "true";
+  for (let i = 0; i <= 20; i++) {
+    const tick = el("i");
+    const phase = i * Math.PI / 10;
+    tick.style.setProperty("--offset", -2.65 * Math.sin(phase + .18) + "px");
+    tick.style.setProperty("--height", 4 + 5 * Math.abs(Math.sin(phase)) + "px");
+    tick.style.setProperty("--opacity", .4 + .6 * Math.sin(phase / 2) ** .65);
+    wave.append(tick);
+  }
+  return wave;
+}
+
+function bindTemperatureDrag(reading, wave, target, device, preview, commit) {
+  let drag, suppressClick = false;
+  // Keep the normal HA more-info action for taps and keyboard activation.
+  reading.addEventListener("click", (event) => {
+    if (suppressClick && event.detail) event.stopImmediatePropagation();
+    suppressClick = false;
+  }, true);
+  reading.onpointerdown = (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    const state = device();
+    if (!state) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, state, value: target };
+    reading.setPointerCapture(event.pointerId);
+  };
+  reading.onpointermove = (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.width) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+      suppressClick = true;
+      if (Math.abs(dx) <= Math.abs(dy)) { drag = null; return; }
+      drag.width = reading.parentElement.clientWidth - 20;
+      wave.classList.add("sliding");
+    }
+    // Walk the same steps as the buttons, including the reserved 5 °C stop.
+    const count = Math.min(10, Math.round(Math.abs(dx) * 20 / drag.width));
+    let value = target, offset = 0;
+    for (let i = 0; i < count; i++) {
+      const next = nextTemperature(drag.state, value, Math.sign(dx));
+      if (next === null) break;
+      value = next;
+      offset += Math.sign(dx);
+    }
+    if (drag.offset === offset) return;
+    drag.offset = offset;
+    drag.value = value;
+    for (let i = 0; i < wave.children.length; i++)
+      wave.children[i].classList.toggle("filled", i <= 10 + offset);
+    wave.style.setProperty("--position", (10 + offset) * 5 + "%");
+    preview(value);
+  };
+  reading.onpointerup = reading.onpointercancel = reading.onlostpointercapture = (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const { width, value, state } = drag;
+    drag = null;
+    if (!width) return;
+    wave.classList.remove("sliding");
+    preview(target);
+    if (event.type !== "pointerup" || value === target || !reading.isConnected) return;
+    // A new humidity or activity reading must not cancel the user's gesture.
+    const current = device();
+    if (current && ["temperature", "target_temp_step", "min_temp", "max_temp"].every(
+      key => current.attributes[key] === state.attributes[key])) commit(value);
+  };
+}
+
 const newWeek = () => Array.from({ length: 7 }, () => []);
 
 // Expose the private schedule only to the native condition editor. HA's pickers
@@ -445,15 +517,16 @@ ha-code-editor{--code-editor-max-height:50vh}
 /* Overview. The panel can be much narrower than the window with HA's sidebar open. */
 main:has(>.room-grid){container:overview / inline-size;padding:clamp(7px,2.4vw,16px)}
 .grid.room-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(7px,2.2vw,16px);margin-bottom:0}
-ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:100%;grid-template-rows:44px 28px 44px 31px;gap:0;padding:5px 10px 1px;border-radius:var(--ha-card-border-radius,18px);line-height:1.2}
-@container overview (max-width:360px){ha-card.compact{padding-inline:7px}}
+ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:100%;grid-template-rows:44px 24px 53px 25px;gap:0;padding:2px 5px;
+ border-radius:var(--signature-card-border-radius,22px);border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));
+ box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009));line-height:1.2}
 @container overview (min-width:500px){
- ha-card.compact{grid-template-rows:54px 44px 56px 44px;padding:10px 16px 7px}
+ ha-card.compact{grid-template-rows:54px 40px 68px 40px;padding:8px 12px 6px}
 }
 @container overview (min-width:720px){.grid.room-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.measurements,.measurements .reading,.setpoint,.reason,.reason span,.next,.room-actions{display:flex;align-items:center}
-.room-top{gap:6px;--flame:var(--orange-color,#ff9800)}
+.room-top{gap:7px;padding-inline-end:3px}
 :is(.room-top,.room-detail) .room-symbol{--room-color:var(--secondary-text-color);position:relative}
 :is(.room-top,.room-detail) .room-symbol[data-activity=idle]{--room-color:var(--green-color,#4caf50)}
 :is(.room-top,.room-detail) .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800)}
@@ -461,32 +534,52 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .reading:enabled{cursor:pointer;touch-action:manipulation}
 .reading:disabled{opacity:1;-webkit-text-fill-color:currentColor}
 .reading:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
-.mode{flex:none;display:grid;place-items:center;width:44px;height:44px;margin-inline-start:-5px;border-radius:50%}
-.mode .room-symbol{width:36px;height:36px;--mdc-icon-size:20px;transform:translateY(-2px)}
-.mode .room-symbol>ha-icon{transform:translateY(-2px)}
-.mode-badge,.heat-badge{position:absolute;bottom:-5px;display:grid;place-items:center;width:19px;height:19px;border-radius:50%;box-shadow:0 0 0 1.5px var(--card-background-color);--mdc-icon-size:15px}
-.mode-badge{left:-5px;color:#07331f;background:#62d995}
-.mode[aria-checked=false] .mode-badge{color:#412903;background:#ffc35c;--mdc-icon-size:13px}
+.mode{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px}
+.mode .room-symbol{width:36px;height:36px;--mdc-icon-size:22px;border-radius:var(--signature-icon-border-radius,12px)}
+.mode-badge{position:absolute;bottom:-4px;left:-4px;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;
+ box-shadow:0 0 0 1.5px var(--card-background-color);--mdc-icon-size:13px;color:#07331f;background:#77cb90}
+.mode[aria-checked=false] .mode-badge{color:#412903;background:#ffc35c;--mdc-icon-size:12px}
 .mode:disabled .mode-badge{opacity:.65}
-.heat-badge{right:-4px;width:17px;height:17px;--mdc-icon-size:14px;color:color-mix(in srgb,var(--flame) 73%,var(--primary-text-color));background:color-mix(in srgb,var(--flame) 18%,var(--card-background-color))}
 .room-title{flex:1;align-self:stretch}
-.room-title span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15.5px;font-weight:600;line-height:18px;letter-spacing:-.25px;overflow-wrap:anywhere}
+.room-title span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:var(--signature-name-font-size,14px);font-weight:600;line-height:17px;letter-spacing:-.2px;overflow-wrap:anywhere}
 .compact .room-top>ha-icon-button{display:none}
 .value{white-space:nowrap;line-height:1.2;font-variant-numeric:tabular-nums}
-.measurements{justify-content:space-between;gap:3px;padding-inline:1px 3px;color:color-mix(in srgb,var(--primary-text-color) 68%,var(--secondary-text-color))}
-.measurements .reading{gap:3px;font-size:16px;--mdc-icon-size:17px;min-height:26px}
+.measurements{justify-content:space-between;gap:3px;padding-inline:9px;color:var(--secondary-text-color)}
+.measurements .reading{gap:4px;font-size:13px;--mdc-icon-size:15px;min-height:24px}
 .measurements strong{font-weight:400;letter-spacing:-.25px}
 .measurements ha-icon,.reason ha-icon{flex:none;color:var(--secondary-text-color)}
-.measurements .humidity{font-size:14px;--mdc-icon-size:15px;color:var(--secondary-text-color)}
-.setpoint{border-radius:32px;background:color-mix(in srgb,var(--primary-text-color) 6%,transparent);margin-inline:-2px}
+.measurements .humidity{color:var(--secondary-text-color)}
+.setpoint{position:relative}
 .setpoint .reading{flex:1;min-height:44px;text-align:center}
-.setpoint strong{font-size:20px;font-weight:600;letter-spacing:-.4px}
+.compact .setpoint .reading{height:100%;padding-bottom:12px;-webkit-touch-callout:none}
+.compact .adjustable .reading:enabled{touch-action:pan-y pinch-zoom}
+.setpoint strong{font-size:25px;font-weight:600;letter-spacing:-.8px}
+.compact .setpoint .unit{font-size:14px;font-weight:400;color:var(--secondary-text-color);letter-spacing:-.35px}
 .setpoint ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:23px;flex:none;touch-action:manipulation;color:color-mix(in srgb,var(--adjust-color) 86%,var(--primary-text-color))}
 .setpoint ha-icon-button:first-child{--adjust-color:var(--blue-color,#2196f3)}
 .setpoint ha-icon-button:last-child{--adjust-color:var(--red-color,#f44336)}
+.compact .setpoint ha-icon-button{position:relative;--mdc-icon-size:19px;color:var(--secondary-text-color);transform:translateY(-2px)}
+.compact .setpoint ha-icon-button::before{content:"";position:absolute;inset:6px 5px;pointer-events:none;border-radius:11px;background:color-mix(in srgb,var(--primary-text-color) 5%,transparent)}
+.compact .setpoint:has(.sliding) ha-icon-button{transform:translateY(-9px)}
 .setpoint.offline{color:var(--secondary-text-color)}
 .setpoint ha-icon-button[disabled]{color:var(--secondary-text-color)}
-.reason{justify-content:space-between;gap:4px;padding-inline:2px;font-size:12.5px;color:var(--secondary-text-color);white-space:nowrap;--mdc-icon-size:15px}
+.temperature-wave{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);width:min(78px,100% - 88px);height:14px;
+ display:flex;align-items:center;justify-content:space-between;pointer-events:none;direction:ltr;--ink:var(--teal-color,#229d87);--position:50%}
+.temperature-wave i{width:2px;height:5px;border-radius:4px;background:color-mix(in srgb,var(--secondary-text-color) 44%,transparent);opacity:var(--opacity)}
+.temperature-wave i:nth-child(even){opacity:0}
+.temperature-wave i:nth-child(4n+1){height:4px}
+.temperature-wave i:nth-child(11){height:7px}
+.temperature-wave.heating{--ink:var(--orange-color,#ff9800);background:radial-gradient(ellipse,color-mix(in srgb,var(--ink) 18%,transparent),transparent 72%)}
+.temperature-wave.heating i{height:var(--height);transform:translateY(var(--offset));background:var(--ink)}
+.temperature-wave.sliding{width:calc(100% - 20px)}
+.temperature-wave.sliding i{opacity:1;height:8px;transform:none;background:color-mix(in srgb,var(--secondary-text-color) 44%,transparent)}
+.temperature-wave.sliding i.filled{background:var(--ink)}
+.temperature-wave.sliding i:nth-child(even){height:5px}
+.temperature-wave.sliding i:nth-child(10n+1){height:11px}
+.temperature-wave.sliding::after{content:"";position:absolute;left:var(--position);transform:translateX(-50%);border-radius:50%;width:10px;height:10px;
+ border:2px solid var(--ink);background:radial-gradient(circle,var(--ink) 2px,var(--card-background-color) 2.5px);box-shadow:0 1px 4px #0002}
+@media(prefers-reduced-motion:no-preference){.temperature-wave{transition:width .15s ease-out}}
+.reason{justify-content:space-between;gap:4px;padding-inline:9px;font-size:12px;color:var(--secondary-text-color);white-space:nowrap;--mdc-icon-size:14px}
 .reason span{gap:3px}
 .reason .source.colored{color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color));font-weight:500}
 .reason .caption{display:block;overflow:hidden;text-overflow:ellipsis}
@@ -500,15 +593,26 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .compact[data-issue=fault]{--issue:var(--error-color,#db4437)}
 .compact[data-issue] .reason{color:color-mix(in srgb,var(--issue) 68%,var(--primary-text-color))}
 .reason ha-icon{color:inherit}
-@container tile (max-width:155px){
- .room-title span{font-size:14px;line-height:17px}
+@container tile (max-width:158px){
  .room-top{gap:4px}
- .measurements .reading{font-size:14px;--mdc-icon-size:15px;gap:2px}
- .measurements .humidity{font-size:13px}
- .setpoint strong{font-size:18px}
- .setpoint strong.precise{font-size:15px}
- .setpoint .unit,.reason>ha-icon{display:none}
- .reason{font-size:12px;gap:2px;padding:0}
+ .measurements,.reason{padding-inline:5px}
+ .measurements .reading,.reason,.reason span{gap:2px}
+ .compact .setpoint ha-icon-button{--ha-icon-button-size:39px}
+ .compact .setpoint .unit{font-size:12px}
+ .setpoint strong{font-size:22px}
+ .setpoint strong.precise{font-size:17px}
+ .temperature-wave:not(.sliding){width:calc(100% - 78px)}
+ .reason>ha-icon{display:none}
+}
+@container tile (max-width:136px){
+ .room-title span{font-size:13px}
+ .measurements,.reason{padding-inline:2px}
+ .measurements .reading{font-size:12px;--mdc-icon-size:13px}
+ .reason{font-size:11.5px;--mdc-icon-size:12px}
+ .compact .setpoint ha-icon-button{--ha-icon-button-size:34px}
+ .compact .setpoint ha-icon-button::before{inset:2px}
+ .temperature-wave:not(.sliding){width:calc(100% - 68px)}
+ .setpoint strong{font-size:20px}
 }
 @container overview (min-width:500px){
  .room-top{gap:10px}
@@ -517,11 +621,14 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
  .mode{width:52px;height:52px}
  .mode .room-symbol{width:44px;height:44px;--mdc-icon-size:24px}
  .mode-badge{width:22px;height:22px;--mdc-icon-size:17px}
- .heat-badge{width:20px;height:20px;--mdc-icon-size:16px}
  .measurements .reading{font-size:20px;--mdc-icon-size:21px;gap:6px;min-height:40px}
  .measurements .humidity{font-size:18px;--mdc-icon-size:19px}
- .setpoint strong{font-size:26px}
- .setpoint ha-icon-button{--ha-icon-button-size:54px;--mdc-icon-size:27px}
+ .setpoint strong{font-size:32px}
+ .compact .setpoint .unit{font-size:18px}
+ .compact .setpoint ha-icon-button{--ha-icon-button-size:54px;--mdc-icon-size:24px}
+ .compact .setpoint ha-icon-button::before{border-radius:14px}
+ .temperature-wave{width:100px;bottom:4px}
+ .temperature-wave i{width:3px}
  .reason{font-size:14px;--mdc-icon-size:17px;padding-inline:5px}
  .reason span{gap:5px}
  .reason .until b{display:inline}
@@ -1453,17 +1560,21 @@ class ClimateManagerPanel extends HTMLElement {
       }
     }, 350);
   }
-  roomSetpoint(room, status, target) {
+  roomSetpoint(room, status, target, wave) {
     const value = el("strong");
-    const reading = el("button", "reading", value);
+    const reading = el("button", "reading", value, wave);
     const reported = status.manual || status.enabled === false || status.source === "gap";
-    const show = (pending) => {
-      const displayed = pending?.temperature ?? target;
+    const display = (displayed) => {
       if (typeof displayed === "number") {
         const number = displayed.toLocaleString("fr-FR");
         value.classList.toggle("precise", number.length > 4);
-        value.replaceChildren(number, el("span", "unit", " "), "°", el("span", "unit", "C"));
+        value.replaceChildren(number, el("span", "unit", " °C"));
       } else value.textContent = temp(displayed);
+    };
+    const show = (pending) => {
+      const displayed = pending?.temperature ?? target;
+      if (wave?.classList.contains("sliding")) return displayed;
+      display(displayed);
       const label = pending ? "Consigne demandée" : reported ? "Consigne relevée" : "Consigne calculée";
       linkReading(reading, label, displayed == null ? null : room.climate);
       return displayed;
@@ -1479,19 +1590,23 @@ class ClimateManagerPanel extends HTMLElement {
       const current = this.adjustments.get(room.id)?.temperature ?? target;
       return nextTemperature(this.ha.states[room.climate], current, direction);
     };
-    const press = (direction) => {
-      const next = step(direction);
+    const commit = (next) => {
       if (next === null || this.adjustments.get(room.id)?.sent) return;
       this.adjust(room, target, next);
       this.readings.get(room.climate)?.();
     };
-    const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => press(-1));
-    const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => press(1));
+    const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => commit(step(-1)));
+    const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => commit(step(1)));
     if (offline) {
       this.clearAdjustment(room.id);
       show();
       minus.disabled = plus.disabled = true;
       return { node: el("div", "value setpoint offline", minus, reading, plus) };
+    }
+    if (wave) {
+      const device = () => this.adjustments.has(room.id) || (step(-1) === null && step(1) === null)
+        ? null : this.ha.states[room.climate];
+      bindTemperatureDrag(reading, wave, target, device, display, commit);
     }
     const refresh = () => {
       const change = this.adjustments.get(room.id);
@@ -1560,9 +1675,7 @@ class ClimateManagerPanel extends HTMLElement {
       this.overviewRoom = r.id;
       this.render();
     };
-    const view = this.roomView(r, s, setpoint);
-    view.flame = el("span", "heat-badge", icon("mdi:fire"));
-    view.mark.append(view.flame);
+    const view = this.roomView(r, s, setpoint, temperatureWave());
     view.mark.role = "img";
     const title = el("button", "reading room-title", el("span", "", r.name));
     title.title = r.name;
@@ -1608,27 +1721,28 @@ class ClimateManagerPanel extends HTMLElement {
     const timer = s.manual && s.enabled ? s.manual_until : until;
     const name = s.profile_name || s.profile;
     const [glyph, color] = profileTheme(profileKey(name || ""));
-    const text = el("span", "source", !timer && name ? icon("mdi:" + glyph) : null,
+    const symbol = s.manual ? "hand-back-right" : name && glyph;
+    const text = el("span", "source", !timer && symbol ? icon("mdi:" + symbol) : null,
       el("span", "caption", until ? "En attente" : caption));
-    if (s.enabled && !until && (name || s.manual)) {
+    if (s.enabled && !until && name && !s.manual) {
       text.classList.add("colored");
-      text.style.setProperty("--accent", s.manual ? "#e59a20" : color);
+      text.style.setProperty("--accent", color);
     }
     if (timer) return [text, el("span", "until wait", icon("mdi:timer-outline"), countdown(timer))];
     // A rule or a forced profile can outlast the next schedule transition.
     if (!when || !s.enabled || s.manual || s.source !== "schedule") return [text];
     return [text, el("span", "until", icon("mdi:clock-outline"), el("b", "", "Jusqu’à"), clock(when.minute))];
   }
-  roomView(r, s, setpoint) {
+  roomView(r, s, setpoint, wave) {
     const measured = el("strong");
     const percent = el("span");
     const air = el("button", "reading", icon("mdi:thermometer"), measured);
     const wet = el("button", "reading humidity", icon("mdi:water-outline"), percent);
     return {
       mark: el("span", "room-symbol", icon(roomIcon(this.ha, r))),
-      control: this.roomSetpoint(r, s, setpoint),
+      control: this.roomSetpoint(r, s, setpoint, wave),
       measurements: el("div", "value measurements", air, wet),
-      air, wet, measured, percent,
+      air, wet, measured, percent, wave,
     };
   }
   watchRoom(r, s, setpoint, views, updateStatus) {
@@ -1647,7 +1761,7 @@ class ClimateManagerPanel extends HTMLElement {
       const temperature = degrees ?? (available ? device.attributes.current_temperature : null);
       const percentValue = humidity(this.ha.states[sensors.humidity]?.state);
       const rh = percentValue ?? (available ? humidity(device.attributes.current_humidity) : null);
-      for (const { control, measured, air, wet, percent, mark, activity, valve, flame } of views) {
+      for (const { control, measured, air, wet, percent, mark, activity, valve, wave } of views) {
         const displayed = control.refresh?.() ?? setpoint;
         const mismatch = available && s.actual != null && displayed != null && s.actual !== displayed;
         if (valve) valve.hidden = !mismatch;
@@ -1661,7 +1775,7 @@ class ClimateManagerPanel extends HTMLElement {
         mark.dataset.activity = heat === 1 ? "heating" : heat === 0 ? "idle" : "inactive";
         mark.ariaLabel = mark.title = heat === 1 ? "En chauffe" : heat === 0 ? "Au repos" : "État de chauffe inconnu";
         if (activity) activity.textContent = mark.title;
-        else flame.hidden = heat !== 1;
+        if (wave) wave.classList.toggle("heating", heat === 1);
       }
     };
     update();

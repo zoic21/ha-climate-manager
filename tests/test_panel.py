@@ -174,8 +174,12 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             "icon", "mdi:autorenew"
         )
         await expect(cards.nth(1).locator(".reason")).to_have_text("Écart de consigne")
-        await expect(panel.locator(".heat-badge:visible")).to_have_count(3)
-        await expect(cards.nth(4).locator(".heat-badge")).to_be_visible()
+        await expect(panel.locator(".heat-badge")).to_have_count(0)
+        await expect(panel.locator(".temperature-wave")).to_have_count(9)
+        await expect(panel.locator(".temperature-wave.heating:visible")).to_have_count(
+            3
+        )
+        await expect(cards.nth(4).locator(".temperature-wave.heating")).to_be_visible()
         change = datetime.fromisoformat(manager.ctrl.status[rooms[2]["id"]]["next"])
         end = change.astimezone(ZoneInfo("Europe/Paris")).strftime("%H:%M")
         until = cards.nth(2).locator(".until")
@@ -199,7 +203,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         hass.states.async_set(rooms[5]["climate"], "unavailable")
         offline = cards.nth(5)
         await expect(offline.locator(".reason")).to_have_text("Vanne hors ligne")
-        await expect(offline.locator(".heat-badge")).to_be_hidden()
+        await expect(offline.locator(".temperature-wave.heating")).to_be_hidden()
         steps = offline.locator(".setpoint ha-icon-button")
         await expect(steps).to_have_count(2)
         for step in await steps.all():
@@ -423,6 +427,9 @@ async def test_read_only_overview(climate_server, monkeypatch):
         await expect(panel.locator(".setpoint strong")).to_have_text("19 °C")
         await expect(panel.locator(".mode")).to_have_js_property("disabled", True)
         await expect(panel.locator(".adjustable")).to_have_count(0)
+        await expect(panel.locator(".setpoint .reading")).to_have_js_property(
+            "onpointerdown", None
+        )
         detail = await open_room(panel, panel.locator(".compact"))
         await expect(detail.locator("ha-switch")).to_have_js_property("disabled", True)
         await expect(detail.locator(".adjustable")).to_have_count(0)
@@ -452,6 +459,101 @@ async def test_read_only_overview(climate_server, monkeypatch):
         }""")
         assert denied == ["unauthorized"] * 7
         assert not manager.ctrl.status["room_0"]["manual"]
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 320)])
+async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, width):
+    """Only a deliberate horizontal drag previews a value and sends it on release."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = setup_rooms(hass)[0]
+    room.update(rules=[], name="Chambre principale")
+    climate = room["climate"]
+    attrs = dict(
+        hass.states.get(climate).attributes,
+        min_temp=5,
+        max_temp=19.5,
+        target_temp_step=0.5,
+        hvac_action="heating",
+    )
+    hass.states.async_set(climate, "heat", attrs)
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    await hass.async_block_till_done()
+    calls = asyncio.Queue()
+    hass.services.async_register("climate", "set_temperature", calls.put)
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            has_touch=True,
+            is_mobile=width < 600,
+            service_workers="block",
+        )
+        panel = await open_panel(page, hass, url, group="system-users")
+        await page.evaluate("""() => {
+            window.opened = [];
+            window.addEventListener("hass-more-info", e => {
+                e.stopPropagation();
+                window.opened.push(e.detail.entityId);
+            }, true);
+        }""")
+        control = panel.locator(".compact .adjustable")
+        value = control.locator("strong")
+        sliding = control.locator(".sliding")
+        await expect(value).to_have_text("18 °C")
+        await value.tap()
+        assert await page.evaluate("window.opened") == [climate]
+        # Two opposite taps cancel before dispatch and must never expand the wave.
+        assert await control.evaluate("""el => {
+            const [minus, plus] = el.querySelectorAll("ha-icon-button");
+            plus.click();
+            const result = [el.querySelector("strong").textContent, !!el.querySelector(".sliding")];
+            minus.click();
+            return result;
+        }""") == ["18,5 °C", False]
+        await expect(sliding).to_have_count(0)
+        await expect(value).to_have_text("18 °C")
+        box = await control.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 2, y + 22)
+        await page.mouse.up()
+        await expect(sliding).to_have_count(0)
+        await expect(value).to_have_text("18 °C")
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x - box["width"] / 3, y)
+        await expect(sliding).to_be_visible()
+        await page.mouse.move(x, y)
+        await page.mouse.up()
+        await expect(value).to_have_text("18 °C")
+        await expect(sliding).to_have_count(0)
+        await page.mouse.down()
+        await page.mouse.move(x + box["width"] / 3, y, steps=4)
+        await expect(sliding).to_be_visible()
+        await expect(value).to_have_text("19,5 °C")
+        # A live measurement must not overwrite the preview or lose the command.
+        hass.states.async_set(climate, "heat", {**attrs, "current_humidity": 63})
+        await expect(panel.locator(".compact .humidity")).to_have_text("63 %")
+        await expect(value).to_have_text("19,5 °C")
+        await page.wait_for_timeout(450)
+        await page.screenshot(path=tmp_path / "drag.png")
+        assert calls.empty()
+        await page.mouse.up()
+        await expect(sliding).to_have_count(0)
+        call = await asyncio.wait_for(calls.get(), 5)
+        assert call.data == {"entity_id": climate, "temperature": 19.5}
+        await expect(panel.locator(".mode")).not_to_be_checked()
+        assert await page.evaluate("window.opened") == [climate]
+        assert calls.empty()
         await browser.close()
 
 
@@ -934,43 +1036,48 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await page.keyboard.press("Escape")
         mark = card.locator(".room-symbol")
         await expect(mark).to_have_accessible_name("État de chauffe inconnu")
-        color = "el => getComputedStyle(el).backgroundColor"
-        neutral = await mark.evaluate(color)
+        # HA can replace a tile between locating it and reading its style.
+        color = """panel => getComputedStyle(
+            panel.shadowRoot.querySelector("ha-card.compact .room-symbol")
+        ).backgroundColor"""
+        neutral = await panel.evaluate(color)
         thermostat = rooms[0]["climate"]
         attrs = hass.states.get(thermostat).attributes
         # A change in hvac_action alone must update the icon without a reload.
         hass.states.async_set(thermostat, "heat", dict(attrs, hvac_action="idle"))
         await expect(mark).to_have_accessible_name("Au repos")
-        await expect(card.locator(".heat-badge")).to_be_hidden()
-        idle = await mark.evaluate(color)
+        await expect(card.locator(".temperature-wave.heating")).to_be_hidden()
+        idle = await panel.evaluate(color)
         hass.states.async_set(thermostat, "heat", dict(attrs, hvac_action="heating"))
         await expect(mark).to_have_accessible_name("En chauffe")
-        await expect(card.locator(".heat-badge")).to_be_visible()
-        heating = await mark.evaluate(color)
+        await expect(card.locator(".temperature-wave.heating")).to_be_visible()
+        heating = await panel.evaluate(color)
+        assert neutral and idle and heating
         assert len({neutral, idle, heating}) == 3
 
-        # The flame reflects the valve action, independently of confirmation.
+        # The wave reflects the valve action, independently of confirmation.
         second = panel.locator("ha-card.compact").nth(1)
         other = rooms[1]["climate"]
         reported = dict(hass.states.get(other).attributes, hvac_action="preheating")
         hass.states.async_set(other, "heat", reported)
-        await expect(second.locator(".heat-badge")).to_be_visible()
-        await expect(second.locator(".heat-badge ha-icon")).to_have_js_property(
-            "icon", "mdi:fire"
-        )
+        await expect(second.locator(".temperature-wave.heating")).to_be_visible()
+        await expect(
+            second.locator(".temperature-wave.heating i").first
+        ).to_be_visible()
         await expect(second.locator(".reason")).to_have_text("Écart de consigne")
         await open_room(panel, second)
         await expect(detail.locator(".valve")).to_have_text("Vanne à 18 °C")
         hass.states.async_set(other, "heat", dict(reported, temperature=19))
         await expect(detail.locator(".valve")).to_be_hidden()
         await page.keyboard.press("Escape")
-        await expect(second.locator(".heat-badge")).to_be_visible()
+        await expect(second.locator(".temperature-wave.heating")).to_be_visible()
         await expect(second.locator(".reason")).to_have_text("Fixe · Séchage")
-        colors = """el => {
-            const style = getComputedStyle(el);
+        colors = """panel => {
+            const style = getComputedStyle(panel.shadowRoot.querySelector("ha-card.compact"));
             return [style.backgroundColor, style.borderColor, style.boxShadow];
         }"""
-        auto_colors = await card.evaluate(colors)
+        auto_colors = await panel.evaluate(colors)
+        assert all(auto_colors)
         if width >= 1200:
             positions = await panel.locator("ha-card.compact").evaluate_all(
                 """cards => cards.slice(0, 3).map(c =>
@@ -988,7 +1095,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(pill.get_by_role("timer")).to_have_text(
             re.compile(r"^\d:[0-5]\d$")
         )
-        await expect(card.locator(".heat-badge")).to_be_visible()
+        await expect(card.locator(".temperature-wave.heating")).to_be_visible()
         await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
         await open_room(panel, card)
         await expect(detail.locator(".source")).to_contain_text("Éco")
@@ -1000,7 +1107,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         hass.states.async_set(window, "off")
         await expect(timer).to_have_count(0)
         await expect(pill).to_have_count(0)
-        await expect(card.locator(".heat-badge")).to_be_visible()
+        await expect(card.locator(".temperature-wave.heating")).to_be_visible()
         await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
 
         # A confirmed opening replaces the timer, even before the valve echoes.
@@ -1011,12 +1118,12 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await open_room(panel, card)
         await expect(detail.locator(".next").first).to_contain_text("Fenêtre du bureau")
         await expect(detail.locator(".valve")).to_have_text("Vanne à 18 °C")
-        await expect(card.locator(".heat-badge")).to_be_visible()
+        await expect(card.locator(".temperature-wave.heating")).to_be_visible()
         await fits(panel, editing=False)
         hass.states.async_set(thermostat, "off", dict(attrs, hvac_action="off"))
         await expect(detail.locator(".valve")).to_be_hidden()
         await page.keyboard.press("Escape")
-        await expect(card.locator(".heat-badge")).to_be_hidden()
+        await expect(card.locator(".temperature-wave.heating")).to_be_hidden()
 
         # The valve's own recovery must not count down as a window transition.
         hass.states.async_set(thermostat, "unavailable")
@@ -1038,9 +1145,9 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(card.locator(".mode")).not_to_be_checked()
         await expect(pill).to_have_count(0)
-        assert await card.evaluate(colors) == auto_colors
-        await expect(card.locator(".heat-badge")).to_be_hidden()
-        assert await mark.evaluate(color) == idle
+        assert await panel.evaluate(colors) == auto_colors
+        await expect(card.locator(".temperature-wave.heating")).to_be_hidden()
+        assert await panel.evaluate(color) == idle
         await expect(card.locator(".reason")).to_have_text("Manuel")
         await open_room(panel, card)
         await expect(detail.locator(".source")).to_contain_text("Planning en pause")
@@ -1884,7 +1991,7 @@ async def test_create_edit_and_compare(
         await activate(mode)
         await expect(card.locator(".mode")).not_to_be_checked()
         await expect(card.locator(".reason")).to_have_text("Manuel")
-        await expect(card.locator(".heat-badge")).to_be_visible()
+        await expect(card.locator(".temperature-wave.heating")).to_be_visible()
         await open_room(panel, card)
         await expect(detail.locator(".track.suspended")).to_be_visible()
         await page.keyboard.press("Escape")
