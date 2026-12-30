@@ -490,10 +490,14 @@ async def test_renaming_room_preserves_min_duration(rig, config, tmp_path):
         await hass.async_block_till_done()
         renamed = deepcopy(config)
         renamed["rooms"][0]["name"] = "Atelier"
+        renamed["rooms"][0]["profiles"]["away"].update(
+            name="Sortie", icon="mdi:bike", color="#078567"
+        )
         await manager.replace(manager.revision, renamed)
         await hass.async_block_till_done()
         assert orders(journal) == ["set_temperature"]
         assert manager.ctrl.planners["office"].common.hold == due
+        assert manager.ctrl.status["office"]["profile_style"]["icon"] == "mdi:bike"
         assert manager.ctrl.status["office"]["target"] == 16
         assert manager.ctrl.status["office"]["error"] is None
     finally:

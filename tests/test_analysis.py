@@ -14,7 +14,113 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.websocket_api import commands
 from homeassistant.util import dt as dt_util
 from playwright.async_api import async_playwright, expect
-from test_panel import fits, open_panel
+from test_panel import fits, open_panel, open_room
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("engine", "width", "role"),
+    [("chromium", 1280, "system-admin"), ("webkit", 375, "system-users")],
+)
+async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width, role):
+    """Keep actual valve reports separate from editable slots and permission-filtered data."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], name="Chambre principale", rules=[])
+    room["profiles"]["idle"].update(name="Lecture", icon="mdi:book", color="#8c44ce")
+    room["plans"][0]["week"] = [
+        [
+            {"start": 0, "end": 1140, "target": "idle"},
+            {"start": 1140, "end": 1440, "target": "home"},
+        ]
+        for _ in range(7)
+    ]
+    await manager.replace(0, {"rooms": [room], "common_rules": []})
+    await hass.async_block_till_done()
+    sensor = manager.snapshot()["analysis"][room["id"]]["sensor"]
+    start = dt_util.start_of_local_day() - timedelta(days=1)
+
+    def record(hour, source, actual, **attrs):
+        hass.states.async_set(
+            sensor,
+            source,
+            dict(room_id=room["id"], actual=actual, **attrs),
+            timestamp=(start + timedelta(hours=hour)).timestamp(),
+        )
+
+    record(1, "schedule", 17, target=17, profile_name="Nuit")
+    record(5, "manual", 20, manual=True)
+    record(6, "manual", 20, manual=True, pending=False)
+    record(8, "unavailable", None)
+    record(10, "schedule", 18, target=21, profile_name="Confort")
+    record(
+        12,
+        "schedule",
+        18,
+        target=18,
+        profile_name="Lecture",
+        profile_style={"color": "#8c44ce", "icon": "mdi:book"},
+    )
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 812},
+            has_touch=width < 600,
+            is_mobile=width < 600,
+            timezone_id="America/Los_Angeles",
+            service_workers="block",
+        )
+        page.set_default_timeout(10000)
+        await page.clock.set_fixed_time(start + timedelta(hours=14, minutes=15))
+        panel = await open_panel(page, hass, url, group=role)
+        detail = await open_room(panel, panel.locator("ha-card.compact"))
+        recorded = detail.locator(".recorded")
+        await expect(recorded).to_have_count(6)
+        await expect(recorded.nth(2)).to_have_accessible_name(
+            re.compile("05:00 – 08:00 · Manuel · 20 °C")
+        )
+        await expect(recorded.nth(3)).to_have_accessible_name(
+            re.compile("08:00 – 10:00 · Sans historique")
+        )
+        await expect(recorded.nth(4)).to_have_accessible_name(
+            re.compile("Écart de consigne · 18 °C")
+        )
+        await expect(recorded.last.locator("ha-icon")).to_have_js_property(
+            "icon", "mdi:book"
+        )
+        planned = detail.locator(".planned")
+        await expect(planned).to_have_count(2)
+        await expect(planned.first).to_have_accessible_name(
+            re.compile("14:15 – 19:00 · Lecture")
+        )
+        await expect(planned.first.locator("ha-icon")).to_have_js_property(
+            "icon", "mdi:book"
+        )
+        await recorded.nth(2).click()
+        info = detail.locator(".transition")
+        await expect(info).to_contain_text("Consigne relevée")
+        await expect(info).to_contain_text("20 °C")
+        await page.screenshot(path=tmp_path / "hybrid.png")
+        await recorded.nth(3).click()
+        await expect(info).to_contain_text("Sans historique")
+        await expect(info).not_to_contain_text("°C")
+        await planned.last.click()
+        await expect(info).to_contain_text("Consigne prévue")
+        await expect(info).to_contain_text("21 °C")
+        assert await detail.locator(".room-body").evaluate(
+            "n=>n.scrollWidth<=n.clientWidth"
+        )
+        await page.keyboard.press("Escape")
+        await expect(detail).to_have_count(0)
+        assert await panel.evaluate("p=>p.dayView===null")
+        await browser.close()
 
 
 @pytest.mark.asyncio

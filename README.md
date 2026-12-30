@@ -80,7 +80,9 @@ Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le pro
 
 Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence de règle applicable ou de forçage, Climate Manager laisse le thermostat en l’état. La tuile reste en Auto et affiche **Consigne inchangée** avec la valeur relevée sur la vanne.
 
-La couleur suit la consigne. Les bleus indiquent les températures basses, le vert et le jaune les consignes intermédiaires, l’orange et le rouge les plus élevées. Deux profils à la même température ont la même couleur dans toutes les pièces. Les hachures repèrent les périodes hors créneau.
+Dans **Pièces → Profils**, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi. Le volet en donne un aperçu avant validation. Les profils existants restent utilisables sans intervention. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
+
+La vue d’ensemble, la fiche et le planning utilisent la couleur du profil. Les consignes fixes du planning gardent une couleur liée à leur température. Les hachures repèrent les périodes hors créneau.
 
 Dans un volet, **Valider** met à jour le brouillon. Fermer le volet sans valider abandonne la saisie en cours. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon. Les commandes de l’accueil sont alors désactivées. **Reprendre** permet de retrouver les modifications. En cas de conflit avec une autre modification, **Recharger** propose d’abandonner le brouillon pour récupérer la configuration à jour.
 
@@ -163,13 +165,18 @@ Dans **Réglages → Mesures**, choisir si besoin une sonde de température et u
 
 Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et l’humidité disparaît.
 
-Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main jaune en **Manuel**. La couleur du profil en bas à gauche reprend celle de l’onglet **Pièces**. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
+Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main ambrée en **Manuel**. En **Manuel**, le temps restant apparaît à droite si une durée est définie. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
 
 Dans la fiche, toucher le profil actif pour consulter l’origine de la consigne et la valeur relevée sur la vanne. Si aucun changement n’est prévu, la fiche affiche un résumé compact.
 
-Lorsqu’un changement est prévu, la frise montre les créneaux du jour à l’heure de Home Assistant, même en déplacement. Toucher un créneau pour lire ses horaires, son profil et sa température sans modifier la consigne. Toucher à nouveau le même créneau pour retrouver le prochain changement. Les plages libres sont hachurées.
+Lorsqu’un changement est prévu, le repère de la frise sépare l’historique du planning à l’heure de Home Assistant, même en déplacement.
 
-En **Manuel**, la fiche indique **Planning en pause** et le temps restant si une durée est définie. La frise, lorsqu’elle est visible, est atténuée. L’heure du prochain créneau reste indicative si le pilotage est manuel ou si une règle prend le dessus sur le planning.
+- À gauche, **Historique** reprend la dernière consigne signalée par la vanne dans chaque minute. Le capteur **Origine de la consigne** permet de distinguer les profils, les règles, les passages en manuel et les écarts entre la demande et la valeur relevée. Les périodes sans données disponibles sont grisées. Vérifier que Home Assistant enregistre ce capteur et que le compte peut le lire.
+- À droite, **Planning** indique les créneaux à venir en teinte plus claire. Les plages libres sont hachurées.
+
+Toucher une période pour consulter ses horaires et sa consigne sans modifier le chauffage. Un deuxième appui réaffiche le prochain changement. L’historique est chargé uniquement à l’ouverture de la fiche pour la pièce concernée.
+
+En **Manuel**, la fiche indique **Planning en pause** et le temps restant si une durée est définie. Seule la partie à venir de la frise est atténuée. L’heure du prochain créneau reste indicative si le pilotage est manuel ou si une règle prend le dessus sur le planning.
 
 Les boutons **−** et **+** règlent directement la consigne. Plusieurs appuis rapides envoient une seule consigne. Pour afficher la réglette, faire glisser la consigne horizontalement avec le doigt ou la souris. La valeur change à l’écran pendant le geste. Seule la valeur finale est envoyée au relâchement.
 
@@ -177,7 +184,7 @@ Les deux méthodes suivent le pas et les limites de l’appareil et évitent la 
 
 Si la consigne indiquée par le thermostat diffère de celle affichée en grand, la tuile signale l’écart. Le détail affiche le réglage de la vanne, par exemple **Vanne à 18,5 °C**. Toucher cette valeur ouvre la fiche du thermostat. L’indication disparaît dès que les deux consignes concordent. En cas de défaut, toucher le message au bas de la tuile pour lire l’explication complète.
 
-La couleur de l’icône représente l’activité du thermostat, quel que soit le mode de pilotage. Elle est verte au repos et grise si l’activité est inconnue. Pendant la chauffe ou le préchauffage, elle devient orange et les traits sous la consigne forment une onde de la même couleur.
+L’icône de la pièce est gris bleuté au repos et grise si l’activité est inconnue. Pendant la chauffe ou le préchauffage, elle devient orange et les traits sous la consigne forment une onde de la même couleur. Les transitions respectent la préférence de réduction des animations de l’appareil.
 
 Le passage en **Manuel** peut avoir lieu avant que Home Assistant signale un échec de l’appel au thermostat. La vanne peut encore répondre. Vérifiez le mode et la consigne relevée, puis sélectionnez **Auto** pour reprendre le suivi si nécessaire. Avec une durée indéfinie, la pièce peut rester en Manuel après cet échec.
 

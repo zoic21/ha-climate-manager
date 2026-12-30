@@ -86,6 +86,8 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "fault",
                     )
                 }
+                if "profile_style" in status:
+                    attrs["profile_style"] = status["profile_style"]
                 if "wait_reason" in status:
                     attrs["wait_reason"] = status["wait_reason"]
                 if status.get("preheat") and status["source"] == "preheat":

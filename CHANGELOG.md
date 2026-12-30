@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.22
+
+**La consigne relevée et le planning sur une même frise**
+
+- Dans la fiche d’une pièce, consultez à gauche de l’heure actuelle les consignes que la vanne a signalées à Home Assistant. À droite, retrouvez les créneaux prévus. Les périodes sans historique sont grisées.
+- Dans **Pièces → Profils**, personnalisez l’icône et la couleur de chaque profil. L’aperçu se met à jour pendant la saisie et vos choix restent associés au profil après un renommage.
+- Sur l’accueil, les pièces au repos ont une icône gris bleuté et des traits plus discrets. Le mode **Manuel** apparaît en ambre avec le temps restant lorsqu’il est connu.
+- La consigne réagit aux appuis sur **−** et **+**. L’onde accompagne en douceur le début et la fin de la chauffe. Les animations peuvent être réduites dans les réglages de l’appareil.
+
 ## 1.3.0-dev.21
 
 **La journée du thermostat en un coup d’œil**

@@ -96,7 +96,23 @@ def _validate_room(room):
             _name(key)
             and key not in {"fixed", "off", "__proto__", "constructor", "prototype"}
             and strategy.valid_profile(value)
-            and _name(value["name"]),
+            and _name(value["name"])
+            and (
+                "icon" not in value
+                or (
+                    isinstance(value["icon"], str)
+                    and re.fullmatch(
+                        r"[a-z0-9_-]{1,48}:[a-zA-Z0-9_.-]{1,128}", value["icon"]
+                    )
+                )
+            )
+            and (
+                "color" not in value
+                or (
+                    isinstance(value["color"], str)
+                    and re.fullmatch(r"#[a-fA-F0-9]{6}", value["color"])
+                )
+            ),
             f"Profil invalide : {key}",
         )
 

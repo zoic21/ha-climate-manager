@@ -282,7 +282,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         await expect(panel.locator(".thermal-actions")).to_be_visible()
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await open_room(panel, cards.nth(2))
-        await detail.get_by_role("button", name="Planning").click()
+        await detail.get_by_role("button", name="Planning", exact=True).click()
         await expect(page).to_have_url(
             url + "/climate-manager/schedules/" + rooms[2]["id"]
         )
@@ -300,6 +300,86 @@ async def open_room(panel, card):
 async def open_settings(panel):
     detail = await open_room(panel, panel.locator("ha-card.compact").first)
     await detail.get_by_role("button", name="Réglages").click()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("webkit", 320), ("chromium", 1280)])
+async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, width):
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], rules=[])
+    await manager.replace(0, {"rooms": [room], "common_rules": []})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 740},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        page.set_default_timeout(8000)
+        panel = await open_panel(page, hass, url, path="/rooms/room_0")
+        drawer = panel.locator(".drawer")
+        name = drawer.get_by_role("textbox", name="Nom du profil")
+        picker = drawer.locator("ha-icon-picker")
+        swatch = drawer.locator('.profile-style ha-input[type="color"]')
+        await panel.get_by_role("button", name="Créer un profil").click()
+        await name.fill("Vacances")
+        await expect(picker).to_have_js_property("value", "mdi:palm-tree")
+        await drawer.get_by_role("button", name="Fermer", exact=True).click()
+        await (
+            panel.locator(".profile")
+            .get_by_role("button", name=re.compile("^Éco"))
+            .click()
+        )
+        await expect(picker).to_have_js_property("value", "mdi:leaf")
+        await expect(swatch).to_have_js_property("value", "#129685")
+        await name.fill("Travail à domicile")
+        await expect(picker).to_have_js_property("value", "mdi:leaf")
+        await picker.evaluate("""el=>el.dispatchEvent(new CustomEvent("value-changed",
+            {detail:{value:"mdi:laptop"},bubbles:true,composed:true}))""")
+        await swatch.evaluate(
+            """el=>{el.value="#9740bc";el.dispatchEvent(new Event('input',{bubbles:true}))}"""
+        )
+        await expect(drawer.locator(".profile-preview ha-icon")).to_have_js_property(
+            "icon", "mdi:laptop"
+        )
+        await expect(drawer.locator(".profile-preview")).to_contain_text(
+            "Travail à domicile"
+        )
+        assert await drawer.locator(".profile-style").evaluate(
+            "el=>el.scrollWidth <= el.clientWidth"
+        )
+        await page.screenshot(path=tmp_path / "profile.png")
+        await drawer.get_by_role("button", name="Valider", exact=True).click()
+        assert "color" not in manager.config["rooms"][0]["profiles"]["idle"]
+        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(
+            panel.get_by_role("button", name="Enregistrer", exact=True)
+        ).to_be_hidden()
+        saved = manager.config["rooms"][0]["profiles"]["idle"]
+        assert (saved["color"], saved["icon"]) == ("#9740bc", "mdi:laptop")
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
+        card = panel.locator("ha-card.compact")
+        await expect(card.locator(".source ha-icon")).to_have_js_property(
+            "icon", "mdi:laptop"
+        )
+        assert (
+            await card.locator(".source").evaluate(
+                "n=>n.style.getPropertyValue('--accent')"
+            )
+            == "#9740bc"
+        )
+        detail = await open_room(panel, card)
+        await expect(detail.locator(".profile-label ha-icon")).to_have_js_property(
+            "icon", "mdi:laptop"
+        )
+        await browser.close()
 
 
 @pytest.mark.asyncio
@@ -377,13 +457,14 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         transition = detail.locator(".transition")
         await expect(transition).to_contain_text("18,5 °C")
         await page.screenshot(path=tmp_path / "scheduled.png")
-        bands = detail.locator(".day-bands button")
-        await expect(bands).to_have_count(5)
-        await expect(bands.nth(1)).to_have_class(re.compile("current"))
-        await bands.nth(3).click()
+        bands = detail.locator(".day-bands .planned")
+        await expect(bands).to_have_count(4)
+        await expect(bands.first).to_have_accessible_name(re.compile("10:55 – 12:00"))
+        await bands.nth(2).click()
         await expect(transition).to_contain_text("17:30 – 22:00")
+        await expect(transition).to_contain_text("Consigne prévue")
         await expect(transition).to_contain_text("20,5 °C")
-        await bands.nth(3).click()
+        await bands.nth(2).click()
         await expect(transition).to_contain_text("Ensuite")
         await detail.locator(".source").click()
         await expect(detail.locator(".origin .row").first).to_contain_text("Planning")
@@ -1195,9 +1276,11 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         mark = card.locator(".room-symbol")
         await expect(mark).to_have_accessible_name("État de chauffe inconnu")
         # HA can replace a tile between locating it and reading its style.
-        color = """panel => getComputedStyle(
-            panel.shadowRoot.querySelector("ha-card.compact .room-symbol")
-        ).backgroundColor"""
+        color = """async panel => {
+            const icon = () => panel.shadowRoot.querySelector("ha-card.compact .room-symbol");
+            await Promise.allSettled(icon().getAnimations().map(a => a.finished));
+            return getComputedStyle(icon()).backgroundColor;
+        }"""
         neutral = await panel.evaluate(color)
         thermostat = rooms[0]["climate"]
         attrs = hass.states.get(thermostat).attributes
@@ -1966,7 +2049,7 @@ async def test_create_edit_and_compare(
         await expect(settings.get_by_text("Ce choix s’applique")).to_be_hidden()
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Ne pas garder")
         await click("Fermer")
-        # The same setpoint shares a color even when the profile names differ.
+        # A profile keeps its visual identity when the target changes.
         markers = panel.locator(".profile .room-symbol")
 
         async def colors():
@@ -1992,7 +2075,7 @@ async def test_create_edit_and_compare(
         await click("Valider")
         await expect(setpoint).to_have_text("21 °C")
         await expect(button("Nouvelle règle Confort · 21 °C")).to_be_visible()
-        assert (await colors())[0] != before[0]
+        assert await colors() == before
         # Move a new rule to the first position without editing the original.
         await click("Ajouter une règle")
         await panel.get_by_role("textbox", name="Nom de la règle").fill("Présence")
@@ -2055,8 +2138,9 @@ async def test_create_edit_and_compare(
                 });
             };
             const [low, eco, high] = palette("heating");
-            const [cold, , mild] = palette("cooling");
-            return low.join() === eco.join() && low[0] > low[2] && high[1] < low[1] &&
+            const [cold, ecoCooling, mild] = palette("cooling");
+            return eco.join() === "18,150,133" && ecoCooling.join() === eco.join() &&
+                low[0] > low[2] && high[1] < low[1] &&
                 cold[2] > cold[0] && cold[1] < mild[1];
         }""")
         await click("Ajouter un créneau")
@@ -2166,6 +2250,8 @@ async def test_create_edit_and_compare(
             "name": "Confort",
             "temperature": 21,
             "tolerance": 0,
+            "icon": "mdi:white-balance-sunny",
+            "color": "#e27521",
         }
         assert set(room["profiles"]) == {"home", "idle"}
         assert "assignments" not in room

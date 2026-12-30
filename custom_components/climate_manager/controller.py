@@ -24,7 +24,7 @@ from homeassistant.util.hass_dict import HassKey
 from .conditions import MISSING, local_rules, number
 from .const import DOMAIN
 from .engine import CHECKS, Planner, control
-from .strategy import Command, Decision, setpoint
+from .strategy import Command, Decision, profile_style, setpoint
 
 _LOGGER = logging.getLogger(__name__)
 _STARTUP_UNTIL = HassKey[datetime](f"{DOMAIN}_startup_until")
@@ -160,6 +160,10 @@ class Controller:
 
     def inherit_holds(self, previous, kept):
         """Keep pending holds while replacing listeners after a panel edit."""
+
+        def targets(room):
+            return {k: v["temperature"] for k, v in room["profiles"].items()}
+
         self._last_valve = previous._last_valve
         self._next_send = previous._next_send
         for key in kept:
@@ -169,10 +173,11 @@ class Controller:
                 planner.shared == old.shared
                 and planner.vacation == old.vacation
                 and local_rules(planner.room) == local_rules(old.room)
+                and targets(planner.room) == targets(old.room)
                 and all(
                     planner.room.get(k) == old.room.get(k)
                     for k in (planner.room.keys() | old.room.keys())
-                    - {"name", "manual_duration", "rules"}
+                    - {"name", "manual_duration", "rules", "profiles"}
                 )
             ):
                 planner.local.hold = old.local.hold
@@ -694,6 +699,8 @@ class Controller:
         for field in ("profile", "next_profile"):
             profile = planner.room["profiles"].get(status[field])
             status[field + "_name"] = profile["name"] if profile else None
+            if profile and (style := profile_style(profile)):
+                status[field + "_style"] = style
         # A forced profile can mask changes to the underlying schedule.
         # Publish both snapshots together, even across a slow journal write.
         analysis = planner.explain()

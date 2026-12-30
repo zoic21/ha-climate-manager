@@ -1,4 +1,4 @@
-// Loaded only in the Analysis tab. Recorder owns both retention and live updates.
+// Loaded on demand by Analysis and the open thermostat's timeline.
 const DAY = 86400000;
 // Stable Recorder values. Non-negative values identify a failed condition.
 const outcome = {
@@ -297,6 +297,53 @@ function streamHistory(panel, signal, ids, start, end, receive, failed) {
       else signal.addEventListener("abort", () => unsubscribe(), { once: true });
     })
     .catch(() => { if (!signal.aborted) failed(); });
+}
+
+// Keep only the reported setpoint and its provenance. Never substitute a
+// requested target or today's editable schedule for a missing recording.
+export function watchReportedDay(panel, signal, sensor, roomId, date, localTime, receive) {
+  const local = (d) => localTime(panel.formatter, d);
+  const localDate = (d) => local(d).date;
+  const start = midnight(date, localDate);
+  const end = midnight(dayOffset(date, 1), localDate);
+  const minutes = (end - start) / 60000;
+  // The axis is a wall clock. Leave skipped minutes blank and use the
+  // later observation when the clock repeats an hour in autumn.
+  const wall = minutes === 1440 ? null : Array.from({ length: minutes },
+    (_, i) => local(new Date(start + i * 60000)).minute);
+  const changes = new Map();
+  function project() {
+    const day = new Array(1440);
+    let latest;
+    for (let i = 0; i < minutes; i++) {
+      if (changes.has(i)) latest = changes.get(i);
+      day[wall ? wall[i] : i] = latest;
+    }
+    const spans = [];
+    for (let i = 0; i < day.length; i++) {
+      if (i && day[i]?.key === day[i - 1]?.key) spans.at(-1).end++;
+      else spans.push({ start: i, end: i + 1, value: day[i]?.value });
+    }
+    receive(spans);
+  }
+  streamHistory(panel, signal, [sensor], start, null, ({ states }) => {
+    if (signal.aborted) return;
+    for (const row of states?.[sensor] || []) {
+      const stamp = row.lu * 1000;
+      if (!Number.isFinite(stamp) || stamp >= end) continue;
+      const minute = Math.max(0, Math.floor((stamp - start) / 60000));
+      if (changes.get(minute)?.stamp > stamp) continue;
+      const a = row.a;
+      let value;
+      if (known(row) && a?.room_id === roomId && (Number.isFinite(a.actual) || a.actual === "off")) {
+        value = { actual: a.actual, source: a.manual ? "manual" : row.s, rule: a.rule,
+          name: a.profile_name, profile: a.profile, style: a.profile_style,
+          mismatch: !a.manual && a.target != null && a.actual !== a.target };
+      }
+      changes.set(minute, { stamp, value, key: JSON.stringify(value) });
+    }
+    project();
+  }, () => { if (!signal.aborted) receive([]); });
 }
 
 // Merge adjacent actions, retaining gaps instead of counting them as idle time.
@@ -1078,12 +1125,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     (rule) => rule.enabled !== false && Object.hasOwn(rule.targets, room.id),
   );
   const local = (room.rules || []).filter((rule) => rule.enabled !== false);
-  const decision = panel.admin ? info.sensor ||
-    Object.values(panel.ha.states).find(
-      (s) =>
-        s.attributes.room_id === room.id &&
-        panel.ha.entities?.[s.entity_id]?.platform === "climate_manager",
-    )?.entity_id : room.decision_sensor;
+  const decision = panel.decisionSensor(room);
   if (decision || panel.admin) layout.append(body);
   const watched = (info?.entities || []).filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
   const sensors = panel.measurementSensors(room);

@@ -16,6 +16,7 @@ from .config_yaml import MAX_BYTES, export_rule, export_yaml, preview, preview_r
 from .const import DOMAIN, OUTDOOR, device_key
 from .formats import API_VERSION
 from .learning import SIGNAL, learning_entities
+from .strategy import profile_style
 from .validation import MEASUREMENTS
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ def _today(room, plan_name, day):
                         **slot,
                         "target": profile["temperature"],
                         "label": profile["name"],
+                        **profile_style(profile),
                     }
                 else:
                     yield slot
@@ -104,6 +106,9 @@ def _panel_state(manager, user, *, live=False):
         rooms.append(card)
         if state := manager.ctrl.status.get(key):
             visible = status[key] = {field: state[field] for field in _CARD_FIELDS}
+            for field in ("profile_style", "next_profile_style"):
+                if field in state:
+                    visible[field] = state[field]
             if not contacts_visible:
                 visible["window"] = visible["contact"] = None
                 if state["error_code"] == "contact_unavailable":

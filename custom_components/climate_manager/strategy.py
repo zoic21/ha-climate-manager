@@ -47,6 +47,10 @@ class Decision:
         )
 
 
+def profile_style(profile):
+    return {key: profile[key] for key in ("icon", "color") if key in profile}
+
+
 def resolve(profiles, key):
     """Resolve a profile or fixed setpoint. Empty slots have neither."""
     if key is None:
@@ -74,7 +78,8 @@ class Heating:
     def valid_profile(self, profile):
         return (
             isinstance(profile, dict)
-            and profile.keys() == {"name", "temperature", "tolerance"}
+            and profile.keys() - {"icon", "color"}
+            == {"name", "temperature", "tolerance"}
             and self.valid_temperature(profile["temperature"])
             and type(profile["tolerance"]) in (int, float)
             and profile["tolerance"] == 0

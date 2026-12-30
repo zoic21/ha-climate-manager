@@ -50,8 +50,12 @@ const profileThemes = new Map([
   ["absent", ["door-open", "#657983"]],
   ["vacances", ["palm-tree", "#008ba8"]],
 ]);
-const profileTheme = (key) => profileThemes.get(key === "eco" ? "éco" : key)
-  ?? ["thermometer", "var(--primary-color)"];
+const manualTheme = ["mdi:hand-back-right", "#dc8b13"];
+function profileTheme(name, style) {
+  const key = profileKey(name || "");
+  const [glyph, color] = profileThemes.get(key === "eco" ? "éco" : key) ?? ["thermometer", "#039bc9"];
+  return [style?.icon || "mdi:" + glyph, style?.color || color];
+}
 const profileChoices = (room) =>
   Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
 const ruleTarget = (room, rule) =>
@@ -149,7 +153,8 @@ function slotInfo(room, target) {
   const fixed = typeof target === "number";
   const degrees = fixed ? target : room.profiles[target].temperature;
   const label = fixed ? "Fixe" : profile(room, target);
-  return { label, degrees, color: temperatureColor(room.strategy, degrees) };
+  const color = fixed ? temperatureColor(room.strategy, degrees) : profileTheme(label, room.profiles[target])[1];
+  return { label, degrees, color };
 }
 
 const temp = (n) =>
@@ -361,51 +366,102 @@ function dayTrack(room, slots, labels = false) {
     } else if (labels) {
       const name = el("span", "", label + " ·\u00a0");
       segment.append(el("b", "", name, temp(degrees).replace(" °C", "°")));
-      if (degrees >= 18.5 && degrees <= 21) segment.className = "bright";
+      if (color.startsWith("#")) {
+        const [r, g, b] = color.slice(1).match(/../g).map((hex) => parseInt(hex, 16));
+        if (r * .299 + g * .587 + b * .114 > 145) segment.className = "bright";
+      } else if (degrees >= 18.5 && degrees <= 21) segment.className = "bright";
     }
     track.append(segment);
   }
   return track;
 }
 
-function profileLabel(label, name = label, manual = false) {
-  const [glyph, color] = manual ? ["hand-back-right", "var(--secondary-text-color)"]
-    : profileTheme(profileKey(name));
-  const item = el("span", "profile-label", icon("mdi:" + glyph), el("span", "", label));
+function profileLabel(label, [glyph, color]) {
+  const item = el("span", "profile-label", icon(glyph), el("span", "", label));
   item.style.setProperty("--accent", color);
   return item;
 }
 
-// Keep the clock and the reported next change independent of the slot being inspected.
-function roomDay(room, slots, today, status, upcoming) {
+function recordedSlot(room, value) {
+  if (!value) return { name: "Sans historique", theme: ["mdi:help", "var(--secondary-text-color)"] };
+  const { actual, source, rule, name, profile, style, mismatch } = value;
+  if (source === "manual") return { name: "Manuel", degrees: actual, theme: manualTheme };
+  if (mismatch) return { name: "Écart de consigne", degrees: actual, theme: ["mdi:alert-outline", "#c47719"] };
+  const label = name || sources[source] || "Vanne";
+  return {
+    name: rule && rule !== label ? label + " · " + rule : label,
+    degrees: actual,
+    theme: source === "window" ? ["mdi:window-open-variant", "#657983"]
+      : profileTheme(name, style || room.profiles?.[profile]),
+  };
+}
+
+// The two sides of the cursor never borrow values from each other.
+function roomDay(room, slots, today, status, upcoming, day) {
   const track = el("div", "day-bands");
-  const timeline = el("div", "timeline", el("time", "", clock(today.minute)), track);
+  const time = el("time");
+  const past = el("span", "", "Historique"), future = el("span", "", "Planning");
+  const timeline = el("div", "timeline", el("div", "day-header", past, future), time, track);
   const result = el("div", "transition", ...upcoming);
   result.setAttribute("aria-live", "polite");
-  let selected;
-  for (const slot of dayIntervals(slots)) {
-    const { label, degrees } = slotInfo(room, slot.target);
-    // Household accounts get the resolved temperature and label, not a profile ID.
-    const name = slot.label ?? label;
-    const hours = intervalLabel(slot);
-    const [glyph, color] = profileTheme(profileKey(name));
-    const part = el("button", "reading", icon("mdi:" + glyph));
-    part.style.flex = String(slot.end - slot.start);
-    part.style.setProperty("--accent", color);
-    part.classList.toggle("gap", slot.target === undefined);
-    part.classList.toggle("current", slot.start <= today.minute && today.minute < slot.end);
-    part.ariaLabel = part.title = [hours, name, degrees == null ? null : temp(degrees)].filter(Boolean).join(" · ");
-    part.ariaPressed = "false";
-    part.onclick = () => {
-      if (selected) selected.ariaPressed = "false";
-      selected = selected === part ? null : part;
-      if (!selected) return result.replaceChildren(...upcoming);
-      part.ariaPressed = "true";
-      result.replaceChildren(profileLabel(name), el("span", "hours", hours),
-        ...(degrees == null ? [] : [el("strong", "", temp(degrees))]));
-    };
-    track.append(part);
+  const planned = dayIntervals(slots);
+  function paint() {
+    const now = day.minute;
+    time.textContent = clock(now);
+    past.hidden = now < 510;
+    future.hidden = now > 950;
+    const buttons = [];
+    let selected;
+    function segment(start, end, recorded, { name, degrees, theme }) {
+      if (end <= start) return;
+      const hours = intervalLabel({ start, end });
+      const part = el("button", "reading " + (recorded ? "recorded" : "planned"), icon(theme[0]));
+      part.style.flex = String(end - start);
+      part.style.setProperty("--accent", theme[1]);
+      part.classList.toggle(recorded ? "unknown" : "gap", degrees == null);
+      const kind = recorded ? "Consigne relevée" : "Consigne prévue";
+      part.ariaLabel = part.title = [recorded ? "Historique" : "Planning", hours, name,
+        degrees == null ? null : temp(degrees)].filter(Boolean).join(" · ");
+      function select() {
+        if (selected) selected.ariaPressed = "false";
+        selected = part;
+        part.ariaPressed = "true";
+        day.selection = { at: recorded ? start : end - 1, recorded };
+        result.replaceChildren(profileLabel(name, theme), el("span", "hours", hours),
+          ...(degrees == null ? [] : [el("strong", "", temp(degrees)), el("span", "kind", kind)]));
+      }
+      part.ariaPressed = "false";
+      part.onclick = () => {
+        if (selected !== part) return select();
+        part.ariaPressed = "false";
+        selected = day.selection = null;
+        result.replaceChildren(...upcoming);
+      };
+      const choice = day.selection;
+      if (choice?.recorded === recorded && choice.at >= start && choice.at < end) select();
+      buttons.push(part);
+    }
+    if (!day.spans.length) segment(0, now, true, recordedSlot(room));
+    for (const slot of day.spans) {
+      if (slot.start >= now) break;
+      segment(slot.start, Math.min(now, slot.end), true, recordedSlot(room, slot.value));
+    }
+    for (const slot of planned) {
+      if (slot.end <= now) continue;
+      const { label, degrees } = slotInfo(room, slot.target);
+      const name = slot.label ?? label;
+      const theme = profileTheme(name, typeof slot.target === "string" ? room.profiles[slot.target] : slot);
+      segment(Math.max(now, slot.start), slot.end, false, { name, degrees, theme });
+    }
+    if (!selected) {
+      day.selection = null;
+      result.replaceChildren(...upcoming);
+    }
+    track.replaceChildren(...buttons);
   }
+  day.minute = today.minute;
+  day.paint = paint;
+  paint();
   timeline.role = "group";
   timeline.ariaLabel = [status.manual ? "Planning en pause" : "Planning du jour", status.plan, days[today.day]].filter(Boolean).join(" · ");
   track.classList.toggle("suspended", status.manual);
@@ -572,7 +628,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-top,.measurements,.measurements .reading,.setpoint,.reason,.reason span,.next,.room-actions{display:flex;align-items:center}
 .room-top{gap:7px;padding-inline-end:3px}
 .room-top .room-symbol{--room-color:var(--secondary-text-color);position:relative}
-.room-top .room-symbol[data-activity=idle]{--room-color:var(--green-color,#4caf50)}
+.room-top .room-symbol[data-activity=idle]{--room-color:#81909b}
 .room-top .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800)}
 .reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 .reading:enabled{cursor:pointer;touch-action:manipulation}
@@ -597,7 +653,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .setpoint .reading{flex:1;min-height:44px;text-align:center}
 .compact .setpoint .reading{height:100%;padding-bottom:12px;-webkit-touch-callout:none}
 .adjustable .reading:enabled{touch-action:pan-y pinch-zoom;-webkit-touch-callout:none}
-.setpoint strong{font-size:25px;font-weight:600;letter-spacing:-.8px}
+.setpoint strong{display:inline-block;font-size:25px;font-weight:600;letter-spacing:-.8px}
 .compact .setpoint .unit{font-size:14px;font-weight:400;color:var(--secondary-text-color);letter-spacing:-.35px}
 .setpoint ha-icon-button{position:relative;--ha-icon-button-size:44px;--mdc-icon-size:19px;flex:none;touch-action:manipulation;color:var(--secondary-text-color)}
 .compact .setpoint ha-icon-button{transform:translateY(-2px)}
@@ -607,7 +663,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .setpoint ha-icon-button[disabled]{color:var(--secondary-text-color)}
 .temperature-wave{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);width:min(78px,100% - 88px);height:14px;
  display:flex;align-items:center;justify-content:space-between;pointer-events:none;direction:ltr;--ink:var(--teal-color,#229d87);--position:50%}
-.temperature-wave i{width:2px;height:5px;border-radius:4px;background:color-mix(in srgb,var(--secondary-text-color) 44%,transparent);opacity:var(--opacity)}
+.temperature-wave i{width:2px;height:5px;border-radius:4px;background:color-mix(in srgb,var(--secondary-text-color) 27%,transparent);opacity:var(--opacity)}
 .compact .temperature-wave:not(.sliding) i:nth-child(even){opacity:0}
 .temperature-wave i:nth-child(4n+1){height:4px}
 .temperature-wave i:nth-child(11){height:7px}
@@ -620,10 +676,15 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .temperature-wave.sliding i:nth-child(10n+1){height:11px}
 .temperature-wave.sliding::after{content:"";position:absolute;left:var(--position);transform:translateX(-50%);border-radius:50%;width:10px;height:10px;
  border:2px solid var(--ink);background:radial-gradient(circle,var(--ink) 2px,var(--card-background-color) 2.5px);box-shadow:0 1px 4px #0002}
-@media(prefers-reduced-motion:no-preference){.temperature-wave{transition:width .15s ease-out}}
+@media(prefers-reduced-motion:no-preference){
+ .temperature-wave{transition:width .15s ease-out}
+ .temperature-wave:not(.sliding) i{transition:height .25s,transform .25s,background-color .25s}
+ .room-top .room-symbol{transition:background-color .25s,color .25s}
+}
 .reason{justify-content:space-between;gap:4px;padding-inline:9px;font-size:12px;color:var(--secondary-text-color);white-space:nowrap;--mdc-icon-size:14px}
 .reason span{gap:3px}
 .reason .source.colored{color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color));font-weight:500}
+.compact:not([data-issue]) .reason.manual{color:color-mix(in srgb,#dc8b13 70%,var(--primary-text-color));font-weight:500}
 .reason .caption{display:block;overflow:hidden;text-overflow:ellipsis}
 .reason .until{flex:none;font-variant-numeric:tabular-nums}
 .reason .until b{font-weight:inherit;display:none}
@@ -715,6 +776,10 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .origin .row span{color:var(--primary-text-color)}
 .profile-label{display:flex;align-items:center;gap:6px;color:color-mix(in srgb,var(--accent) 64%,var(--primary-text-color));font-size:15px;font-weight:500}
 .profile-label ha-icon{flex:none;--mdc-icon-size:17px}
+.profile-style{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:12px}
+@media(max-width:400px){.profile-style{grid-template-columns:1fr}}
+.profile-preview{overflow-wrap:anywhere;display:flex;align-items:center;min-height:40px}
+.profile-preview .profile-label{padding:9px 13px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .source .profile-label{font-size:16px;font-weight:600}
 .source .profile-label ha-icon{--mdc-icon-size:19px}
 .mini-info:not(.scheduled) .source{grid-template-columns:38px 1fr auto;gap:2px 12px}
@@ -722,23 +787,30 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .mini-info:not(.scheduled) .source .profile-label ha-icon{grid-row:1/3;display:grid;place-items:center;--mdc-icon-size:21px;width:38px;height:38px;border-radius:13px;background:color-mix(in srgb,var(--accent) 15%,transparent)}
 .mini-info:not(.scheduled) .source>ha-icon{grid-column:3;grid-row:1/3}
 .mini-info:not(.scheduled) .source .next{font-size:13px}
-.room-day .timeline{margin:18px 0 0}
-.room-day .timeline::after{top:-1px;height:37px;width:2px;pointer-events:none;box-shadow:0 0 0 1px var(--card-background-color)}
-.room-day time{position:absolute;top:-20px;left:clamp(23px,var(--now),100% - 23px);transform:translateX(-50%);border-radius:7px;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;font-weight:600;padding:2px 6px;font-variant-numeric:tabular-nums}
+.day-header{display:flex;align-items:center;justify-content:space-between;height:22px;font-size:13px;color:var(--secondary-text-color)}
+.day-header span:last-child{margin-inline-start:auto}
+.room-day .timeline::after{top:21px;height:43px;width:2px;pointer-events:none;box-shadow:0 0 0 1px var(--card-background-color)}
+.room-day time{position:absolute;top:0;left:clamp(23px,var(--now),100% - 23px);transform:translateX(-50%);border-radius:7px;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;font-weight:600;padding:2px 6px;font-variant-numeric:tabular-nums}
 .day-bands{display:flex;height:46px}
 .day-bands button{display:grid;place-items:center;container-type:inline-size;position:relative;--mdc-icon-size:16px;color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color))}
-.day-bands button::before{content:"";position:absolute;inset:10px min(1px,10%);border-radius:5px}
+.day-bands button::before{content:"";position:absolute;inset:8px min(1px,10%);border-radius:6px}
 .day-bands .gap::before{background:repeating-linear-gradient(130deg,var(--divider-color) 0 3px,transparent 3px 6px)}
-.day-bands .gap ha-icon{display:none}
-.day-bands button:not(.gap)[aria-pressed=true],.day-bands:not(:has([aria-pressed=true])) .current:not(.gap){--band:color-mix(in srgb,var(--accent) 84%,white);color:#111}
-.day-bands button:not(.gap)::before{background:var(--band,color-mix(in srgb,var(--accent) 21%,transparent))}
+.day-bands .gap ha-icon,.day-bands .unknown ha-icon{display:none}
+.day-bands button[aria-pressed=true]::after{content:"";position:absolute;bottom:1px;width:min(17px,85%);height:3px;background:currentColor;border-radius:4px}
+.day-bands .recorded{--tint:29%}
+.day-bands .unknown{--tint:13%}
+.day-bands button[aria-pressed=true]:not(.unknown){--tint:43%}
+.day-bands button:not(.gap)::before{background:color-mix(in srgb,var(--accent) var(--tint,13%),transparent)}
 .day-bands ha-icon{position:relative}
 @container (max-width:22px){.day-bands ha-icon{display:none}}
-.day-bands.suspended{filter:grayscale(.45);opacity:.7}
+.day-bands.suspended .planned{filter:grayscale(.45);opacity:.7}
 .room-day .scale{margin-top:-3px}
 .transition{display:flex;align-items:center;gap:8px;margin-top:8px;min-height:28px}
 .transition strong{flex:none;margin-inline-start:auto;white-space:nowrap;font-size:16px;font-weight:600}
 .transition .hours{flex:none;color:var(--secondary-text-color);font-variant-numeric:tabular-nums}
+.transition:has(.kind){display:grid;grid-template-columns:1fr auto;gap:3px 8px}
+.transition .kind{font-size:13px;color:var(--secondary-text-color);text-align:end}
+.transition:has(.kind) strong{grid-row:1;grid-column:2}
 .timeline{position:relative;margin:2px 0;overflow:visible}
 .timeline::after{content:"";position:absolute;left:var(--now);width:3px;height:15px;top:-4px;transform:translateX(-50%);background:var(--primary-text-color);box-shadow:0 0 0 1.5px var(--card-background-color);border-radius:2px}
 .next{color:var(--secondary-text-color);font-size:14px;gap:6px;--mdc-icon-size:17px}
@@ -1047,6 +1119,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   disconnectedCallback() {
     this.analysis?.abort();
+    this.closeDay();
     clearTimeout(this.clockTimer);
     for (const id of this.adjustments.keys()) this.clearAdjustment(id);
     this.session = null;
@@ -1341,6 +1414,7 @@ class ClimateManagerPanel extends HTMLElement {
     const rooms = this.config.rooms;
     if (!rooms.length) this.focusRoom = false;
     if (this.overviewRoom && (this.tab || !rooms.some((r) => r.id === this.overviewRoom))) this.overviewRoom = null;
+    if (!this.overviewRoom) this.closeDay();
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
     if (!this.main?.isConnected) this.layout();
@@ -1582,8 +1656,38 @@ class ClimateManagerPanel extends HTMLElement {
     const cards = grid(...this.config.rooms.map((r, i) => this.roomCard(r, i, today)));
     cards.classList.add("room-grid");
     this.main.append(cards);
-    const time = this.page.querySelector(".room-day time");
-    this.startClock(today, time ? (now) => { time.textContent = clock(now.minute); } : null);
+    this.startClock(today, (now) => {
+      if (this.dayView && this.dayView.minute !== now.minute) {
+        this.dayView.minute = now.minute;
+        this.dayView.paint();
+      }
+    });
+  }
+  closeDay() {
+    this.dayView?.controller.abort();
+    this.dayView = null;
+  }
+  decisionSensor(room) {
+    if (!this.admin) return room.decision_sensor;
+    return this.analysisInfo?.[room.id]?.sensor || Object.values(this.ha.states).find(
+      (s) => s.attributes.room_id === room.id &&
+        this.ha.entities?.[s.entity_id]?.platform === "climate_manager",
+    )?.entity_id;
+  }
+  openDay(room, today) {
+    const sensor = this.decisionSensor(room);
+    const key = JSON.stringify([room.id, sensor, today.date, this.zone]);
+    if (this.dayView?.key === key) return this.dayView;
+    this.closeDay();
+    const day = this.dayView = { key, controller: new AbortController(), spans: [] };
+    const signal = day.controller.signal;
+    if (sensor) import("./analysis.js").then(({ watchReportedDay }) => {
+      if (!signal.aborted) watchReportedDay(this, signal, sensor, room.id, today.date, localTime, (spans) => {
+        day.spans = spans;
+        day.paint();
+      });
+    }).catch(() => { /* Keep gaps visible if history is unavailable. */ });
+    return day;
   }
   measurementSensors(room) {
     const device = this.ha.entities?.[room.climate]?.device_id;
@@ -1677,8 +1781,16 @@ class ClimateManagerPanel extends HTMLElement {
       this.adjust(room, target, next);
       this.readings.get(room.climate)?.();
     };
-    const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => commit(step(-1)));
-    const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => commit(step(1)));
+    const tap = (direction) => {
+      const next = step(direction);
+      if (next === null) return;
+      commit(next);
+      if (matchMedia("(prefers-reduced-motion: no-preference)").matches)
+        value.animate([{ transform: "translateY(" + direction * 3 + "px)", opacity: .7 },
+          { transform: "none", opacity: 1 }], { duration: 180, easing: "ease-out" });
+    };
+    const minus = iconButton("Diminuer la consigne · " + room.name, "minus", () => tap(-1));
+    const plus = iconButton("Augmenter la consigne · " + room.name, "plus", () => tap(1));
     if (offline) {
       this.clearAdjustment(room.id);
       show();
@@ -1763,7 +1875,7 @@ class ClimateManagerPanel extends HTMLElement {
     title.onclick = open;
     const top = el("div", "room-top", this.roomMode(r, s, view.mark), title,
       iconButton("Détails · " + r.name, "dots-vertical", open));
-    const reason = el("button", "reading reason");
+    const reason = el("button", s.manual && !paused ? "reading reason manual" : "reading reason");
     reason.onclick = open;
     const room = el("ha-card", "compact", top, view.measurements, view.control.node, reason);
     const views = [view];
@@ -1801,9 +1913,9 @@ class ClimateManagerPanel extends HTMLElement {
     if (contact) return [contact];
     const timer = s.manual && s.enabled ? s.manual_until : until;
     const name = s.profile_name || s.profile;
-    const [glyph, color] = profileTheme(profileKey(name || ""));
-    const symbol = s.manual ? "hand-back-right" : name && glyph;
-    const text = el("span", "source", !timer && symbol ? icon("mdi:" + symbol) : null,
+    const [glyph, color] = profileTheme(name, s.profile_style);
+    const symbol = s.manual ? manualTheme[0] : name && glyph;
+    const text = el("span", "source", !timer && symbol ? icon(symbol) : null,
       el("span", "caption", until ? "En attente" : caption));
     if (s.enabled && !until && name && !s.manual) {
       text.classList.add("colored");
@@ -1911,6 +2023,7 @@ class ClimateManagerPanel extends HTMLElement {
     const plan = !this.dirty && r.plans?.find((p) => p.name === s.plan);
     const slots = plan ? plan.week[today.day] : r.today;
     const showDay = !offline && when && s.enabled && slots;
+    if (!showDay) this.closeDay();
     const info = el("div", showDay ? "mini-info scheduled" : "mini-info");
     const name = s.profile_name || profile(r, s.profile);
     const date = when && (when.date === today.date ? "" : days[when.day].slice(0, 3).toLowerCase() + ". ");
@@ -1920,7 +2033,8 @@ class ClimateManagerPanel extends HTMLElement {
     const hint = suspended ? "Planning en pause" : !when ? "Aucun changement prévu"
       : (followsPlan ? "Jusqu’à " : "Planning · ") + at;
     const source = el("summary", "source",
-      el("span", "source-text", profileLabel(caption, name, s.manual), el("span", "next", hint)),
+      el("span", "source-text", profileLabel(caption, s.manual ? manualTheme : profileTheme(name, s.profile_style)),
+        el("span", "next", hint)),
       icon("mdi:chevron-right"));
     const origin = el("details", "origin", source,
       row("Origine", el("span", "", s.rule || sources[s.source] || "—")),
@@ -1937,8 +2051,12 @@ class ClimateManagerPanel extends HTMLElement {
     if (when && s.enabled) {
       const upcoming = [el("span", "hours", suspended ? "Prévu · " + at : followsPlan ? "Ensuite" : "Au planning")];
       if (s.next_target == null) upcoming.push(el("span", "", "Fin du créneau"));
-      else upcoming.push(profileLabel(s.next_profile_name || profile(r, s.next_profile)), el("strong", "", temp(s.next_target)));
-      info.append(showDay ? roomDay(r, slots, today, s, upcoming) : el("div", "transition", ...upcoming));
+      else {
+        const next = s.next_profile_name || profile(r, s.next_profile);
+        upcoming.push(profileLabel(next, profileTheme(next, s.next_profile_style)), el("strong", "", temp(s.next_target)));
+      }
+      info.append(showDay ? roomDay(r, slots, today, s, upcoming, this.openDay(r, today))
+        : el("div", "transition", ...upcoming));
     }
     body.append(info);
     const actions = el("div", "room-actions");
@@ -2475,8 +2593,37 @@ class ClimateManagerPanel extends HTMLElement {
     return labels;
   }
   editProfile(r, id) {
-    let name = id ? r.profiles[id].name : "",
-      value = id ? r.profiles[id].temperature : 20;
+    const original = id && r.profiles[id];
+    let name = original?.name || "", value = original?.temperature ?? 20;
+    let [glyph, color] = profileTheme(name, original);
+    let pickedIcon = !!id, pickedColor = !!id;
+    const fields = () => {
+      const preview = el("div", "profile-preview");
+      const refresh = () => preview.replaceChildren(profileLabel(name.trim() || "Profil", [glyph, color]));
+      const picker = this.selector("Icône", { icon: {} }, glyph, (next) => {
+        pickedIcon = !!next;
+        glyph = next || profileTheme(name.trim())[0];
+        refresh();
+      });
+      const swatch = field("Couleur", color, (v) => {
+        pickedColor = true;
+        color = v;
+        refresh();
+      }, { type: "color" });
+      swatch.onchange = swatch.oninput;
+      refresh();
+      return [
+        field("Nom du profil", name, (v) => {
+          name = v;
+          const suggested = profileTheme(v.trim());
+          if (!pickedIcon) picker.value = glyph = suggested[0];
+          if (!pickedColor) swatch.value = color = suggested[1];
+          refresh();
+        }, { required: true, maxLength: 100 }),
+        this.stepper("Consigne", value, "°C", climateRange, (v) => (value = v)),
+        el("div", "profile-style", picker, swatch), preview,
+      ];
+    };
     const remove = () => {
       if (Object.keys(r.profiles).length === 1)
         return this.message("Conservez au moins un profil dans cette pièce.");
@@ -2489,19 +2636,17 @@ class ClimateManagerPanel extends HTMLElement {
     };
     this.openDetail(
       id ? "Modifier le profil" : "Créer un profil",
-      () => [
-        field("Nom du profil", name, (v) => (name = v), { required: true, maxLength: 100 }),
-        this.stepper("Consigne", value, "°C", climateRange, (v) => (value = v)),
-      ],
+      fields,
       () => {
         name = name.trim();
         const duplicate = Object.entries(r.profiles).some(
           ([key, p]) => key !== id && p.name.toLowerCase() === name.toLowerCase(),
         );
         if (!name || duplicate) return "Nom manquant ou déjà utilisé.";
+        if (!/^[a-z0-9_-]{1,48}:[a-zA-Z0-9_.-]{1,128}$/.test(glyph))
+          return "Choisissez une icône Home Assistant.";
         const key = id ?? newProfileId(r, name);
-        if (id) Object.assign(r.profiles[id], { name, temperature: value });
-        else r.profiles[key] = heatingProfile(name, value);
+        r.profiles[key] = { ...heatingProfile(name, value), icon: glyph, color };
         for (const rule of this.sharedSettings()) {
           const group = rule.profile_group;
           if (!group?.profile || !group.rooms.includes(r.id)) continue;
@@ -2946,20 +3091,21 @@ class ClimateManagerPanel extends HTMLElement {
       const byName = new Map();
       for (const p of Object.values(room.profiles)) {
         const key = profileKey(p.name);
-        if (!columns.has(key)) columns.set(key, p.name);
+        if (!columns.has(key)) columns.set(key, p);
         byName.set(key, p);
       }
       return byName;
     });
     const headings = [...columns];
-    const values = (room, i) => el("span", "profile-values", ...headings.map(([key, name]) => {
+    const values = (room, i) => el("span", "profile-values", ...headings.map(([key, first]) => {
+      const name = first.name;
       const item = profiles[i]?.get(key);
       if (room && headings.length > 6 && !item) return null;
-      const [mark, color] = profileTheme(key);
+      const [mark, color] = profileTheme(key, item || first);
       const value = el("span", "", temp(item?.temperature).replace(" °C", "°"));
       const cell = room
         ? el("span", item ? "" : "missing", el("span", "caption", name), value)
-        : el("span", "", icon("mdi:" + mark), name);
+        : el("span", "", icon(mark), name);
       cell.style.setProperty("--accent", color);
       cell.title = name;
       return cell;
@@ -3119,7 +3265,7 @@ class ClimateManagerPanel extends HTMLElement {
     const profiles = Object.entries(r.profiles).map(([id, value]) => {
       const uses = this.profileUses(r, id);
       const item = listEntry(
-        symbol("mdi:thermometer", temperatureColor(r.strategy, value.temperature)),
+        symbol(...profileTheme(value.name, value)),
         value.name,
         uses.join(" · ") || "Non utilisé",
         () => this.editProfile(r, id),
@@ -3200,7 +3346,7 @@ class ClimateManagerPanel extends HTMLElement {
     const list = intervals.map((s) => {
       const gap = s.target === undefined;
       const { label, degrees, color } = slotInfo(r, s.target);
-      const mark = symbol("mdi:thermometer", color);
+      const mark = symbol(profileTheme(label, r.profiles[s.target])[0], color);
       const entry = listEntry(
         mark,
         intervalLabel(s),

@@ -475,6 +475,9 @@ async def test_explanation_respects_short_circuit_and_cache(
         {"temperature": 20.25, "tolerance": 0},
         {"temperature": 26, "tolerance": 0},
         {"temperature": 20, "tolerance": 0, "fan_mode": "auto"},
+        {"temperature": 20, "tolerance": 0, "icon": "pas une icône"},
+        {"temperature": 20, "tolerance": 0, "color": "url(logo.png)"},
+        {"temperature": 20, "tolerance": 0, "color": [1, 2, 3]},
     ],
 )
 def test_reject_unsupported_profile(room, invalid):
