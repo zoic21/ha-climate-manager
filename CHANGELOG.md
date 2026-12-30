@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.21
+
+**La journée du thermostat en un coup d’œil**
+
+- Ouvrez une pièce pour retrouver la température et l’humidité sous son nom, le bouton **Auto / Manuel** en haut à droite et l’onde de chauffe sous la consigne.
+- Si un changement est prévu, touchez un créneau de la journée pour consulter ses horaires, son profil et sa température. Touchez-le à nouveau pour revenir au prochain changement. Sinon, la fiche affiche un résumé compact.
+- Touchez le profil actif pour voir l’origine de la consigne et la valeur relevée sur la vanne. En **Manuel**, la fiche indique **Planning en pause** et affiche le temps restant si une durée est définie.
+- Si la vanne est hors ligne, la fiche affiche l’erreur et la consigne prévue lorsqu’elle est connue. Les boutons de réglage disparaissent jusqu’au retour de la vanne.
+
 ## 1.3.0-dev.20
 
 **Une onde sous la consigne**

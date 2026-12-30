@@ -5,8 +5,8 @@ import json
 import os
 import re
 import time
-from datetime import datetime
-from unittest.mock import AsyncMock
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -231,6 +231,10 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         native = "ha-bottom-sheet" if width < 600 else "ha-dialog"
         await expect(detail.locator(native + " dialog")).to_be_visible()
         await expect(detail.locator("ha-alert")).to_contain_text("indisponible")
+        await expect(detail.locator(".room-body > .row")).to_contain_text("18 °C")
+        await expect(detail.locator(".room-control")).to_have_count(0)
+        await expect(detail.locator("ha-switch")).to_have_js_property("disabled", True)
+        await expect(detail.locator(".room-actions")).to_be_in_viewport(ratio=0.95)
         await page.screenshot(path=tmp_path / "offline.png")
         await detail.get_by_role("button", name="Fermer").click()
         await cards.last.locator(".room-title").click()
@@ -239,11 +243,18 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         assert await detail.locator(".room-body").evaluate(
             "d => d.scrollWidth <= d.clientWidth"
         )
+        await expect(detail.locator(".source .profile-label")).to_have_text(
+            manager.ctrl.status[rooms[-1]["id"]]["profile_name"]
+        )
         assert await detail.locator(".source").evaluate("""n => {
-            const range = document.createRange();
-            range.selectNodeContents(n.firstChild);
-            return range.getClientRects().length === 1;
+            const name = n.querySelector('.profile-label');
+            const end = n.querySelector('.next');
+            const a = name.getBoundingClientRect(), b = end.getBoundingClientRect();
+            return name.scrollWidth <= name.clientWidth + 1 &&
+                (a.right <= b.left || a.bottom <= b.top) &&
+                end.scrollWidth <= end.clientWidth + 1;
         }""")
+        await expect(detail.locator(".room-actions")).to_be_in_viewport(ratio=0.95)
         await page.screenshot(path=tmp_path / "long.png")
         await page.keyboard.press("Escape")
         await expect(detail).to_have_count(0)
@@ -289,6 +300,134 @@ async def open_room(panel, card):
 async def open_settings(panel):
     detail = await open_room(panel, panel.locator("ha-card.compact").first)
     await detail.get_by_role("button", name="Réglages").click()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 402)])
+async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
+    """The native room sheet adapts to a changing day, a hold and a constant day."""
+    from custom_components.climate_manager import controller
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    # Keep HA's deadlines in the future and use a different browser time zone.
+    now = (controller.dt_util.now() + timedelta(days=1)).replace(
+        hour=10, minute=55, second=0, microsecond=0
+    )
+    clock = Mock(wraps=controller.dt_util)
+    clock.now.return_value = now
+    monkeypatch.setattr(controller, "dt_util", clock)
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    for r, name in zip(rooms, ["Séjour", "Chambre principale"], strict=True):
+        r.update(name=name, rules=[])
+        r["profiles"]["home"]["temperature"] = 20.5
+        r["profiles"]["idle"]["temperature"] = 18.5
+        r["plans"][0]["week"] = [
+            [{"start": 0, "end": 1440, "target": "home"}] for _ in range(7)
+        ]
+        attrs = dict(
+            hass.states.get(r["climate"]).attributes,
+            temperature=20.5,
+            current_temperature=20.7,
+            current_humidity=57,
+            target_temp_step=0.5,
+            hvac_action="heating",
+        )
+        hass.states.async_set(r["climate"], "heat", attrs)
+    rooms[0]["plans"][0]["week"] = [
+        [
+            {"start": 0, "end": 390, "target": "night"},
+            {"start": 390, "end": 720, "target": "home"},
+            {"start": 720, "end": 1050, "target": "idle"},
+            {"start": 1050, "end": 1320, "target": "home"},
+            {"start": 1320, "end": 1440, "target": "night"},
+        ]
+        for _ in range(7)
+    ]
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    calls = asyncio.Queue()
+    hass.services.async_register("climate", "set_temperature", calls.put)
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 874},
+            timezone_id="America/Los_Angeles",
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        await page.clock.set_fixed_time(now)
+        page.set_default_timeout(7000)
+        panel = await open_panel(page, hass, url)
+        cards = panel.locator("ha-card.compact")
+        detail = await open_room(panel, cards.first)
+        await expect(detail.locator(".measurements")).to_contain_text("20,7 °C")
+        await expect(detail.locator(".humidity")).to_have_text("57 %")
+        await expect(detail.locator(".temperature-wave.heating")).to_be_visible()
+        await expect(detail.locator(".activity")).to_have_text("En chauffe")
+        await expect(detail.locator(".room-day time")).to_have_text("10:55")
+        await expect(detail.locator(".source")).to_contain_text("Jusqu’à 12:00")
+        await expect(detail.locator(".room-actions")).to_be_in_viewport(ratio=0.95)
+        transition = detail.locator(".transition")
+        await expect(transition).to_contain_text("18,5 °C")
+        await page.screenshot(path=tmp_path / "scheduled.png")
+        bands = detail.locator(".day-bands button")
+        await expect(bands).to_have_count(5)
+        await expect(bands.nth(1)).to_have_class(re.compile("current"))
+        await bands.nth(3).click()
+        await expect(transition).to_contain_text("17:30 – 22:00")
+        await expect(transition).to_contain_text("20,5 °C")
+        await bands.nth(3).click()
+        await expect(transition).to_contain_text("Ensuite")
+        await detail.locator(".source").click()
+        await expect(detail.locator(".origin .row").first).to_contain_text("Planning")
+        await detail.locator(".source").click()
+        assert calls.empty()
+        target = detail.locator(".setpoint .reading")
+        await detail.locator(".setpoint ha-icon-button").last.click()
+        await expect(detail.locator(".sliding")).to_have_count(0)
+        call = await asyncio.wait_for(calls.get(), 5)
+        assert call.data["temperature"] == 21
+        await expect(detail.locator(".source")).to_contain_text("Planning en pause")
+        await expect(detail.locator(".day-bands.suspended")).to_be_visible()
+        await expect(transition).to_contain_text("Prévu")
+        await expect(detail.locator(".valve")).to_have_text("Vanne à 20,5 °C")
+        hass.states.async_set(
+            rooms[0]["climate"],
+            "heat",
+            dict(hass.states.get(rooms[0]["climate"]).attributes, temperature=21),
+            context=call.context,
+        )
+        await expect(detail.locator(".valve")).to_be_hidden()
+        await expect(target).to_have_text("21 °C")
+        await page.screenshot(path=tmp_path / "manual.png")
+        await page.keyboard.press("Escape")
+        await open_room(panel, cards.last)
+        await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.locator(".source")).to_contain_text(
+            "Aucun changement prévu"
+        )
+        await expect(detail.locator(".room-actions")).to_be_in_viewport(ratio=0.95)
+        await page.screenshot(path=tmp_path / "constant.png")
+        box = await target.bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x - 48, y, steps=4)
+        await expect(detail.locator(".sliding")).to_be_visible()
+        await page.mouse.move(x, y)
+        await page.mouse.up()
+        await expect(target).to_have_text("20,5 °C")
+        await expect(detail.locator(".sliding")).to_have_count(0)
+        await expect(detail.locator("ha-switch")).to_have_js_property("checked", True)
+        assert calls.empty()
+        await browser.close()
 
 
 @pytest.mark.asyncio
@@ -348,8 +487,9 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         await expect(card.locator(".reason")).to_have_text("Fixe · Séchage")
         detail = await open_room(panel, card)
         await household_tabs()
-        await expect(detail.locator(".track span")).to_have_attribute(
-            "title", "00:00 – 24:00 · Éco · 18 °C"
+        await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.locator(".source")).to_contain_text(
+            "Aucun changement prévu"
         )
         await detail.get_by_role("button", name="Analyse").click()
         await expect(page).to_have_url(url + "/climate-manager/analysis/room_0")
@@ -390,7 +530,8 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         await mode.click()
         await expect(mode).not_to_be_checked()
         await open_room(panel, card)
-        await expect(detail.locator(".track.suspended")).to_be_visible()
+        await expect(detail.locator(".source")).to_contain_text("Planning en pause")
+        await expect(detail.locator(".timeline")).to_have_count(0)
         await page.keyboard.press("Escape")
         await mode.click()
         await expect(mode).to_be_checked()
@@ -416,6 +557,13 @@ async def test_read_only_overview(climate_server, monkeypatch):
     )
     manager = entry.runtime_data
     rooms = setup_rooms(hass)[:1]
+    rooms[0]["plans"][0]["week"] = [
+        [
+            {"start": 0, "end": 420, "target": "night"},
+            {"start": 420, "end": 1440, "target": "idle"},
+        ]
+        for _ in range(7)
+    ]
     await manager.replace(0, {**manager.config, "rooms": rooms})
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
@@ -433,6 +581,12 @@ async def test_read_only_overview(climate_server, monkeypatch):
         detail = await open_room(panel, panel.locator(".compact"))
         await expect(detail.locator("ha-switch")).to_have_js_property("disabled", True)
         await expect(detail.locator(".adjustable")).to_have_count(0)
+        # Household accounts get only the resolved slots. The active rule wins.
+        await expect(detail.locator(".source")).not_to_contain_text("Jusqu’à")
+        await detail.locator(".day-bands button").last.click()
+        await expect(detail.locator(".transition")).to_contain_text("Éco")
+        await expect(detail.locator(".transition")).to_contain_text("18 °C")
+        await expect(detail.locator(".setpoint strong")).to_have_text("19 °C")
         await expect(detail.locator(".room-actions ha-button")).to_have_text(
             ["Analyse"]
         )
@@ -744,7 +898,8 @@ async def test_manual_temperature_and_humidity(
         }
         await expect(card.locator(".mode")).not_to_be_checked()
         await open_room(panel, card)
-        await expect(detail.locator(".track.suspended")).to_be_visible()
+        await expect(detail.locator(".source")).to_contain_text("Planning en pause")
+        await expect(detail.locator(".timeline")).to_have_count(0)
         await expect(value).to_have_text("19 °C")
         await expect(cards.nth(1).locator(".mode")).to_be_checked()
         assert manager.config["rooms"][0]["profiles"]["idle"]["temperature"] == 18
@@ -1032,7 +1187,10 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(panel.get_by_text("Chauffage par pièce")).to_have_count(0)
         await expect(card.locator(".mode")).to_be_checked()
         detail = await open_room(panel, card)
-        await expect(detail.locator(".timeline .track span").first).to_be_visible()
+        await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.locator(".source")).to_contain_text(
+            "Aucun changement prévu"
+        )
         await page.keyboard.press("Escape")
         mark = card.locator(".room-symbol")
         await expect(mark).to_have_accessible_name("État de chauffe inconnu")
@@ -1116,7 +1274,9 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(timer).to_have_count(0)
         await expect(card.locator(".setpoint strong")).to_have_text("Arrêt")
         await open_room(panel, card)
-        await expect(detail.locator(".next").first).to_contain_text("Fenêtre du bureau")
+        await expect(detail.locator(".mini-info > .next").first).to_contain_text(
+            "Fenêtre du bureau"
+        )
         await expect(detail.locator(".valve")).to_have_text("Vanne à 18 °C")
         await expect(card.locator(".temperature-wave.heating")).to_be_visible()
         await fits(panel, editing=False)
@@ -1151,11 +1311,8 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await expect(card.locator(".reason")).to_have_text("Manuel")
         await open_room(panel, card)
         await expect(detail.locator(".source")).to_contain_text("Planning en pause")
-        track = detail.locator(".timeline .track")
-        await expect(track.locator("span")).to_have_count(0)
-        assert "repeating-linear-gradient" in await track.evaluate(
-            "el => getComputedStyle(el).backgroundImage"
-        )
+        await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.locator(".source .profile-label")).to_have_text("Manuel")
         await expect(detail.locator("ha-alert")).to_have_count(0)
         hass.states.async_set(window, "unavailable")
         await expect(detail.locator("ha-alert")).to_contain_text("Contact indisponible")
@@ -1993,7 +2150,7 @@ async def test_create_edit_and_compare(
         await expect(card.locator(".reason")).to_have_text("Manuel")
         await expect(card.locator(".temperature-wave.heating")).to_be_visible()
         await open_room(panel, card)
-        await expect(detail.locator(".track.suspended")).to_be_visible()
+        await expect(detail.locator(".day-bands.suspended")).to_be_visible()
         await page.keyboard.press("Escape")
         await expect(card.locator(".setpoint strong")).to_have_text("18 °C")
         await activate(mode)
@@ -3108,6 +3265,14 @@ async def test_manual_policy_and_countdown(
         await expect(timer).not_to_have_text(await timer.inner_text())
         await fits(panel, editing=False)
         await page.screenshot(path=tmp_path / "countdown.png")
+        detail = await open_room(panel, card)
+        await expect(detail.locator(".wait")).to_contain_text("Retour en Auto dans")
+        await expect(detail.locator(".wait time")).to_have_text(
+            re.compile(r"4[45] min \d+ s")
+        )
+        await expect(detail.locator(".source")).to_contain_text("Planning en pause")
+        await page.keyboard.press("Escape")
+        await expect(detail).to_have_count(0)
         await panel.evaluate("""p => {
             p.navigate(1,0);
             p.edit(() => p.config.rooms[0].profiles.home.temperature = 22);
@@ -3850,8 +4015,9 @@ async def test_variant_and_import_draft_safety(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 320)])
 async def test_manual_service_error_keeps_reported_mode_and_target(
-    climate_server, monkeypatch
+    climate_server, monkeypatch, tmp_path, engine, width
 ):
     hass, entry, url = climate_server
     monkeypatch.setattr(
@@ -3869,9 +4035,14 @@ async def test_manual_service_error_keeps_reported_mode_and_target(
 
     hass.services.async_register("climate", "set_temperature", fail)
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
         page = await browser.new_page(
-            viewport={"width": 1280, "height": 920}, service_workers="block"
+            viewport={"width": width, "height": 740},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
         )
         page.set_default_timeout(10000)
         panel = await open_panel(page, hass, url)
@@ -3888,6 +4059,11 @@ async def test_manual_service_error_keeps_reported_mode_and_target(
         ).click()
         await expect(message).to_contain_text("Échec de l’appel au thermostat")
         await expect(message).to_contain_text("Mode Manuel · Consigne relevée 18 °C")
+        await expect(detail.locator(".room-actions")).to_be_in_viewport(ratio=0.95)
+        assert await detail.locator(".room-body").evaluate(
+            "d => d.scrollWidth <= d.clientWidth"
+        )
+        await page.screenshot(path=tmp_path / "manual-error.png")
         hass.states.async_set(climate, "heat", dict(attrs, temperature=18.5))
         await expect(message).to_contain_text("Mode Manuel · Consigne relevée 18,5 °C")
         await expect(card.locator(".setpoint strong")).to_have_text("18,5 °C")

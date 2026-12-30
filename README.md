@@ -155,7 +155,7 @@ Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de l
 
 Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail dans la fenêtre native de Home Assistant. Sur mobile, elle s’ouvre en bas de l’écran et se ferme en glissant vers le bas. Sur grand écran, elle s’ouvre au centre.
 
-Le détail affiche le nom complet de la pièce, le programme du jour et les éventuels messages d’erreur. Le bouton **Analyse** ouvre directement les courbes de cette pièce. Les administrateurs peuvent aussi y ouvrir **Réglages** et **Planning**.
+Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. Le bouton en haut à droite permet de passer d’**Auto** à **Manuel**. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne. **Analyse** ouvre les courbes de cette pièce. Les administrateurs peuvent aussi ouvrir **Réglages** et **Planning**.
 
 Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
@@ -165,7 +165,11 @@ Si le capteur est indisponible ou que la détection ne permet pas de trancher, l
 
 Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main jaune en **Manuel**. La couleur du profil en bas à gauche reprend celle de l’onglet **Pièces**. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
 
-Dans le détail, la barre colorée représente les créneaux du jour. En **Manuel**, la barre est hachurée et la mention **Planning en pause** apparaît. Le repère et les horaires suivent l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning, y compris si une règle impose une autre consigne.
+Dans la fiche, toucher le profil actif pour consulter l’origine de la consigne et la valeur relevée sur la vanne. Si aucun changement n’est prévu, la fiche affiche un résumé compact.
+
+Lorsqu’un changement est prévu, la frise montre les créneaux du jour à l’heure de Home Assistant, même en déplacement. Toucher un créneau pour lire ses horaires, son profil et sa température sans modifier la consigne. Toucher à nouveau le même créneau pour retrouver le prochain changement. Les plages libres sont hachurées.
+
+En **Manuel**, la fiche indique **Planning en pause** et le temps restant si une durée est définie. La frise, lorsqu’elle est visible, est atténuée. L’heure du prochain créneau reste indicative si le pilotage est manuel ou si une règle prend le dessus sur le planning.
 
 Les boutons **−** et **+** règlent directement la consigne. Plusieurs appuis rapides envoient une seule consigne. Pour afficher la réglette, faire glisser la consigne horizontalement avec le doigt ou la souris. La valeur change à l’écran pendant le geste. Seule la valeur finale est envoyée au relâchement.
 
