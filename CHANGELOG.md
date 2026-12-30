@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.3.0-dev.31
+
+**L’orange de Climate Manager en thème clair et sombre**
+
+- Les onglets actifs, les boutons, les champs sélectionnés et les bordures des volets reprennent l’orange de Climate Manager. La teinte s’adapte au thème sans modifier le reste de Home Assistant.
+- Les profils sans couleur prédéfinie ou personnalisée et les règles à température fixe utilisent désormais l’orange par défaut sur l’accueil. Les couleurs choisies pour les profils et le bleu du refroidissement sont conservés.
+
 ## 1.3.0-dev.30
 
 **Des tuiles plus aérées sur l’accueil**

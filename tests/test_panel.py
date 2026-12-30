@@ -374,8 +374,27 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
         picker = drawer.locator("ha-icon-picker")
         swatch = drawer.locator(".profile-style ha-color-picker")
         await panel.get_by_role("button", name="Créer un profil").click()
+        await expect(swatch).to_have_js_property("value", "#f47719")
         await name.fill("Vacances")
         await expect(picker).to_have_js_property("value", "mdi:palm-tree")
+        # Follow a live HA theme change, including the native tab and button.
+        validate = drawer.get_by_role("button", name="Valider", exact=True)
+        for scheme, accent in [
+            ("light", "rgb(183, 73, 0)"),
+            ("dark", "rgb(255, 159, 60)"),
+        ]:
+            await page.emulate_media(color_scheme=scheme)
+            await expect(panel.locator("nav ha-tab[active]")).to_have_css(
+                "color", accent
+            )
+            if width >= 600:
+                await expect(drawer).to_have_css("border-top-color", accent)
+            await expect(validate).to_have_css("background-color", "rgb(192, 76, 0)")
+            await expect(validate).to_have_css("color", "rgb(255, 255, 255)")
+            await expect(swatch).to_have_js_property("value", "#008ba8")
+            assert await panel.evaluate("""p =>
+                getComputedStyle(p.parentElement).getPropertyValue('--primary-color')
+                    !== getComputedStyle(p).getPropertyValue('--primary-color')""")
         await drawer.get_by_role("button", name="Fermer", exact=True).click()
         await (
             panel.locator(".profile")

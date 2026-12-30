@@ -64,7 +64,7 @@ function profileColor(element, value) {
 
 function profileTheme(name, style) {
   const key = profileKey(name || "");
-  const [glyph, color] = profileThemes.get(key === "eco" ? "éco" : key) ?? ["thermometer", "#039bc9"];
+  const [glyph, color] = profileThemes.get(key === "eco" ? "éco" : key) ?? ["thermometer", "#f47719"];
   return [style?.icon || "mdi:" + glyph, style?.color || color];
 }
 const profileChoices = (room) =>
@@ -626,7 +626,46 @@ const sensorField = (name, label, kind = "temperature") => ({
   selector: { entity: { filter: { domain: "sensor", device_class: kind } } },
 });
 const style = `
-:host{display:block;height:100dvh;color:var(--primary-text-color);background:var(--primary-background-color);font:inherit}
+:host{
+ display:block;height:100dvh;color:var(--primary-text-color);background:var(--primary-background-color);font:inherit;
+ /* Scope the accent to Climate Manager. Keep white labels readable on filled buttons. */
+ --primary-color:#b74900;
+ --rgb-primary-color:183,73,0;
+ --text-primary-color:#fff;
+ --climate-fill:#c04c00;
+ --climate-soft:color-mix(in srgb,var(--primary-color) 9%,var(--card-background-color));
+ --climate-hover:color-mix(in srgb,var(--primary-color) 16%,var(--card-background-color));
+ accent-color:var(--primary-color);
+ --mdc-theme-primary:var(--primary-color);
+ --mdc-theme-on-primary:var(--text-primary-color);
+ /* HA and Web Awesome resolve these aliases on the document before the panel inherits them. */
+ --ha-color-text-link:var(--primary-color);
+ --ha-color-on-primary-loud:var(--text-primary-color);
+ --ha-color-on-primary-normal:var(--primary-color);
+ --ha-color-on-primary-quiet:var(--primary-color);
+ --ha-color-border-primary-loud:var(--primary-color);
+ --ha-color-border-primary-normal:var(--primary-color);
+ --ha-color-border-primary-quiet:var(--climate-soft);
+ --ha-color-fill-primary-loud-resting:var(--climate-fill);
+ --ha-color-fill-primary-loud-hover:color-mix(in srgb,var(--climate-fill) 85%,black);
+ --ha-color-fill-primary-loud-active:var(--climate-fill);
+ --ha-color-fill-primary-normal-resting:var(--climate-soft);
+ --ha-color-fill-primary-normal-hover:var(--climate-hover);
+ --ha-color-fill-primary-normal-active:var(--climate-soft);
+ --ha-color-fill-primary-quiet-resting:var(--climate-soft);
+ --ha-color-fill-primary-quiet-hover:var(--climate-hover);
+ --ha-color-fill-primary-quiet-active:var(--climate-soft);
+ --wa-color-brand-on-loud:var(--text-primary-color);
+ --wa-color-brand-on-normal:var(--primary-color);
+ --wa-color-brand-on-quiet:var(--primary-color);
+ --wa-color-brand-border-loud:var(--primary-color);
+ --wa-color-brand-border-normal:var(--primary-color);
+ --wa-color-brand-border-quiet:var(--climate-soft);
+ --wa-color-brand-fill-loud:var(--climate-fill);
+ --wa-color-brand-fill-normal:var(--climate-soft);
+ --wa-color-brand-fill-quiet:var(--climate-soft);
+}
+:host([dark]){--primary-color:#ff9f3c;--rgb-primary-color:255,159,60}
 *{box-sizing:border-box;min-width:0}
 .page{height:100%;overflow:auto;scroll-padding-bottom:85px}
 main{width:min(1080px,100%);margin:auto;padding:16px 16px 24px}
@@ -1285,6 +1324,7 @@ class ClimateManagerPanel extends HTMLElement {
     return this.dirtyTabs.size > 0;
   }
   set hass(value) {
+    this.toggleAttribute("dark", !!value.themes?.darkMode);
     // Neither ambient readings nor heating activity require a new decision.
     const registryChanged = value.entities !== this.ha?.entities;
     if (registryChanged) this.sensorsByDevice = null;

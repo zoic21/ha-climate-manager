@@ -89,7 +89,7 @@ Toucher la tuile du profil pour modifier la consigne par pas de 0,5 °C ou renom
 
 Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence de règle applicable ou de forçage, Climate Manager laisse le thermostat en l’état. La tuile reste en Auto et affiche **Consigne inchangée** avec la valeur relevée sur la vanne.
 
-Dans la fiche de la pièce, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi. Le volet en donne un aperçu avant validation. Les profils existants restent utilisables sans intervention. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
+Dans la fiche de la pièce, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi et utilise l’orange si le nom n’a pas de couleur prédéfinie. Pour changer la couleur, utiliser la palette de Home Assistant ou saisir un code hexadécimal. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
 
 Si huit pièces ont un profil « Éco », toucher **Appliquer aux 7 autres pièces**, puis **Valider** et **Enregistrer**. La copie concerne uniquement l’icône et la couleur. Chaque pièce garde sa consigne. Les majuscules sont ignorées et les accents comptent. La copie est ponctuelle et ne crée aucun profil manquant.
 

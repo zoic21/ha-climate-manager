@@ -23,7 +23,7 @@ export const drawerStyle = `
 .drawer{position:absolute;inset:calc(var(--header-height,56px) + 16px + var(--safe-area-inset-top,0px)) 24px 16px auto;
   width:var(--drawer-width,560px);max-width:calc(100vw - 64px);z-index:6;gap:0;padding:0;overflow:visible;
   --ha-card-border-radius:var(--ha-dialog-border-radius,var(--ha-border-radius-2xl,14px));
-  border:2px solid var(--primary-color,#03a9f4);border-radius:var(--ha-card-border-radius);transition:none;overscroll-behavior:contain}
+  border:2px solid var(--primary-color);border-radius:var(--ha-card-border-radius);transition:none;overscroll-behavior:contain}
 .drawer ha-dialog-header{flex:none;--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto}
 .drawer .detail{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;gap:16px;padding:18px;margin:0;max-width:none}
 .drawer .detail>*{flex-shrink:0}
@@ -32,7 +32,7 @@ export const drawerStyle = `
 .resize{position:absolute;inset-block:var(--ha-card-border-radius);inset-inline-start:-12px;width:24px;
   cursor:ew-resize;touch-action:none;display:flex;align-items:center;justify-content:center;user-select:none;z-index:7}
 .resize::after{content:"";width:4px;height:100%;border-radius:var(--ha-border-radius-pill,999px);
-  background:var(--primary-color,#03a9f4);opacity:0;transform:scaleX(0);
+  background:var(--primary-color);opacity:0;transform:scaleX(0);
   transition:opacity 180ms ease-in-out,transform 180ms ease-in-out}
 .resize:is(:hover,:focus-visible,.is-resizing)::after{opacity:1;transform:scaleX(1)}
 .resize:focus-visible{outline:none}
