@@ -437,7 +437,7 @@ ha-button::part(base){height:auto;min-height:44px;padding:8px 14px;box-sizing:bo
 ha-button::part(label){min-width:0;white-space:normal;line-height:1.3;overflow-wrap:anywhere}
 ha-button::part(start),ha-button::part(end){flex:none}
 ha-dropdown-item{padding:10px 16px;--mdc-icon-size:20px}
-ha-dialog{--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto;overflow-wrap:anywhere}
+ha-dialog,ha-adaptive-dialog{--ha-dialog-header-white-space:normal;--ha-dialog-header-title-height:auto;overflow-wrap:anywhere}
 ha-selector,ha-form,ha-code-editor,ha-input{display:block;width:100%}
 ha-code-editor{--code-editor-max-height:50vh}
 .drawer .rule-yaml{--code-editor-max-height:65dvh;min-width:0}
@@ -454,9 +454,9 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
 .room-top,.measurements,.measurements .reading,.setpoint,.reason,.reason span,.next,.room-actions{display:flex;align-items:center}
 .room-top{gap:6px;--flame:var(--orange-color,#ff9800)}
-.room-top .room-symbol{--room-color:var(--secondary-text-color);position:relative}
-.room-top .room-symbol[data-activity=idle]{--room-color:var(--green-color,#4caf50)}
-.room-top .room-symbol[data-activity=heating]{--room-color:var(--flame)}
+:is(.room-top,.room-detail) .room-symbol{--room-color:var(--secondary-text-color);position:relative}
+:is(.room-top,.room-detail) .room-symbol[data-activity=idle]{--room-color:var(--green-color,#4caf50)}
+:is(.room-top,.room-detail) .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800)}
 .reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 .reading:enabled{cursor:pointer;touch-action:manipulation}
 .reading:disabled{opacity:1;-webkit-text-fill-color:currentColor}
@@ -532,15 +532,10 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
  .compact .room-top>ha-icon-button{--ha-icon-button-size:36px}
  .reason{padding:0;font-size:13px}
 }
-.room-detail{position:fixed;inset:0;margin:0 0 0 auto;width:min(440px,100%);height:100dvh;max-height:100dvh;max-width:100%;border:0;padding:20px;color:var(--primary-text-color);background:var(--card-background-color);overflow-wrap:anywhere;overscroll-behavior:contain}
-.room-detail[open]{display:flex;flex-direction:column;gap:16px}
-.room-detail::backdrop{background:#0008}
-.room-detail>*{flex:none}
-.room-detail .room-top{gap:12px}
+.room-body{display:grid;gap:16px}
+.room-detail .room-symbol{margin-inline-end:var(--ha-space-3)}
 .room-detail .source{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px;color:var(--secondary-text-color)}
 .room-detail .source>span{color:var(--primary-text-color);text-align:end}
-.room-detail h2{font-size:18px;outline:none}
-.room-detail .room-top>ha-icon-button{margin-inline-start:auto;flex:none}
 .room-detail .measurements{justify-content:end;gap:12px}
 .room-detail .measurements .ambient{margin-inline-end:auto;color:var(--secondary-text-color)}
 .room-detail .measurements .reading{min-height:36px}
@@ -553,9 +548,6 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-control .setpoint strong{font-size:30px;font-weight:400}
 .room-control ha-icon-button{background:color-mix(in srgb,var(--adjust-color) 16%,transparent);border-radius:50%}
 .room-detail .valve{display:flex;align-items:center;gap:5px;margin:10px auto 0;color:var(--secondary-text-color);--mdc-icon-size:16px}
-@media(max-width:600px){
- .room-detail{inset:auto 0 0;height:auto;max-height:92dvh;margin:0;width:100%;border-radius:24px 24px 0 0;padding:18px clamp(13px,4.5vw,20px) calc(12px + var(--safe-area-inset-bottom,0px))}
-}
 .mini-info{display:grid;align-content:start;gap:12px;margin:0}
 .mini-info .track{height:7px;border-radius:4px}
 .mini-info .track.suspended{--room-color:var(--secondary-text-color)}
@@ -565,7 +557,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .next.wait{color:var(--primary-text-color);--mdc-icon-size:18px}
 .next>ha-icon,.next.wait>time{flex:none}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
-.room-actions{justify-content:space-around;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
+.room-actions{border-top:1px solid var(--divider-color);padding:var(--ha-space-2);gap:0;--mdc-icon-size:18px}
 .room-actions ha-button{flex:1}
 .room-actions ha-button::part(base){width:100%;padding-inline:4px;gap:5px}
 @media(max-width:400px){
@@ -1182,7 +1174,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.drawer = null;
     this.updateHeading = null;
     const lastScroll = this.page.scrollTop;
-    const detailScroll = this.overviewRoom && this.main.querySelector(".room-detail")?.scrollTop;
+    if (!this.overviewRoom) this.page.querySelector(".room-detail")?.remove();
     this.main.replaceChildren(this.notice);
     if (!this.detail && this.dirtyTabs.has(this.tab)) {
       const resets = rooms.filter((r) => this.resetsLearning(r));
@@ -1207,11 +1199,6 @@ class ClimateManagerPanel extends HTMLElement {
         ),
       );
     else this.content(room);
-    const dialog = this.overviewRoom && this.main.querySelector(".room-detail");
-    if (dialog) {
-      dialog.showModal();
-      dialog.scrollTop = detailScroll || 0;
-    }
     // HA controls render their shadow DOM asynchronously. Restore after layout.
     cancelAnimationFrame(this.restoreScroll);
     if (lastScroll) {
@@ -1351,11 +1338,11 @@ class ClimateManagerPanel extends HTMLElement {
   }
   startClock(today, update) {
     // Share one local clock. Only tick every second while a hold is visible.
-    const waits = this.main.querySelectorAll(".wait time");
+    const waits = this.page.querySelectorAll(".wait time");
     const tick = (now) => {
       if (!this.isConnected) return;
       if (now.date !== today.date) return this.admin ? this.render() : this.reload();
-      this.main.style.setProperty("--now", now.minute / 14.4 + "%");
+      this.page.style.setProperty("--now", now.minute / 14.4 + "%");
       update?.(now);
       let step = 60000;
       const stamp = Date.now();
@@ -1440,7 +1427,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (temperature === target) return;
     const { actual, manual } = this.status[id];
     this.adjustmentErrors.delete(id);
-    this.main.querySelector(".adjustment-error[data-room=" + CSS.escape(id) + "]")?.remove();
+    this.page.querySelector(".adjustment-error[data-room=" + CSS.escape(id) + "]")?.remove();
     const token = this.session;
     const change = { temperature, revision: this.revision, actual, manual, target };
     this.adjustments.set(id, change);
@@ -1681,43 +1668,44 @@ class ClimateManagerPanel extends HTMLElement {
     this.readings.set(r.climate, update);
   }
   roomDetail(r, i, s, view, { today, suspended, setpoint, caption, when, contact, until }) {
-    const dialog = el("dialog", "room-detail");
-    dialog.ariaLabel = r.name;
-    dialog.style.setProperty("--room-color", temperatureColor(r.strategy, setpoint));
-    const close = () => dialog.close();
-    dialog.onclick = (event) => {
-      if (event.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientY < rect.top) close();
-    };
-    dialog.addEventListener("hass-more-info", close);
-    dialog.onclose = () => {
-      if (!dialog.isConnected) return;
-      this.overviewRoom = null;
-      this.render();
-      this.main.querySelectorAll(".room-title")[i]?.focus({ preventScroll: true });
-    };
-    view.activity = el("small");
-    const heading = el("h2", "", r.name);
-    heading.tabIndex = -1;
-    heading.autofocus = true;
-    dialog.append(el("div", "room-top", view.mark, el("div", "", heading, view.activity),
-      iconButton("Fermer", "close", close)));
-    if (s.fault && s.error) dialog.append(alertBox(s.error));
+    // Keep HA's dialog mounted while live updates rebuild the overview.
+    let dialog = this.page.querySelector(".room-detail");
+    if (!dialog) {
+      dialog = el("ha-adaptive-dialog", "room-detail");
+      dialog.addEventListener("hass-more-info", () => { dialog.open = false; });
+      dialog.addEventListener("closed", (event) => {
+        if (event.target !== dialog || !dialog.isConnected) return;
+        this.overviewRoom = null;
+        this.render();
+        // HA finishes releasing focus after the close event.
+        const index = this.config.rooms.findIndex((room) => room.id === r.id);
+        const title = this.main.querySelectorAll(".room-title")[index];
+        requestAnimationFrame(() => title?.focus({ preventScroll: true }));
+      });
+      this.page.append(dialog);
+      dialog.open = true;
+    }
+    dialog.headerTitle = r.name;
+    view.activity = el("span");
+    view.activity.slot = "headerSubtitle";
+    view.mark.slot = "headerActionItems";
+    const body = el("div", "room-body");
+    body.style.setProperty("--room-color", temperatureColor(r.strategy, setpoint));
+    if (s.fault && s.error) body.append(alertBox(s.error));
     if (this.adjustmentErrors.has(r.id)) {
       const modeLabel = s.manual ? "Manuel" : "Auto";
       const error = alertBox(this.adjustmentErrors.get(r.id) +
         " Mode " + modeLabel + " · Consigne relevée " + temp(s.actual));
       error.classList.add("adjustment-error");
       error.dataset.room = r.id;
-      dialog.append(error);
+      body.append(error);
     }
     view.valve = el("button", "reading valve", icon("mdi:clock-outline"),
       s.actual === "off" ? "Vanne à l’arrêt" : "Vanne à " + temp(s.actual));
     view.valve.setAttribute("aria-live", "polite");
     linkReading(view.valve, "Consigne indiquée par le thermostat", r.climate);
     view.measurements.prepend(el("span", "ambient", "Ambiance"));
-    dialog.append(view.measurements, el("div", "room-control",
+    body.append(view.measurements, el("div", "room-control",
       row("Consigne", this.roomMode(r, s)), view.control.node, view.valve));
     const planLabel = suspended ? "Planning en pause" : "Planning du jour";
     const info = el("div", "mini-info", el("div", "source",
@@ -1745,7 +1733,7 @@ class ClimateManagerPanel extends HTMLElement {
           : (s.next_profile_name || profile(r, s.next_profile)) + " · " + temp(s.next_target));
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
-    dialog.append(info);
+    body.append(info);
     const actions = el("div", "room-actions");
     if (this.admin) {
       const settings = button("Réglages", () => this.navigate(1, i), "mdi:cog-outline");
@@ -1760,8 +1748,8 @@ class ClimateManagerPanel extends HTMLElement {
       this.historyDate = null;
       this.navigate(3, i);
     }, "mdi:chart-line"));
-    dialog.append(actions);
-    this.main.append(dialog);
+    actions.slot = "footer";
+    dialog.replaceChildren(view.activity, view.mark, body, actions);
   }
 
   // HA loads the appropriate picker/editor lazily for each selector schema.

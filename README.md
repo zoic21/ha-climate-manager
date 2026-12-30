@@ -153,7 +153,9 @@ Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de l
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail avec le nom complet, le programme du jour et les éventuels messages d’erreur. Le bouton **Analyse** ouvre directement les courbes de cette pièce. Les administrateurs peuvent aussi y ouvrir **Réglages** et **Planning**.
+Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail dans la fenêtre native de Home Assistant. Sur mobile, elle s’ouvre en bas de l’écran et se ferme en glissant vers le bas. Sur grand écran, elle s’ouvre au centre.
+
+Le détail affiche le nom complet de la pièce, le programme du jour et les éventuels messages d’erreur. Le bouton **Analyse** ouvre directement les courbes de cette pièce. Les administrateurs peuvent aussi y ouvrir **Réglages** et **Planning**.
 
 Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 

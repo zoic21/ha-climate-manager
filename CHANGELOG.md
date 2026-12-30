@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.3.0-dev.19
+
+**Fiche de pièce native Home Assistant**
+
+- Le détail d’une pièce utilise la même fenêtre que les fiches d’entité de Home Assistant. Elle apparaît en bas sur mobile, avec fermeture par glissement, et au centre sur grand écran.
+- Les mesures et la consigne se mettent à jour sans rouvrir la fenêtre. Les commandes et les raccourcis **Réglages**, **Planning** et **Analyse** restent disponibles selon les droits du compte.
+
 ## 1.3.0-dev.18
 
 **Profils en couleur et accès à Analyse**
