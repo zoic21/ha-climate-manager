@@ -2308,6 +2308,17 @@ async def test_create_edit_and_compare(
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await open_room(panel, card)
+        # The replacement thermostat initially reports no target. The same
+        # open sheet must recover its controls and local timeline on its own.
+        await expect(detail.locator("ha-alert")).to_contain_text("indisponible")
+        await expect(detail.locator(".timeline")).to_have_count(0)
+        hass.states.async_set(
+            "climate.bedroom",
+            "heat",
+            dict(hass.states.get("climate.office").attributes, friendly_name="Chambre"),
+        )
+        await expect(detail.locator(".room-control")).to_be_visible()
+        await expect(detail.locator("ha-alert")).to_have_count(0)
         await expect(detail.locator(".timeline")).to_have_attribute(
             "aria-label", "Planning du jour · Standard · Lundi"
         )
@@ -3519,6 +3530,8 @@ async def test_drag_rules(climate_server, monkeypatch, width):
                 await page.mouse.move(x, y)
                 await page.mouse.down()
                 await page.mouse.move(x, target, steps=14)
+                # Let HA move the dragged row before releasing the mouse.
+                await expect(items.first).to_have_js_property("headline", name)
                 await page.mouse.up()
             await expect(items.first).to_have_js_property("headline", name)
             await expect(panel.locator(".drawer")).to_have_count(0)
