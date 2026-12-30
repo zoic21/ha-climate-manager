@@ -48,7 +48,9 @@ L’ancienne avance fixe par pièce disparaît. Depuis la **1.3.0-dev.15**, le [
 
 Les autres utilisateurs de Home Assistant ouvrent directement la **Vue d’ensemble**. Ils voient les pièces dont ils peuvent lire le thermostat, les mesures disponibles, la frise du jour et le prochain changement. Les boutons **−** et **+** et l’interrupteur **Auto / Manuel** restent disponibles si le compte peut piloter le thermostat et l’interrupteur de suivi de la pièce. Un compte en lecture seule peut consulter les valeurs.
 
-Les onglets, les boutons **Planning** et **Réglages** et la gestion du fichier YAML sont réservés aux administrateurs. Un lien direct vers une autre page ramène les autres utilisateurs à la vue d’ensemble. Les droits sur les entités natives de Home Assistant restent inchangés.
+Tous les comptes, y compris ceux en lecture seule, ont accès à **Analyse** pour les pièces autorisées. Les courbes et le journal utilisent les entités lisibles dans Home Assistant. La consultation de l’apprentissage nécessite aussi l’accès aux sondes et aux contacts utilisés par le modèle.
+
+Les onglets **Pièces**, **Plannings** et **Configuration**, le détail des conditions des règles, les opérations sur le fichier YAML et les boutons **Recalculer** et **Réinitialiser** restent réservés aux administrateurs.
 
 ## Configurer une première pièce
 
@@ -151,7 +153,7 @@ Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de l
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail avec le nom complet, le programme du jour et les éventuels messages d’erreur. Les administrateurs peuvent aussi y ouvrir **Réglages** et **Planning**.
+Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre le détail avec le nom complet, le programme du jour et les éventuels messages d’erreur. Le bouton **Analyse** ouvre directement les courbes de cette pièce. Les administrateurs peuvent aussi y ouvrir **Réglages** et **Planning**.
 
 Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
@@ -159,7 +161,7 @@ Dans **Réglages → Mesures**, choisir si besoin une sonde de température et u
 
 Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et l’humidité disparaît.
 
-Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main jaune en **Manuel**. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
+Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main jaune en **Manuel**. La couleur du profil en bas à gauche reprend celle de l’onglet **Pièces**. Lorsque le planning détermine le profil, son heure de fin apparaît à côté du nom du profil si elle est connue.
 
 Dans le détail, la barre colorée représente les créneaux du jour. En **Manuel**, la barre est hachurée et la mention **Planning en pause** apparaît. Le repère et les horaires suivent l’heure de Home Assistant, même en déplacement. L’horaire sous la barre correspond au prochain changement du planning, y compris si une règle impose une autre consigne.
 

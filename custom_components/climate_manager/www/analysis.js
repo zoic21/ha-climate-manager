@@ -522,14 +522,14 @@ function showLearning(panel, host, signal, ui, room) {
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
       heatingSection, coolingSection, inertiaSection,
-      el("footer", "", el("div", "thermal-actions", recalculate, clear),
-        data.recalculating ? note("Recalcul en cours…") : feedback)));
+      panel.admin ? el("footer", "", el("div", "thermal-actions", recalculate, clear),
+        data.recalculating ? note("Recalcul en cours…") : feedback) : null));
   }
   const receive = (results) => {
     if (signal.aborted) return;
     const data = results[room.id];
     if (data) render(data);
-    else card.replaceChildren(title, note("En attente de données"));
+    else card.replaceChildren(title, note(panel.admin ? "En attente de données" : "Apprentissage indisponible."));
   };
   panel.watchLearning(signal, room.id, receive,
     () => card.replaceChildren(title, note("Apprentissage indisponible.")));
@@ -1072,24 +1072,24 @@ export function showAnalysis(panel, room, host, signal, ui) {
     layout.classList.add("live");
     showLearning(panel, layout, signal, ui, room);
   }
-  layout.append(body);
-  const info = panel.analysisInfo[room.id];
-  const common = panel.saved.common_rules.filter(
+  // Household sessions receive no editable plans, rules or condition inputs.
+  const info = panel.analysisInfo?.[room.id];
+  const common = (panel.saved.common_rules || []).filter(
     (rule) => rule.enabled !== false && Object.hasOwn(rule.targets, room.id),
   );
-  const local = room.rules.filter((rule) => rule.enabled !== false);
-  const decision =
-    info.sensor ||
+  const local = (room.rules || []).filter((rule) => rule.enabled !== false);
+  const decision = panel.admin ? info.sensor ||
     Object.values(panel.ha.states).find(
       (s) =>
         s.attributes.room_id === room.id &&
         panel.ha.entities?.[s.entity_id]?.platform === "climate_manager",
-    )?.entity_id;
-  const watched = info.entities.filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
+    )?.entity_id : room.decision_sensor;
+  if (decision || panel.admin) layout.append(body);
+  const watched = (info?.entities || []).filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
   const sensors = panel.measurementSensors(room);
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
   const inputs = new Set();
-  for (const item of [...common, ...local, ...room.plans.slice(1)]) {
+  for (const item of [...common, ...local, ...(room.plans || []).slice(1)]) {
     for (const c of [item.conditions].flat()) {
       if (c.condition !== "numeric_state" || c.enabled === false) continue;
       for (const id of [c.above, c.below, c.entity_id]) {
@@ -1184,6 +1184,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       );
       renderChart(chart, series.filter((s) => !hidden.has(s.id)), { stamp, heating, start, end, time });
     }
+    if (!decision && !panel.admin) return;
     // Ambient samples should not rebuild the journal or collapse an open rule.
     const current = selected === null ? snapshots.at(-1) : snapshots[indexAt(snapshots, stamp)];
     if (lastDecision === current && lastCount === events.length) return;
@@ -1341,6 +1342,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
         " · Durée estimée " + Math.round(p.minutes) + " min"));
     } else if (s.source === "forced") {
       body.push(note("Le profil forcé est prioritaire sur le planning et les règles."));
+    } else if (!panel.admin) {
+      body.push(note(name(s)));
     } else if (a && (a.definition === info.definition || (!a.common && a.definition === info.local_definition))) {
       const proof = { ...ui, states: panel.ha.states, readings, room, commonRules: panel.saved.common_rules, t, s };
       if (room.plans.length > 1)

@@ -43,6 +43,15 @@ const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0
 const climateRange = { min: 10, max: 25, step: 0.5 };
 const profile = (room, key) =>
   room.profiles?.[key]?.name ?? (key === "fixed" ? "Fixe" : key === "off" ? "Arrêt" : key || "—");
+const profileThemes = new Map([
+  ["confort", ["white-balance-sunny", "#e27521"]],
+  ["éco", ["leaf", "#129685"]],
+  ["nuit", ["weather-night", "#4c5ab8"]],
+  ["absent", ["door-open", "#657983"]],
+  ["vacances", ["palm-tree", "#008ba8"]],
+]);
+const profileTheme = (key) => profileThemes.get(key === "eco" ? "éco" : key)
+  ?? ["thermometer", "var(--primary-color)"];
 const profileChoices = (room) =>
   Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
 const ruleTarget = (room, rule) =>
@@ -434,7 +443,6 @@ ha-code-editor{--code-editor-max-height:50vh}
 .drawer .rule-yaml{--code-editor-max-height:65dvh;min-width:0}
 .muted,small{font-size:var(--ha-font-size-s,13px);line-height:1.5;color:var(--secondary-text-color)}
 /* Overview. The panel can be much narrower than the window with HA's sidebar open. */
-.page.overview-only{padding-bottom:var(--safe-area-inset-bottom,0px)}
 main:has(>.room-grid){container:overview / inline-size;padding:clamp(7px,2.4vw,16px)}
 .grid.room-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(7px,2.2vw,16px);margin-bottom:0}
 ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:100%;grid-template-rows:44px 28px 44px 31px;gap:0;padding:5px 10px 1px;border-radius:var(--ha-card-border-radius,18px);line-height:1.2}
@@ -480,6 +488,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .setpoint ha-icon-button[disabled]{color:var(--secondary-text-color)}
 .reason{justify-content:space-between;gap:4px;padding-inline:2px;font-size:12.5px;color:var(--secondary-text-color);white-space:nowrap;--mdc-icon-size:15px}
 .reason span{gap:3px}
+.reason .source.colored{color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color));font-weight:500}
 .reason .caption{display:block;overflow:hidden;text-overflow:ellipsis}
 .reason .until{flex:none;font-variant-numeric:tabular-nums}
 .reason .until b{font-weight:inherit;display:none}
@@ -556,7 +565,12 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .next.wait{color:var(--primary-text-color);--mdc-icon-size:18px}
 .next>ha-icon,.next.wait>time{flex:none}
 .wait time{margin-left:auto;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
-.room-actions{justify-content:space-around;flex-wrap:wrap;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
+.room-actions{justify-content:space-around;border-top:1px solid var(--divider-color);padding:4px 0 0;margin-top:auto;--mdc-icon-size:18px}
+.room-actions ha-button{flex:1}
+.room-actions ha-button::part(base){width:100%;padding-inline:4px;gap:5px}
+@media(max-width:400px){
+ .room-actions ha-button::part(base){flex-direction:column;gap:3px}
+}
 /* Room comparisons */
 .comparison{container-type:inline-size;gap:0;padding:12px 18px;font-variant-numeric:tabular-nums}
 .comparison .tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 0 8px;--mdc-icon-size:18px}
@@ -832,7 +846,7 @@ class ClimateManagerPanel extends HTMLElement {
     const changed = Boolean(value) !== Boolean(this._narrow);
     this._narrow = value;
     this.toggleAttribute("narrow", value);
-    if (changed && this.nav && this.admin) this.nav.tabs = value ? narrowTabs : tabs;
+    if (changed && this.nav) this.nav.tabs = this.visibleTabs;
     if (changed && this.drawer) this.drawer.place();
     if (changed && value && this.ha) this.prepareSheet();
     for (const control of this.shadowRoot.querySelectorAll(
@@ -907,8 +921,15 @@ class ClimateManagerPanel extends HTMLElement {
       return;
     }
     if (update.rooms) {
+      // The chart has its own live streams. Keep its selection across ordinary
+      // thermostat updates, but rebuild it if the visible entities change.
+      const keepChart = !this.admin && this.tab === 3 && update.revision === this.revision &&
+        update.rooms.length === this.config.rooms.length && update.rooms.every((room, i) =>
+          ["id", "climate", "temperature_sensor", "humidity_sensor", "decision_sensor"]
+            .every((key) => room[key] === this.config.rooms[i][key]));
       this.load(update);
-      return this.render();
+      if (!keepChart) this.render();
+      return;
     }
     if (!this.admin) return this.reload();
     if (this.revision !== update.revision) {
@@ -935,7 +956,7 @@ class ClimateManagerPanel extends HTMLElement {
     const admin = !!data.config;
     if (this.admin !== admin) this.shadowRoot.replaceChildren();
     this.admin = admin;
-    if (!admin) {
+    if (!this.canVisit(this.tab)) {
       this.tab = 0;
       this.initialRoom = null;
       this.focusRoom = false;
@@ -943,8 +964,9 @@ class ClimateManagerPanel extends HTMLElement {
     // A concurrent save may reorder or delete rooms. Never silently switch
     // the editor to the thermostat that happens to inherit this index.
     const id = this.initialRoom || (this.focusRoom && this.config?.rooms[this.index]?.id);
+    this.saved = data.config ?? { rooms: data.rooms };
     if (id) {
-      const index = data.config.rooms.findIndex((r) => r.id === id);
+      const index = this.saved.rooms.findIndex((r) => r.id === id);
       this.focusRoom = index >= 0;
       this.index = Math.max(0, index);
       this.initialRoom = null;
@@ -954,9 +976,8 @@ class ClimateManagerPanel extends HTMLElement {
     this.conflict = false;
     if (this.revision !== data.revision) this.adjustmentErrors.clear();
     this.revision = data.revision;
-    this.saved = data.config;
     this.analysisInfo = data.analysis;
-    this.config = admin ? structuredClone(data.config) : { rooms: data.rooms };
+    this.config = admin ? structuredClone(this.saved) : this.saved;
     this.status = data.status;
     this.startupUntil = data.startup_until;
     this.dirtyTabs.clear();
@@ -1067,9 +1088,14 @@ class ClimateManagerPanel extends HTMLElement {
       this.page.scrollTop = 0;
     });
   }
+  canVisit(tab) {
+    return this.admin || tab === 0 || tab === 3;
+  }
+  get visibleTabs() {
+    return (this.narrow ? narrowTabs : tabs).filter((_, i) => this.canVisit(i));
+  }
   // HA routes the native tab links. Room URLs also let Back return to the comparison.
   set route(route) {
-    if (this.admin === false) return this.syncPath();
     const path = (route.prefix + route.path).split(/[?#]/)[0].replace(/\/$/, "");
     const tab = tabs.findIndex((t) => t.path === path || path.startsWith(t.path + "/"));
     const id = tab > 0 && tab < 4 ? path.slice(tabs[tab].path.length + 1) : "";
@@ -1094,7 +1120,7 @@ class ClimateManagerPanel extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !push } }));
   }
   navigate(tab, index = null, { plan, day = this.day, acceptDetail = false } = {}) {
-    if (!this.admin) return this.syncPath();
+    if (!this.canVisit(tab)) return this.syncPath();
     if (this.detail && !acceptDetail) {
       const next = () => this.navigate(tab, index, { plan, day });
       return this.drawer ? this.leaveDrawer(next) : this.leaveVariant(next);
@@ -1217,8 +1243,8 @@ class ClimateManagerPanel extends HTMLElement {
     const nav = (this.nav = el("hass-tabs-subpage"));
     Object.assign(nav, {
       hass: this.ha,
-      mainPage: this.admin,
-      tabs: this.admin ? (this.narrow ? narrowTabs : tabs) : [],
+      mainPage: true,
+      tabs: this.visibleTabs,
       route: { prefix: "", path: tabs[this.tab].path },
     });
     const title = el("span", "", "Climate Manager");
@@ -1233,7 +1259,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.save = button("Enregistrer", () => this.commit(), "mdi:content-save-outline", "accent");
     this.validateButton = button("Valider", () => this.closeDetail({ accept: true }), "mdi:check", "accent");
     this.page = el("div", "page ha-scrollbar", this.main);
-    this.page.classList.toggle("overview-only", !this.admin);
     nav.append(title, this.page);
     this.shadowRoot.replaceChildren(el("style", "", style), nav);
   }
@@ -1594,10 +1619,14 @@ class ClimateManagerPanel extends HTMLElement {
   roomSummary(s, caption, when, contact, until) {
     if (contact) return [contact];
     const timer = s.manual && s.enabled ? s.manual_until : until;
-    const glyph = { night: "weather-night", idle: "leaf", home: "white-balance-sunny",
-      away: "home-export-outline", vacation: "palm-tree" }[s.profile];
-    const text = el("span", "source", !timer && glyph ? icon("mdi:" + glyph) : null,
+    const name = s.profile_name || s.profile;
+    const [glyph, color] = profileTheme(profileKey(name || ""));
+    const text = el("span", "source", !timer && name ? icon("mdi:" + glyph) : null,
       el("span", "caption", until ? "En attente" : caption));
+    if (s.enabled && !until && (name || s.manual)) {
+      text.classList.add("colored");
+      text.style.setProperty("--accent", s.manual ? "#e59a20" : color);
+    }
     if (timer) return [text, el("span", "until wait", icon("mdi:timer-outline"), countdown(timer))];
     // A rule or a forced profile can outlast the next schedule transition.
     if (!when || !s.enabled || s.manual || s.source !== "schedule") return [text];
@@ -1717,6 +1746,7 @@ class ClimateManagerPanel extends HTMLElement {
     }
     info.append(el("div", "next", icon("mdi:clock-outline"), next));
     dialog.append(info);
+    const actions = el("div", "room-actions");
     if (this.admin) {
       const settings = button("Réglages", () => this.navigate(1, i), "mdi:cog-outline");
       const planning = button(
@@ -1724,8 +1754,13 @@ class ClimateManagerPanel extends HTMLElement {
         () => this.navigate(2, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day }),
         "mdi:calendar-month",
       );
-      dialog.append(el("div", "room-actions", settings, planning));
+      actions.append(settings, planning);
     }
+    actions.append(button("Analyse", () => {
+      this.historyDate = null;
+      this.navigate(3, i);
+    }, "mdi:chart-line"));
+    dialog.append(actions);
     this.main.append(dialog);
   }
 
@@ -2721,16 +2756,11 @@ class ClimateManagerPanel extends HTMLElement {
       }
       return byName;
     });
-    const theme = {
-      confort: ["home-outline", "#e27521"], éco: ["leaf", "#129685"],
-      nuit: ["weather-night", "#4c5ab8"], absent: ["door-open", "#657983"],
-      vacances: ["palm-tree", "#008ba8"],
-    };
     const headings = [...columns];
     const values = (room, i) => el("span", "profile-values", ...headings.map(([key, name]) => {
       const item = profiles[i]?.get(key);
       if (room && headings.length > 6 && !item) return null;
-      const [mark, color] = Object.hasOwn(theme, key) ? theme[key] : ["thermometer", "var(--primary-color)"];
+      const [mark, color] = profileTheme(key);
       const value = el("span", "", temp(item?.temperature).replace(" °C", "°"));
       const cell = room
         ? el("span", item ? "" : "missing", el("span", "caption", name), value)

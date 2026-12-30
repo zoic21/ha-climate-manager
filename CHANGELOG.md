@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.3.0-dev.18
+
+**Profils en couleur et accès à Analyse**
+
+- L’icône et le nom du profil en bas à gauche reprennent les couleurs de l’onglet **Pièces**. L’heure de fin reste neutre.
+- Touchez le nom ou le bas d’une tuile, puis **Analyse**, pour ouvrir directement l’historique de la pièce.
+- Les comptes non administrateurs, y compris en lecture seule, peuvent consulter l’onglet **Analyse** selon leurs droits Home Assistant. Les réglages, les plannings, le détail des règles et les actions de maintenance de l’apprentissage restent réservés aux administrateurs.
+
 ## 1.3.0-dev.17
 
 **Un code stable pour les défauts de pilotage**

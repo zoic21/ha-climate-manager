@@ -114,6 +114,68 @@ async def test_overview_permissions(climate_server):
         connection.subscriptions[1]()
 
 
+@pytest.mark.asyncio
+async def test_household_analysis_permissions(climate_server):
+    """Filter both learning streams on each event, including a named hidden room."""
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    office, hidden = setup_rooms(hass)[:2]
+    office.update(contacts=["binary_sensor.window"], temperature_sensor="sensor.wall")
+    await manager.replace(0, {**manager.config, "rooms": [office, hidden]})
+    await hass.async_block_till_done()
+    source = manager.snapshot()["analysis"][office["id"]]["sensor"]
+    assert source
+    readable = {office["climate"], "sensor.wall", "binary_sensor.window", source}
+    user = SimpleNamespace(
+        is_admin=False,
+        permissions=SimpleNamespace(
+            check_entity=lambda entity, policy: entity in readable
+        ),
+    )
+    result = await request(hass, "get", user=user)
+    assert result["rooms"][0]["decision_sensor"] == source
+    assert "config" not in result and "analysis" not in result
+    events = {}
+    connection = SimpleNamespace(
+        user=user,
+        subscriptions={},
+        send_result=lambda _: None,
+        send_event=lambda key, event: events.update({key: event}),
+    )
+    kind = "climate_manager/learning"
+    handler, _ = hass.data["websocket_api"][kind]
+    try:
+        for i, args in enumerate(
+            [{"compact": True}, {"room_id": office["id"]}, {"room_id": hidden["id"]}], 1
+        ):
+            handler(hass, connection, {"id": i, "type": kind, **args})
+        assert set(events[1]) == set(events[2]) == {office["id"]}
+        assert "heating" in events[2][office["id"]]
+        assert events[3] == {}
+        readable.remove(source)
+        assert (
+            "decision_sensor" not in (await request(hass, "get", user=user))["rooms"][0]
+        )
+        readable.add(source)
+        for entity in ("binary_sensor.window", "sensor.wall", office["climate"]):
+            readable.remove(entity)
+            manager.learning.changed()
+            await hass.async_block_till_done()
+            assert events == {1: {}, 2: {}, 3: {}}
+            if entity == "binary_sensor.window":
+                assert (
+                    "decision_sensor"
+                    not in (await request(hass, "get", user=user))["rooms"][0]
+                )
+            readable.add(entity)
+            manager.learning.changed()
+            await hass.async_block_till_done()
+            assert set(events[2]) == {office["id"]}
+    finally:
+        for stop in connection.subscriptions.values():
+            stop()
+
+
 @pytest.mark.parametrize(
     "script", ["panel.js", "analysis.js", "drawer.js", "schedule.js"]
 )

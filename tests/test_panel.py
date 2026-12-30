@@ -44,7 +44,8 @@ async def open_panel(page, hass, url, *, group="system-admin", path=""):
     await page.goto(url + "/climate-manager" + path, wait_until="domcontentloaded")
     config = hass.data[frontend.DATA_PANELS]["climate-manager"].config["_panel_custom"]
     panel = page.locator(config["name"])
-    await panel.locator("ha-card").first.wait_for()
+    # Allow for cold HA frontend startup with concurrent browser workers.
+    await panel.locator("ha-card").first.wait_for(timeout=15000)
     return panel
 
 
@@ -115,6 +116,13 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             ]
             for _ in range(7)
         ]
+        # Stable profiles with the same times on every test run.
+        if i in (0, 3, 6):
+            key = {0: "home", 3: "night", 6: "idle"}[i]
+            item["profiles"][key]["temperature"] = target
+            item["plans"][0]["week"] = [
+                [{"start": 0, "end": 1440, "target": key}] for _ in range(7)
+            ]
         hass.states.async_set(
             item["climate"],
             "heat",
@@ -148,6 +156,17 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         panel = await open_panel(page, hass, url)
         cards = panel.locator("ha-card.compact")
         await expect(cards).to_have_count(9)
+        for index, name in [(0, "Confort"), (3, "Nuit"), (6, "Éco")]:
+            source = cards.nth(index).locator(".reason .source")
+            await expect(source).to_have_text(name)
+            await expect(source.locator("ha-icon")).to_be_visible()
+        # Read all colors in one frame, as HA can refresh the tiles on startup.
+        colors = await cards.evaluate_all("""cards => [0, 3, 6].map(i => {
+            const label = cards[i].querySelector(".reason .source");
+            return [getComputedStyle(label).color, getComputedStyle(label.querySelector("ha-icon")).color];
+        })""")
+        assert all(label and label == icon for label, icon in colors)
+        assert len({label for label, _ in colors}) == 3
         await expect(cards.nth(4).locator(".mode-badge ha-icon")).to_have_js_property(
             "icon", "mdi:hand-back-right"
         )
@@ -230,6 +249,18 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             )
         await expect(detail.locator("h2")).to_have_text(names[2])
         await expect(detail.locator(".next")).to_contain_text(end)
+        actions = detail.locator(".room-actions ha-button")
+        await expect(actions).to_have_text(["Réglages", "Planning", "Analyse"])
+        assert await actions.evaluate_all("""buttons => buttons.every(b =>
+            b.offsetTop === buttons[0].offsetTop && b.scrollWidth <= b.clientWidth + 1)""")
+        await page.screenshot(path=tmp_path / "actions.png")
+        await detail.get_by_role("button", name="Analyse").click()
+        await expect(page).to_have_url(
+            url + "/climate-manager/analysis/" + rooms[2]["id"]
+        )
+        await expect(panel.locator(".thermal-actions")).to_be_visible()
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
+        await open_room(panel, cards.nth(2))
         await detail.get_by_role("button", name="Planning").click()
         await expect(page).to_have_url(
             url + "/climate-manager/schedules/" + rooms[2]["id"]
@@ -280,16 +311,24 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         page.on("pageerror", lambda error: errors.append(str(error)))
         panel = await open_panel(page, hass, url, group="system-users", path="/config")
 
-        async def overview_only():
-            await expect(panel.locator("ha-tab, .room-actions")).to_have_count(0)
-            # Native icon and menu buttons have their own internal ha-button.
-            assert not await panel.evaluate(
-                "el => !!el.shadowRoot.querySelector('ha-button')"
-            )
+        async def household_tabs():
+            await expect(
+                panel.locator('nav a[href^="/climate-manager/"]')
+            ).to_have_count(2)
+            for path in ("overview", "analysis"):
+                await expect(
+                    panel.locator(f'nav a[href="/climate-manager/{path}"]')
+                ).to_be_visible()
+            await expect(
+                panel.locator(".room-actions").get_by_role("button", name="Réglages")
+            ).to_have_count(0)
+            await expect(
+                panel.locator(".room-actions").get_by_role("button", name="Planning")
+            ).to_have_count(0)
 
         await expect(page).to_have_url(url + "/climate-manager/overview")
         await expect(panel.get_by_text("Aucune pièce disponible")).to_be_visible()
-        await overview_only()
+        await household_tabs()
         await manager.replace(0, {**manager.config, "rooms": rooms})
         await hass.async_block_till_done()
         calls = asyncio.Queue()
@@ -298,13 +337,30 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         await expect(card.locator(".measurements strong")).to_have_text("20,5 °C")
         await expect(card.locator(".reason")).to_have_text("Fixe · Séchage")
         detail = await open_room(panel, card)
-        await overview_only()
+        await household_tabs()
         await expect(detail.locator(".track span")).to_have_attribute(
             "title", "00:00 – 24:00 · Éco · 18 °C"
         )
-        await page.keyboard.press("Escape")
+        await detail.get_by_role("button", name="Analyse").click()
+        await expect(page).to_have_url(url + "/climate-manager/analysis/room_0")
+        await expect(panel.locator(".keys")).to_contain_text("Consigne")
+        await expect(panel.locator(".thermal-room")).to_be_visible()
+        await expect(panel.locator(".thermal-actions, .checks")).to_have_count(0)
+        await expect(panel.locator(".explanation .proof")).to_be_visible()
+        await panel.locator(".thermal-heating summary").click()
+        await manager.ctrl.async_mode(rooms[0]["id"], True)
+        await expect(panel.locator(".explanation h2")).to_have_text("Pilotage manuel")
+        await expect(panel.locator(".thermal-heating")).to_have_attribute("open", "")
+        await manager.ctrl.async_mode(rooms[0]["id"], False)
+        await (
+            panel.locator(".room-heading")
+            .get_by_role("button", name="Toutes les pièces")
+            .click()
+        )
+        await expect(panel.locator(".heat-view .heat-row")).to_have_count(1)
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await fits(panel, editing=False)
-        for path in ("rooms/room_0", "schedules/room_0", "analysis/room_0", "config"):
+        for path in ("rooms/room_0", "schedules/room_0", "config"):
             await panel.evaluate(
                 """(el, path) => {
                 history.pushState(null, "", "/climate-manager/" + path);
@@ -318,7 +374,7 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
             {"width": 390 if width > 600 else 1280, "height": 812}
         )
         await expect(panel).to_have_js_property("narrow", width > 600)
-        await overview_only()
+        await household_tabs()
         await fits(panel, editing=False)
         mode = card.locator(".mode")
         await mode.click()
@@ -328,7 +384,7 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         await page.keyboard.press("Escape")
         await mode.click()
         await expect(mode).to_be_checked()
-        await overview_only()
+        await household_tabs()
         await card.get_by_role(
             "button", name="Augmenter la consigne · Bureau 0"
         ).click()
@@ -360,17 +416,27 @@ async def test_read_only_overview(climate_server, monkeypatch):
         await expect(page).to_have_url(url + "/climate-manager/overview")
         await expect(panel.locator(".setpoint strong")).to_have_text("19 °C")
         await expect(panel.locator(".mode")).to_have_js_property("disabled", True)
-        await expect(panel.locator("ha-tab, .adjustable, .room-actions")).to_have_count(
-            0
-        )
+        await expect(panel.locator(".adjustable")).to_have_count(0)
         detail = await open_room(panel, panel.locator(".compact"))
         await expect(detail.locator("ha-switch")).to_have_js_property("disabled", True)
-        await expect(detail.locator(".adjustable, .room-actions")).to_have_count(0)
-        await page.keyboard.press("Escape")
+        await expect(detail.locator(".adjustable")).to_have_count(0)
+        await expect(detail.locator(".room-actions ha-button")).to_have_text(
+            ["Analyse"]
+        )
+        await detail.get_by_role("button", name="Analyse").click()
+        await expect(panel.locator(".thermal-room")).to_be_visible()
+        await page.reload(wait_until="domcontentloaded")
+        await expect(panel.locator(".thermal-room")).to_be_visible()
+        await expect(panel.locator(".thermal-actions")).to_have_count(0)
+        await expect(page).to_have_url(url + "/climate-manager/analysis/room_0")
+        await panel.get_by_role("button", name="Jour précédent").click()
+        await expect(panel.get_by_role("button", name="Jour suivant")).to_be_enabled()
         denied = await panel.evaluate("""async el => {
             const actions = {
                 mode: {room_id: 'room_0', manual: true},
                 manual_temperature: {room_id: 'room_0', temperature: 20, auto_target: 19, revision: 1},
+                reset_learning: {room_id: 'room_0', revision: 1},
+                recalculate_learning: {room_id: 'room_0', revision: 1},
                 save: {config: {}, revision: 1},
                 import: {yaml: ''},
                 export: {},
@@ -378,7 +444,7 @@ async def test_read_only_overview(climate_server, monkeypatch):
             return Promise.all(Object.entries(actions).map(([name, args]) =>
                 el.call(name, args).then(() => null, error => error.code)));
         }""")
-        assert denied == ["unauthorized"] * 5
+        assert denied == ["unauthorized"] * 7
         assert not manager.ctrl.status["room_0"]["manual"]
         await browser.close()
 

@@ -71,7 +71,8 @@ def _identity(room):
     ]
 
 
-def _watched(room):
+def learning_entities(room):
+    """Room-specific observations used by the thermal model."""
     yield room["climate"]
     if room.get("temperature_sensor"):
         yield room["temperature_sensor"]
@@ -283,7 +284,7 @@ def _replay_day(hass, config, specs, models, states, start, end):
     watched = defaultdict(set)
     context = {config.get(OUTDOOR)} - {None, ""}
     for key, (room, source) in specs.items():
-        for entity in (*_watched(room), source):
+        for entity in (*learning_entities(room), source):
             watched[entity].add(key)
     history = get_significant_states(
         hass,
@@ -487,7 +488,7 @@ class Learning:
                         self.backfill[key] = "all"
                 if self.backfill.get(key) in ("heating", "all"):
                     self.loading.add(key)
-            for entity in _watched(room):
+            for entity in learning_entities(room):
                 watched[entity].add(key)
         self.config, self.rooms, self.models = config, rooms, models
         self.comfort = comfort
@@ -641,9 +642,11 @@ class Learning:
         self.store.async_delay_save(self.data, 30)
         async_dispatcher_send(self.hass, SIGNAL)
 
-    def summary(self, room_id=None, *, compact=False):
+    def summary(self, room_id=None, *, compact=False, visible=None):
         result = {}
         for key, model in self.models.items():
+            if visible is not None and key not in visible:
+                continue
             if room_id is not None and room_id != key:
                 continue
             data = model.summary(compact=compact)

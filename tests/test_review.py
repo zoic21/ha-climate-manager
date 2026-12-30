@@ -390,7 +390,8 @@ async def test_configuration_commands_are_admin_only(rig):
         "save",
         "export",
         "import",
-        "learning",
+        "export_rule",
+        "import_rule",
         "reset_learning",
         "recalculate_learning",
     ):

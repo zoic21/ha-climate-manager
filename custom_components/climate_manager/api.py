@@ -1,4 +1,4 @@
-"""WebSocket API for the household overview and the administrator panel."""
+"""Household controls, read-only analysis and administrator configuration."""
 
 import asyncio
 import logging
@@ -13,9 +13,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .config_yaml import MAX_BYTES, export_rule, export_yaml, preview, preview_rule
-from .const import DOMAIN, device_key
+from .const import DOMAIN, OUTDOOR, device_key
 from .formats import API_VERSION
-from .learning import SIGNAL
+from .learning import SIGNAL, learning_entities
 from .validation import MEASUREMENTS
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,6 +78,7 @@ def _panel_state(manager, user, *, live=False):
         return manager.live_state() if live else manager.snapshot()
 
     allowed = user.permissions.check_entity
+    registry = er.async_get(manager.hass)
     day = dt_util.now().weekday()
     rooms = []
     status = {}
@@ -90,10 +91,20 @@ def _panel_state(manager, user, *, live=False):
         for field in MEASUREMENTS:
             if (sensor := room.get(field)) and allowed(sensor, POLICY_READ):
                 card[field] = sensor
+        # The decision history can include the name of the opening sensor.
+        contacts_visible = all(
+            allowed(entity, POLICY_READ) for entity in room["contacts"]
+        )
+        if contacts_visible:
+            sensor = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{device_key(manager.entry_id, key)}:source"
+            )
+            if sensor and allowed(sensor, POLICY_READ):
+                card["decision_sensor"] = sensor
         rooms.append(card)
         if state := manager.ctrl.status.get(key):
             visible = status[key] = {field: state[field] for field in _CARD_FIELDS}
-            if not all(allowed(entity, POLICY_READ) for entity in room["contacts"]):
+            if not contacts_visible:
                 visible["window"] = visible["contact"] = None
                 if state["error_code"] == "contact_unavailable":
                     visible["error"] = "Contact indisponible"
@@ -159,20 +170,33 @@ def register(hass):
         probatio.Optional("compact"): bool,
     }
 )
-@ws.require_admin
 @callback
 def subscribe_learning(hass, connection, msg):
-    """Keep the per-room statistics out of ordinary panel and dashboard updates."""
+    """Recheck the inputs of each model before sending its derived measurements."""
 
     @callback
     def update():
-        if connection.user.is_admin and (manager := hass.data.get(DOMAIN)):
-            connection.send_event(
-                msg["id"],
-                manager.learning.summary(
-                    msg.get("room_id"), compact=msg.get("compact", False)
-                ),
-            )
+        if not (manager := hass.data.get(DOMAIN)):
+            return
+        user = connection.user
+        visible = None
+        if not user.is_admin:
+            allowed = user.permissions.check_entity
+            outdoor = manager.config.get(OUTDOOR)
+            visible = {
+                room["id"]
+                for room in manager.config["rooms"]
+                if all(
+                    allowed(entity, POLICY_READ) for entity in learning_entities(room)
+                )
+                and (not outdoor or allowed(outdoor, POLICY_READ))
+            }
+        connection.send_event(
+            msg["id"],
+            manager.learning.summary(
+                msg.get("room_id"), compact=msg.get("compact", False), visible=visible
+            ),
+        )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL, update)
     connection.send_result(msg["id"])
