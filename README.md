@@ -48,7 +48,7 @@ L’ancienne avance fixe par pièce disparaît. Depuis la **1.3.0-dev.15**, le [
 
 Les autres utilisateurs de Home Assistant ouvrent directement la **Vue d’ensemble**. Ils voient les pièces dont ils peuvent lire le thermostat, les mesures disponibles, la frise du jour et le prochain changement. Les boutons **−** et **+** et l’interrupteur **Auto / Manuel** restent disponibles si le compte peut piloter le thermostat et l’interrupteur de suivi de la pièce. Un compte en lecture seule peut consulter les valeurs.
 
-Tous les comptes, y compris ceux en lecture seule, ont accès à **Analyse** pour les pièces autorisées. Les courbes et le journal utilisent les entités lisibles dans Home Assistant. La consultation de l’apprentissage nécessite aussi l’accès aux sondes et aux contacts utilisés par le modèle.
+Tous les comptes, y compris ceux en lecture seule, ont accès à **Analyse** pour les pièces autorisées. Les courbes et les explications des décisions utilisent les entités lisibles dans Home Assistant. La consultation de l’apprentissage nécessite aussi l’accès aux sondes et aux contacts utilisés par le modèle.
 
 Pour les comptes non administrateurs, la flèche en haut à gauche de **Vue d’ensemble** et d’**Analyse** permet de revenir à la page précédente de Home Assistant. Les administrateurs conservent le menu habituel.
 
@@ -286,15 +286,17 @@ Adaptez les identifiants aux entités de votre installation. Sans défaut, `erro
 
 Dans **Analyse → Toutes les pièces**, choisissez les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. Plus les traits de l’onde sont hauts, plus il y a de pièces en chauffe simultanément. Faites glisser le curseur pour voir lesquelles chauffaient à cet instant. **Pic** sélectionne le premier instant où ce maximum a été atteint, même si la chauffe a été très brève. Touchez l’horloge à droite pour revenir à maintenant.
 
-Chaque tuile conserve le temps de chauffe de la période sélectionnée. Le petit repère sur la frise suit le curseur de l’onde. L’orange indique la chauffe, le gris le repos et les hachures les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage. Touchez l’icône de la pièce pour consulter l’état de l’apprentissage.
+Chaque tuile conserve le temps de chauffe de la période sélectionnée. Le petit repère sur la frise suit le curseur de l’onde. L’orange indique la chauffe, le gris le repos et les hachures les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage. Le compteur **Apprentissage** ouvre la liste des pièces avec leur état et, le cas échéant, la raison d’une pause. Il disparaît quand toutes les pièces ont terminé leur apprentissage. Une alerte de chauffe insuffisante reste visible sur la pièce concernée.
 
 Sélectionner une pièce puis toucher la date pour ouvrir le calendrier de Home Assistant. Sur écran large, les flèches permettent aussi de changer de jour.
 
 Le graphique, l’onde de chauffe et la frise des profils partagent le même axe horaire. La frise suit les décisions enregistrées, avec les couleurs et les icônes des profils. Toucher une heure du graphique ou un profil pour comprendre la consigne à cet instant. Toucher l’heure en haut du curseur pour revenir au dernier relevé. La durée de chauffe reste le cumul de la journée.
 
-Le **Journal des décisions** regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher **Détail** pour voir les relevés individuels, y compris pendant une interruption.
+La carte sous le graphique explique la consigne à l’heure sélectionnée. Si une règle la modifie, la carte compare la consigne du planning et celle retenue. Touchez un triangle sur la courbe pour consulter le défaut de pilotage correspondant. La prévision marquée **En direct** concerne toujours la situation actuelle.
 
-Les administrateurs peuvent ouvrir **Voir les règles** et déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+Ouvrez **Détail de la décision** pour examiner le relevé sélectionné. Les flèches parcourent les décisions enregistrées de la journée, y compris celles qui ont la même heure et la même minute. Le curseur du graphique suit la sélection. Sur mobile, une frise dans le volet indique la position de la décision dans la journée.
+
+Les administrateurs voient le détail des conditions des règles appliquées et peuvent déplier les autres règles pour savoir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
 
 Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel**, sur une plage libre sans consigne ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
 

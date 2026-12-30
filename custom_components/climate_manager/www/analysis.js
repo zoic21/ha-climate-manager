@@ -36,34 +36,27 @@ function indexAt(points, at) {
   return lo - 1;
 }
 
-// Recorder includes acknowledgements and other attribute updates. Only group
-// the journal, so the chart can still inspect the exact state at any instant.
-function journalEvents(snapshots) {
-  const events = [];
-  const fields = ["source", "plan", "profile", "profile_name", "rule", "strategy",
-    "base_target", "correction", "correction_reason", "target", "contact"];
-  const fault = (s) => s.fault === false ? null : (s.error ?? null);
-  const sameDecision = (a, b) => fields.every((key) => (a[key] ?? null) === (b[key] ?? null));
-  for (const point of snapshots) {
-    const [t, s] = point;
-    let previous = events.at(-1);
-    // At startup a restored thermostat may briefly lack a setpoint. Keep
-    // unresolved gaps, prolonged outages and unrelated faults visible.
-    if (passive(s) && s.actual != null && previous && t - previous[0] <= 120000) {
-      const last = previous[1];
-      if (last.actual == null && sameDecision(s, last) &&
-          (!fault(last) || last.error === "Thermostat ou consigne indisponible")) {
-        events.pop();
-        previous = events.at(-1);
-      }
-    }
-    const prior = previous?.[1];
-    if (!prior || !sameDecision(s, prior) ||
-        (passive(s) && s.actual !== prior.actual) || fault(s) !== fault(prior)) {
-      events.push(point);
-    }
+// The list of rooms and the chart share the same Home Assistant side panel.
+function inspector(panel, ui, signal, title, content, options = {}) {
+  let opener;
+  function dismiss() {
+    panel.inspectionDrawer?.remove();
+    panel.inspectionDrawer = null;
+    if (!signal.aborted && opener?.isConnected) opener.focus({ preventScroll: true });
   }
-  return events;
+  signal.addEventListener("abort", dismiss, { once: true });
+  return () => {
+    if (!panel.inspectionDrawer) {
+      opener = panel.shadowRoot.activeElement;
+      const drawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true, ...options });
+      panel.inspectionDrawer = drawer;
+      drawer.body.classList.add("inspection");
+      drawer.body.append(content);
+    }
+    const drawer = panel.inspectionDrawer;
+    drawer.body.scrollTop = 0;
+    drawer.close.focus({ preventScroll: true });
+  };
 }
 
 // HA creates the ECharts canvas before applying the chart options. Refresh its
@@ -129,7 +122,17 @@ const css = `
 .heat-view .live-time:disabled{color:inherit;cursor:default}
 .heat-caption{gap:4px;margin:20px 4px 11px;flex-wrap:wrap}
 .heat-caption h3{font-size:18px;font-weight:600;letter-spacing:-.3px}
-.learning-total{gap:4px;font-size:14px;color:var(--secondary-text-color);--mdc-icon-size:16px}
+.learning-total{gap:5px;font:inherit;font-size:13px;color:var(--secondary-text-color);--mdc-icon-size:16px;background:none;border:0;padding:0;min-height:44px;margin-block:-8px;cursor:pointer}
+.learning-total[hidden],.heat-view .learning-status[hidden]{display:none}
+.learning-total:hover{color:var(--primary-color)}
+.learning-list button{display:flex;align-items:center;text-align:start;padding:13px 6px;gap:12px;width:100%;border:0;background:none;color:inherit;font:inherit;font-weight:500;cursor:pointer;overflow-wrap:anywhere}
+.learning-list button+button{border-top:1px solid var(--divider-color)}
+.learning-list button:hover{background:var(--secondary-background-color)}
+.learning-list .learning-state{display:flex;align-items:center;gap:5px;font-size:13px;margin-top:3px;--mdc-icon-size:16px;color:var(--secondary-text-color)}
+.learning-list .learning-state strong{font-weight:500}
+.learning-list .learning-state.ready{color:var(--success-color)}
+.learning-list .learning-state:is(.collecting,.warning){color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
+.learning-list small:not(:empty){display:block;font-size:12px;font-weight:400;color:var(--secondary-text-color);margin-top:5px}
 .learning-total strong{font-weight:500;white-space:nowrap}
 .heat-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .heat-view .heat-row{--pad:16px;--size:38px;position:relative;display:grid;gap:0;padding:0}
@@ -150,9 +153,6 @@ const css = `
 .heat-row[data-activity=unknown] .room-name{color:var(--secondary-text-color)}
 .heat-view .learning-status{position:absolute;left:calc(var(--pad) - 7px);top:calc(var(--pad) + var(--size) - 36px);--ha-icon-button-size:44px;width:44px;height:44px;--mdc-icon-size:13px;color:var(--secondary-text-color)}
 .heat-view .learning-status ha-icon{display:grid;place-items:center;transform:translate(-7px,10px);height:20px;width:20px;border-radius:50%;background:var(--card-background-color);border:2px solid var(--card-background-color);box-shadow:inset 0 0 0 9px color-mix(in srgb,currentColor 16%,transparent)}
-.heat-view ha-tooltip{--max-width:min(280px,100vw - 24px)}
-.heat-view ha-tooltip strong{display:block;font-weight:500}
-.heat-view ha-tooltip span{display:block;margin-top:4px;font-weight:400}
 .heat-view .learning-status.warning{color:var(--orange-color,#ff9800)}
 .heat-view .totals{margin-top:auto;align-items:baseline;gap:3px;white-space:nowrap}
 .heat-view .totals strong{font-size:31px;line-height:1;letter-spacing:-.8px;font-weight:600}
@@ -201,7 +201,6 @@ const css = `
  .heat-caption{margin:11px 2px 8px}
  .heat-caption h3{font-size:15px}
  .learning-total{font-size:12px}
- .learning-total .suffix{display:none}
  .heat-view .heat-row{--pad:9px}
  .heat-content{gap:8px}
  .heat-view .heat-track,.heat-view .legend span{height:7px}
@@ -221,13 +220,8 @@ const css = `
  .heat-view .room-name{font-size:13px;column-gap:5px}
  .heat-view .learning-status{left:0}
 }
-.thermal .learning-status{display:flex;gap:5px;align-items:center;line-height:1.4;margin-top:2px}
-.learning-status ha-icon{flex:none}
-.learning-status.ready,.learning-total .ready{color:color-mix(in srgb,var(--success-color) 65%,var(--primary-text-color))}
 .thermal-pause{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:14px;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
 .thermal-pause ha-icon{flex:none;--mdc-icon-size:18px}
-.learning-status.collecting{color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
-
 .inspection{container-type:inline-size}
 .room-analysis{display:grid;align-items:start;gap:12px;container:analysis / inline-size}
 .room-analysis ha-card{--ha-card-border-radius:var(--signature-card-border-radius,20px)}
@@ -241,7 +235,8 @@ const css = `
 .analysis-body .muted,.thermal-pause{font-size:13px}
 .thermal-header,.thermal-eta{display:flex;align-items:center;gap:10px}
 .thermal-header{justify-content:space-between;flex-wrap:wrap;gap:4px}
-.thermal-header .learning-status{font-size:12px;--mdc-icon-size:16px}
+.thermal-header .live-reading{display:flex;align-items:center;gap:5px;color:var(--secondary-text-color);font-size:12px}
+.live-reading:before{content:"";width:7px;height:7px;background:var(--success-color);border-radius:50%}
 .thermal-room{font-size:14px;line-height:1.4;--surface:color-mix(in srgb,var(--primary-text-color) 4%,transparent)}
 .thermal-room strong{font-weight:500}
 .thermal-room small{display:block;font-weight:400}
@@ -346,6 +341,10 @@ const css = `
 .overlays:has(.change:not([hidden])):after{display:block;left:var(--delta);height:calc(var(--step-y,52px) - 22px);border-left:1px dashed #ff8900}
 .step-point{position:absolute;left:var(--delta);top:var(--step-y);width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);background:#f28512;border:1.5px solid var(--card-background-color)}
 .change[hidden]+.step-point{display:none}
+.incident,.reading-pin{position:absolute;transform:translate(-50%,-50%);border-radius:50%}
+.incident{pointer-events:auto;background:none;border:0;padding:0;width:40px;height:40px;color:color-mix(in srgb,var(--orange-color,#ff9800) 72%,var(--primary-text-color));cursor:pointer;--mdc-icon-size:16px}
+.incident ha-icon{display:inline-grid;place-items:center;background:var(--card-background-color);border-radius:50%;width:22px;height:22px;box-shadow:0 0 0 1px currentColor}
+.reading-pin{left:var(--marker);width:7px;height:7px;background:currentColor;border:2px solid var(--card-background-color);box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
 .wave{display:flex;align-items:center;height:32px;position:relative}
 .wave ha-icon{position:absolute;right:calc(100% + 13px);--mdc-icon-size:16px;color:#ff9000}
 .wave .heating{height:100%}
@@ -365,25 +364,47 @@ const css = `
 @container(max-width:170px){.period small{display:none}}
 @container(max-width:80px){.period span{display:none}}
 @container(max-width:19px){.period ha-icon{display:none}}
-.inspection .analysis-body .detail-heading{padding:0;min-height:0}
 .inspection .analysis-body .basis{padding:2px 0}
 .inspection .analysis-body .basis strong{color:color-mix(in srgb,var(--accent) 68%,var(--primary-text-color))}
 .inspection .analysis-body .basis .room-symbol{width:37px;height:37px;border-radius:12px}
 .inspection .analysis-body .proof{padding:0 0 6px;gap:6px;border:0;color:var(--secondary-text-color);--mdc-icon-size:16px}
-.analysis-body .proof.conform ha-icon{color:var(--success-color)}
-.inspection .detail-at{font-size:12px}
-.drawer .detail.inspection{padding:6px 10px 12px}
-.decision-rules>.muted{padding:0 15px 10px}
-.inspection .journal{--ha-row-item-padding-inline:12px;--ha-row-item-padding-block:8px;--ha-row-item-gap:9px}
-.inspection .journal .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
-.inspection .journal ha-list-item-button::part(headline){overflow-wrap:anywhere}
-.inspection .journal time,.inspection .amount{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap;align-self:center}
-.inspection .journal time{margin-inline-start:7px;font-size:13px}
-.inspection ha-list-item-button.current{background:color-mix(in srgb,var(--primary-color) 13%,transparent)}
-.inspection .detail-heading{padding:13px 15px;justify-content:space-between;min-height:53px;flex-wrap:wrap}
-.inspection .detail-heading .paging{display:flex;align-items:center;--ha-icon-button-size:40px}
-.inspection .detail-heading:has(.paging){padding-block:5px}
-.inspection .basis{padding:0 15px 13px;gap:10px}
+.inspection .detail-at{display:flex;align-items:center;gap:4px;--mdc-icon-size:14px;font-size:12px}
+.inspection .explanation>.basis{margin-block:auto}
+.decision-flow{display:flex;align-items:center;gap:8px;--mdc-icon-size:17px;margin-top:auto;padding-top:6px}
+.decision-flow>ha-icon{flex:none;color:var(--secondary-text-color)}
+.decision-chip,.decision-result{display:flex;align-items:center;gap:8px;padding:13px 10px;border-radius:13px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:color-mix(in srgb,var(--accent) 66%,var(--primary-text-color))}
+.decision-chip{flex:1;min-width:0;font-size:13px;font-weight:500;justify-content:center;flex-wrap:wrap}
+.decision-chip>span{overflow-wrap:anywhere}
+.decision-chip strong{font-size:16px;font-weight:600;white-space:nowrap}
+.decision-flow+.muted{line-height:1.55;font-size:14px;padding-block:4px 8px;overflow-wrap:anywhere}
+@container(max-width:390px){
+ .decision-chip{gap:4px;padding:9px 5px}
+ .decision-chip strong{flex-basis:100%;text-align:center;font-size:14px}
+ .decision-flow+.muted{font-size:13px}
+}
+.decision-actions ha-button,.decision-actions ha-button::part(base){width:100%;text-align:start}
+.decision-actions ha-button::part(label){flex:1}
+.drawer .detail.inspection{padding:6px 12px 12px}
+.inspection .amount{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap}
+.decision-nav{display:flex;align-items:center;text-align:center;gap:6px;padding:10px 0 15px}
+.decision-nav strong{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.decision-nav .muted,.decision-result .muted{font-size:12px;margin:3px 0 0}
+.decision-nav ha-icon-button{background:var(--secondary-background-color);border-radius:14px;--ha-icon-button-size:44px}
+.decision-strip{display:none}
+:host([narrow]) .decision-strip:not([hidden]){display:flex;justify-content:space-between;position:relative;margin:0 3px 14px;padding-top:12px;color:var(--secondary-text-color);font-size:11px}
+.decision-strip i{position:absolute;top:0;height:7px;box-shadow:inset -1px 0 var(--card-background-color);border-radius:3px;background:color-mix(in srgb,var(--accent,var(--divider-color)) 78%,var(--card-background-color))}
+.decision-strip:after{content:"";position:absolute;top:-3px;left:var(--marker);height:13px;width:3px;transform:translateX(-50%);background:var(--primary-text-color);border-radius:4px;box-shadow:0 0 0 1px var(--card-background-color)}
+.decision-result{gap:10px;margin-bottom:12px;overflow-wrap:anywhere}
+.decision-result .amount{font-size:21px;font-weight:600}
+.decision-content .muted{overflow-wrap:anywhere}
+.decision-content>.muted{padding:10px 12px}
+.inspection .other-rules{border-top:1px solid var(--divider-color);font-size:14px}
+.inspection .other-rules summary{display:flex;align-items:center;justify-content:space-between;list-style:none;--mdc-icon-size:18px;cursor:pointer;padding:15px 10px;color:var(--secondary-text-color)}
+.inspection .other-rules summary::-webkit-details-marker{display:none}
+.inspection .other-rules[open] summary ha-icon{transform:rotate(180deg)}
+.inspection .other-rules summary:hover{color:var(--primary-color)}
+.inspection .detail-heading{justify-content:space-between;flex-wrap:wrap}
+.inspection .basis{padding:12px 10px;gap:10px;overflow-wrap:anywhere}
 .inspection .basis .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
 .inspection .basis .muted{margin-top:3px}
 .inspection .checks{padding:10px 15px;border-top:1px solid var(--divider-color)}
@@ -399,8 +420,8 @@ const css = `
 .inspection .outcome{--mdc-icon-size:17px;gap:8px}
 .inspection .outcome ha-icon,.inspection .proof ha-icon{flex:none}
 .inspection .skipped{color:var(--secondary-text-color)}
-.inspection .proof{border-top:1px solid var(--divider-color);padding:12px 15px;font-size:13px;gap:9px;--mdc-icon-size:19px}
-.inspection .proof .amount{font-size:15px}
+.inspection .proof{flex-wrap:wrap;overflow-wrap:anywhere;border-top:1px solid var(--divider-color);padding:12px 15px;font-size:13px;gap:9px;--mdc-icon-size:19px}
+.inspection .proof .amount{font-size:13px}
 .inspection .issue{color:var(--warning-color)}
 @container analysis (max-width:710px){
  .inspection .analysis-body>ha-card{padding:13px 14px 3px;gap:8px}
@@ -410,6 +431,7 @@ const css = `
  .inspection .today,.inspection .keys .room-symbol{display:none}
  .inspection .keys{gap:4px;margin-bottom:8px}
  .inspection .keys ha-button+ha-button{border:0}
+ .inspection .keys ha-button:first-child{flex:1.15}
  .inspection .keys ha-button::part(base){padding:4px 2px;gap:0}
  .inspection .keys ha-button::part(start){display:none}
  .metric-name{font-size:11px;gap:3px}
@@ -729,9 +751,9 @@ function showLearning(panel, host, signal, ui, room) {
       tabs.append(tab);
       panels.append(details);
     }
-    const { text, glyph, state, hint } = learningStatus(data);
+    const { text, hint } = learningStatus(data);
     const header = el("div", "thermal-header", title,
-      el("small", "learning-status " + state, icon(glyph), state === "ready" ? "Terminé" : text));
+      el("small", "live-reading", data.loading ? text : "En direct"));
     const { current: forecast, reading } = data;
     const observation = observationNote(data);
     let message = hint && !observation && (data.count || !data.live_heat) ? note(hint) : null;
@@ -759,6 +781,8 @@ function showLearning(panel, host, signal, ui, room) {
     } else if (data.cooling_down) {
       message = note("Retour à la consigne non estimé pour le moment.");
     }
+
+    if (!data.learned && !data.loading && !message && !observation && !data.live_heat) message = note(text);
 
     // Both series use the same zero and scale, even when only one section is open.
     const speeds = [...data.heating, ...data.cooling_by_gap].map((band) => band.rate);
@@ -989,7 +1013,11 @@ function showHeating(panel, host, signal, ui) {
   const classes = ["heating", "resting", "unknown"];
   const buffers = new Map();
   const total = el("strong", "", "Chargement…");
-  const summary = el("div", "learning-total", icon("mdi:check-circle-outline"), "Apprentissage ", total);
+  const list = el("div", "learning-list");
+  const inspect = inspector(panel, ui, signal, "Apprentissage thermique", list);
+  const summary = el("button", "learning-total", "Apprentissage ", total, icon("mdi:chevron-right"));
+  summary.type = "button";
+  summary.onclick = inspect;
   const saved = new Map(panel.saved.rooms.map((r) => [r.id, r]));
   const rows = panel.config.rooms.map((r, i) => {
     const room = saved.get(r.id);
@@ -1008,24 +1036,19 @@ function showHeating(panel, host, signal, ui) {
       line.querySelector(".totals").replaceChildren(note("À enregistrer"));
       return tile;
     }
-    // Keep the learning button outside the room button so tapping it never navigates.
-    const status = iconButton("Chargement…", "history", null);
-    status.id = "learning-" + i;
-    status.hideTitle = true;
+    const status = iconButton(room.name + " · Chauffe insuffisante", "alert", inspect);
+    status.className = "learning-status warning";
     status.hidden = true;
-    const tip = el("ha-tooltip");
-    tip.for = status.id;
-    tip.trigger = "hover click";
-    // Touch can synthesize mouseover and focus just before the click.
-    status.onpointerenter = (event) => {
-      tip.trigger = event.pointerType === "touch" ? "click" : "hover click";
-    };
-    status.addEventListener("focusin", (event) => {
-      if (event.composedPath()[0].matches(":focus-visible")) tip.open = true;
-    });
-    status.onblur = () => { tip.open = false; };
-    buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, tile, room, status, tip });
-    tile.append(status, tip);
+    const label = el("strong", "", "Chargement…"), hint = el("small"), glyph = icon("mdi:history");
+    const entry = el("button", "", symbol(roomIcon(panel.ha, room)),
+      el("span", "spacer", room.name, el("span", "learning-state", glyph, label), hint),
+      icon("mdi:chevron-right"));
+    entry.type = "button";
+    entry.onclick = () => open(i);
+    list.append(entry);
+    buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, tile, room,
+      status, label, hint, glyph });
+    tile.append(status);
     return tile;
   });
   const view = el("div", "heat-view");
@@ -1042,13 +1065,6 @@ function showHeating(panel, host, signal, ui) {
     notice.textContent = "Enregistrez les pièces pour commencer leur historique.";
     return;
   }
-  // WebKit can skip the click used by ha-tooltip to dismiss on non-interactive areas.
-  document.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "touch") return;
-    for (const { status, tip } of buffers.values()) {
-      if (tip.open && !event.composedPath().includes(status)) tip.open = false;
-    }
-  }, { capture: true, signal });
   function updateLabel({ line, room, learning = "Chargement…", duration, percent, activity }) {
     const stats = duration.textContent === "—" ? null
       : "Chauffe " + duration.textContent + " · " + percent.textContent + " du temps connu";
@@ -1062,21 +1078,17 @@ function showHeating(panel, host, signal, ui) {
       else if (data.loading) loading = true;
       else if (data.learned) learned++;
       const { text, glyph, state, hint } = learningStatus(data);
-      const { status, tip, room } = item;
       const warning = !!data?.slow_heating;
       item.learning = warning ? "Chauffe insuffisante" : text;
+      item.status.hidden = !warning;
+      item.label.textContent = item.learning;
+      item.label.parentElement.className = "learning-state " + (warning ? "warning" : state);
+      item.glyph.icon = warning ? "mdi:alert" : glyph;
+      item.hint.textContent = observationNote(data) || hint || (warning ? text : "");
       updateLabel(item);
-      status.className = "learning-status " + (warning ? "warning" : state);
-      const label = data?.learned ? text : "Apprentissage · " + text;
-      status.label = room.name + " · " + (warning ? item.learning : label);
-      status.querySelector("ha-icon").icon = warning ? "mdi:alert" : glyph;
-      status.hidden = false;
-      const info = warning ? label : observationNote(data) || hint;
-      tip.replaceChildren(el("strong", "", item.learning), ...(info ? [el("span", "", info)] : []));
     }
-    total.classList.toggle("ready", !missing && !loading && learned > 0);
-    total.replaceChildren(missing ? "Indisponible" : loading ? "Chargement…" : learned + "/" + buffers.size,
-      ...(!missing && !loading ? [el("span", "suffix", buffers.size === 1 ? " pièce" : " pièces")] : []));
+    summary.hidden = learned === buffers.size;
+    total.textContent = missing ? "Indisponible" : loading ? "Chargement…" : learned + "/" + buffers.size;
   }
   panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
   let frame, timer;
@@ -1168,7 +1180,7 @@ function projectDecisions(history, decision, roomId) {
     if (degrees === null && last != null) target.push([t, last]);
     target.push([t, degrees]);
   }
-  return { target, decisions, snapshots, events: journalEvents(snapshots) };
+  return { target, decisions, snapshots };
 }
 
 function projectSeries(history, { room, sensors, humidity, inputs, target, start, until, ui }) {
@@ -1321,6 +1333,8 @@ function describe(c, slot, { states, profile, readings, t }) {
 function renderChecks(context, title, items, codes, slot, variant) {
   const { room, commonRules, s, el, note, icon, profile, temp, button, priority } = context;
   const group = el("div", "checks", el("h3", "", title));
+  const other = el("div", "checks", el("h3", "", title));
+  if (variant) other.dataset.variant = "true";
   items.forEach((item, j) => {
     const code = codes[j],
       held = code === outcome.held || code === outcome.heldUnavailable,
@@ -1399,9 +1413,10 @@ function renderChecks(context, title, items, codes, slot, variant) {
     };
     update();
     trigger.append(result, chevron);
-    group.append(trigger, data);
+    (match || code === outcome.unavailable ? group : other).append(trigger, data);
   });
-  return group;
+  if (group.childElementCount > 1) context.checks.push(group);
+  if (other.childElementCount > 1) context.other.push(other);
 }
 
 export function showAnalysis(panel, room, host, signal, ui) {
@@ -1462,7 +1477,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
       iconButton("Jour précédent", "chevron-left", () => selectDate(dayOffset(date, -1))),
       dateButton, next));
   const graph = el("div", "plot"),
-    journal = el("div", "journal"),
     rules = el("div", "decision-rules"),
     details = el("ha-card", "explanation");
   const body = el("div", "analysis-body");
@@ -1481,24 +1495,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const local = (room.rules || []).filter((rule) => rule.enabled !== false);
   const decision = panel.decisionSensor(room);
   if (decision || panel.admin) body.prepend(details);
-  let opener;
-  function dismiss() {
-    panel.inspectionDrawer?.remove();
-    panel.inspectionDrawer = null;
-    if (!signal.aborted && opener?.isConnected) opener.focus({ preventScroll: true });
-  }
-  function inspect(title, content) {
-    if (!panel.inspectionDrawer) {
-      opener = panel.shadowRoot.activeElement;
-      panel.inspectionDrawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true });
-      panel.inspectionDrawer.body.classList.add("inspection");
-    }
-    const drawer = panel.inspectionDrawer;
-    drawer.setTitle(title);
-    drawer.body.replaceChildren(content);
-    drawer.body.scrollTop = 0;
-    drawer.close.focus({ preventScroll: true });
-  }
+  const inspect = inspector(panel, ui, signal, "Détail de la décision", rules, { sideBySide: true });
   const watched = (info?.entities || []).filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
   const sensors = panel.measurementSensors(room);
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
@@ -1527,10 +1524,19 @@ export function showAnalysis(panel, room, host, signal, ui) {
   };
   const overlays = el("div", "overlays", cursor, change, el("span", "step-point"));
   const plot = el("div", "curves", chart, overlays);
+  const pins = el("div", "data-pins");
+  overlays.append(pins);
   const positionStep = () => {
-    if (change.hidden || !chart.chart || chart.hidden) return;
-    const y = chart.chart.convertToPixel({ yAxisIndex: 0 }, Number(change.dataset.target));
-    if (Number.isFinite(y)) overlays.style.setProperty("--step-y", y + "px");
+    if (!chart.chart || chart.hidden) return;
+    const pixel = (v) => chart.chart.convertToPixel({ yAxisIndex: 0 }, Number(v));
+    if (!change.hidden) {
+      const y = pixel(change.dataset.target);
+      if (Number.isFinite(y)) overlays.style.setProperty("--step-y", y + "px");
+    }
+    for (const pin of pins.children) {
+      const y = pin.dataset.value == null ? 42 : pixel(pin.dataset.value);
+      if (Number.isFinite(y)) pin.style.top = y + "px";
+    }
   };
   chart.addEventListener("chart-setup", () => {
     sharpenChart(chart);
@@ -1539,8 +1545,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }, { signal });
   const wave = el("div", "wave"), ticks = el("div", "ticks"), profiles = el("div", "profiles");
   const tracks = el("div", "tracks", wave, ticks, profiles);
-  let snapshots = [], events = [], series = [], selected = null, page = 0, raw = false, redraw, timer;
-  const pageSize = 7;
+  let snapshots = [], series = [], selected = null, redraw, timer;
   let lastDecision, lastCount, until, slim;
   const percent = (ms) => 100 * ms / (until - start) + "%";
   const onSelect = (stamp) => {
@@ -1555,7 +1560,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const observer = new ResizeObserver(() => {
     if (signal.aborted || !series.length) return;
     if (slim !== (graph.clientWidth < 560)) renderPlot();
-    else paintStrokes(wave);
+    else {
+      paintStrokes(wave);
+      renderPins(selected ?? until, series.filter((s) => !hidden.has(s.id)));
+    }
     if (!chart.hidden && chart.clientWidth && chart.chart) {
       sharpenChart(chart);
       if (chart.chart.getWidth() !== chart.clientWidth || chart.chart.getHeight() !== chart.clientHeight)
@@ -1567,7 +1575,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (signal.aborted) return;
     until = Math.max(start + 1, Math.min(end, Date.now()));
     // Keep decision references stable across ambient sensor updates.
-    if (!target) ({ target, decisions, snapshots, events } = projectDecisions(history, decision, room.id));
+    if (!target) ({ target, decisions, snapshots } = projectDecisions(history, decision, room.id));
     ({ readings, series, heating } = projectSeries(history, {
       room, sensors, humidity, inputs, target, start, until, ui,
     }));
@@ -1599,14 +1607,19 @@ export function showAnalysis(panel, room, host, signal, ui) {
       if (t >= until) break;
       const [label, theme] = s ? identity(s) : [];
       const value = s && setpoint(s);
-      const key = s && JSON.stringify([label, theme, value]);
-      if (last?.key === key) continue;
+      // Changes to the rule or the decoration alone do not start a new period.
+      const key = s && JSON.stringify([passive(s) || s.source === "window" ? s.source : s.profile, label, value]);
+      if (last?.key === key) {
+        last.theme = theme;
+        continue;
+      }
       if (last) last.end = t;
       last = { t, key, label, theme, value, end: until };
       periods.push(last);
     }
     profiles.replaceChildren();
     profiles.hidden = !periods.length;
+
     for (const period of periods) {
       const { t, key, label, theme, value, end } = period;
       const band = el(key ? "button" : "span", key ? "period" : "unknown");
@@ -1619,11 +1632,69 @@ export function showAnalysis(panel, room, host, signal, ui) {
         band.ariaLabel = band.title;
         band.style.setProperty("--accent", theme[1]);
         band.append(icon(theme[0]), el("span", "", label), el("small", "", temp(value)));
-        band.classList.toggle("chosen", selected !== null && stamp >= t && stamp < end);
+        const chosen = selected !== null && stamp >= t && stamp < end;
+        band.classList.toggle("chosen", chosen);
+        band.ariaPressed = chosen;
         band.onclick = () => onSelect(t);
       }
       profiles.append(band);
     }
+    if (rules.isConnected) showStrip(stamp);
+  }
+
+  // The mobile sheet covers the chart. Mirror its scale without duplicating buttons.
+  function showStrip(stamp) {
+    strip.hidden = profiles.hidden;
+    const point = decisions[indexAt(decisions, stamp)];
+    strip.style.setProperty("--marker", percent((point?.[1] ? point[0] : stamp) - start));
+    strip.replaceChildren(el("span", "", "0 h"), el("span", "", time(until)));
+    for (const band of profiles.children) {
+      const segment = el("i");
+      segment.style.cssText = band.style.cssText;
+      strip.append(segment);
+    }
+  }
+
+  function renderPins(stamp, visible) {
+    pins.replaceChildren();
+    if (chart.hidden) return;
+    const hasTarget = visible.some((s) => s.id === "target");
+    const width = tracks.clientWidth;
+    // Keep short faults reachable even when several transitions occupy one pixel.
+    let right = -Infinity;
+    for (let i = 0; i < decisions.length; i++) {
+      const [t, s] = decisions[i];
+      if (!s?.fault || decisions[i - 1]?.[1]?.fault || t > until) continue;
+      const x = (t - start) * width / (until - start);
+      if (x < right) continue;
+      const mark = el("button", "incident", icon("mdi:alert-outline"));
+      mark.type = "button";
+      mark.ariaLabel = mark.title = time(t) + " · " + (s.error || "Défaut de pilotage");
+      mark.style.left = percent(t - start);
+      if (hasTarget && numeric(setpoint(s)) != null) mark.dataset.value = setpoint(s);
+      mark.onclick = () => onSelect(t);
+      pins.append(mark);
+      right = x + 40;
+    }
+    if (selected !== null) {
+      for (const s of visible) {
+        if (s.id !== "target" && s.id !== "temp") continue;
+        const i = indexAt(s.points, stamp);
+        let value = s.points[i]?.[1];
+        if (value == null) continue;
+        // The temperature line is linear, whereas the setpoint is a step.
+        const next = s.points[i + 1];
+        if (s.id === "temp" && next && stamp > s.points[i][0]) {
+          if (next[1] == null) continue;
+          value += (next[1] - value) * (stamp - s.points[i][0]) / (next[0] - s.points[i][0]);
+        }
+        const dot = el("span", "reading-pin");
+        dot.dataset.value = value;
+        dot.style.color = s.color;
+        pins.append(dot);
+      }
+    }
+    positionStep();
   }
 
   function renderPlot() {
@@ -1647,6 +1718,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       change.dataset.target = v;
       change.textContent = time(t) + " · " + (delta > 0 ? "+" : "") + temp(Math.round(delta * 100) / 100);
     }
+    renderPins(stamp, visible);
     wave.hidden = !heating.knownMs || hidden.has("heat");
     if (!wave.hidden) drawHeating(wave, heating.spans, { el, icon, time, percent });
     const minutes = (until - start) / 60000;
@@ -1688,10 +1760,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (!decision && !panel.admin) return;
     const point = decisions[indexAt(decisions, stamp)];
     const current = point?.[1] ? point : undefined;
-    if (lastDecision === current && lastCount === decisions.length) return;
+    if (current && lastDecision === current && lastCount === decisions.length) return;
     lastDecision = current;
     lastCount = decisions.length;
-    if (journal.isConnected) renderJournal();
     renderDecision(current);
   }
 
@@ -1703,175 +1774,187 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (s.source === "schedule") return s.profile_name || profile(s.profile);
     return sources[s.source] || "Décision";
   }
-  function arrow(label, prev, action, disabled) {
-    const control = iconButton(label, prev ? "chevron-left" : "chevron-right", action);
-    control.disabled = disabled;
-    return control;
+  const withSeconds = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: panel.zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  const previous = iconButton("Décision précédente", "chevron-left", () => move(-1));
+  const following = iconButton("Décision suivante", "chevron-right", () => move(1));
+  const at = el("strong");
+  at.setAttribute("aria-live", "polite");
+  const navigation = el("div", "decision-nav", previous,
+    el("div", "spacer", at, note(room.name + " · " + dayLabel)), following);
+  const content = el("div", "decision-content");
+  const strip = el("div", "decision-strip");
+  strip.hidden = true;
+  strip.setAttribute("aria-hidden", "true");
+  rules.append(navigation, strip, content);
+  const action = button("Détail de la décision", () => {
+    if (selected === null && lastDecision) onSelect(lastDecision[0]);
+    inspect();
+    panel.inspectionDrawer.card.addEventListener("keydown", navigateDecision);
+    showStrip(selected ?? until);
+    renderDecision(lastDecision);
+  }, "mdi:format-list-checks");
+  action.append(icon("mdi:arrow-right", "end"));
+  const actions = el("footer", "decision-actions", action);
+  function navigateDecision(event) {
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    move(event.key === "ArrowLeft" ? -1 : 1);
   }
-  function renderJournal() {
-    const rows = raw ? snapshots : events;
-    const i = indexAt(rows, selected ?? until);
-    const count = Math.ceil(rows.length / pageSize);
-    page = Math.max(0, Math.min(page, count - 1));
-    const turn = (n) => {
-      page += n;
-      renderJournal();
-    };
-    const pages = count <= 1
-      ? note(rows.length + " entrée" + (rows.length === 1 ? "" : "s"))
-      : el("div", "paging",
-          arrow("Page précédente", true, () => turn(-1), page === 0),
-          note(page + 1 + " / " + count),
-          arrow("Page suivante", false, () => turn(1), page + 1 >= count));
-    const entries = rows.slice(page * pageSize, page * pageSize + pageSize).map(([t, s], n) => {
-      const index = page * pageSize + n;
-      const clock = el("time", "", time(t));
-      clock.slot = "start";
-      const mark = symbol(...identity(s)[1]);
-      mark.slot = "start";
-      const value = el("span", "amount", temp(setpoint(s)));
-      value.slot = "end";
-      const item = el("ha-list-item-button", i === index ? "current" : "",
-        mark, clock, value, icon("mdi:chevron-right", "end"));
-      item.headline = s.contact || name(s);
-      if (!raw) {
-        const before = indexAt(snapshots, t);
-        const after = events[index + 1] ? indexAt(snapshots, events[index + 1][0]) : snapshots.length;
-        if (after > before + 1) item.supportingText = "× " + (after - before);
-      }
-      item.wrapHeadline = true;
-      item.onclick = () => {
-        onSelect(t);
-        inspect("Détail de la décision", rules);
-      };
-      item.setAttribute("aria-label", time(t) + " · " + item.headline + " · " + value.textContent);
-      return item;
-    });
-    const toggle = button(raw ? "Regrouper" : "Détail", () => {
-      raw = !raw;
-      page = Math.floor(Math.max(indexAt(raw ? snapshots : events, selected ?? until), 0) / pageSize);
-      renderJournal();
-    }, raw ? "mdi:format-list-group" : "mdi:format-list-bulleted");
-    journal.replaceChildren(el("div", "detail-heading", toggle, pages), el("ha-list-nav", "", ...entries));
+  function move(direction) {
+    const row = snapshots[indexAt(snapshots, selected ?? until) + (direction < 0 && !lastDecision ? 0 : direction)];
+    if (!row) return;
+    onSelect(row[0]);
+    panel.inspectionDrawer.body.scrollTop = 0;
   }
-  const logs = button("Journal des décisions", () => {
-    page = Math.floor(Math.max(indexAt(raw ? snapshots : events, selected ?? until), 0) / pageSize);
-    renderJournal();
-    inspect("Journal des décisions", journal);
-  }, "mdi:history");
+  function chip(label, theme, value) {
+    const node = el("span", "decision-chip", icon(theme[0]), el("span", "", label),
+      el("strong", "", temp(value)));
+    node.style.setProperty("--accent", theme[1]);
+    return node;
+  }
+  function statusNotes(s) {
+    const messages = [];
+    if (s.source === "disabled" || s.manual) {
+      messages.push(note("Le thermostat conserve sa propre consigne."));
+    } else if (s.source === "prestop" && s.next) {
+      messages.push(note("L’inertie permet d’avancer la baisse prévue à " + time(Date.parse(s.next)) + "."));
+    } else if (s.source === "preheat" && s.preheat) {
+      const p = s.preheat;
+      messages.push(note("Chauffe anticipée" +
+        " · " + temp(p.target) + " pour " + time(p.due * 1000) +
+        " · Durée estimée " + Math.round(p.minutes) + " min"));
+    } else if (s.source === "forced") {
+      messages.push(note("Le profil forcé est prioritaire sur le planning et les règles."));
+    }
+    const waiting = (s.source !== "window" && s.contact) ||
+      (s.fault === false && s.error) || (s.pending && "Confirmation en attente");
+    if (s.error && s.fault !== false) messages.push(alertBox(s.error, "warning"));
+    else if (waiting || s.source === "gap" || (!passive(s) && s.target != null && s.actual !== s.target)) {
+      const text = waiting || (s.source === "gap" ? "Aucun ordre transmis"
+        : s.actual == null ? "Consigne du thermostat indisponible" : "Écart de consigne");
+      messages.push(el("div", "proof", icon(waiting ? "mdi:clock-outline" : "mdi:information-outline"),
+        el("span", "spacer", text), s.actual != null && s.actual !== s.target
+          ? el("span", "amount", "Thermostat · " + temp(s.actual)) : null));
+    }
+    return messages;
+  }
   function renderDecision(snapshot) {
+    const i = indexAt(snapshots, selected ?? until);
+    previous.disabled = i < (snapshot ? 1 : 0);
+    following.disabled = i + 1 >= snapshots.length;
     if (!snapshot) {
-      const message = events.length ? "Aucune décision à cette heure."
+      const message = snapshots.length ? "Aucune décision à cette heure."
         : "Aucune décision enregistrée pour cette journée.";
       details.replaceChildren(note(message));
-      rules.replaceChildren(note(message));
-      if (events.length) details.append(logs);
+      if (snapshots.length) details.append(actions);
+      at.textContent = time(selected ?? until);
+      content.replaceChildren(note(message));
       return;
     }
     const [t, s] = snapshot;
     const a = s.analysis;
+    // Do not infer a handover or a confirmation across a Recorder outage.
+    const prior = decisions[indexAt(decisions, t) - 1]?.[1];
+    const handover = s.source === "schedule" && !s.rule && prior?.rule &&
+      (prior.source === "rule" || prior.source === "common");
+    const confirmed = prior?.pending && !s.pending && !s.error && !passive(s) &&
+      s.target != null && prior.target === s.target && s.target === s.actual;
     const paused = s.source === "disabled";
     const title = passive(s)
       ? s.manual ? "Pilotage manuel" : sources[s.source]
       : s.target == null ? "Décision en attente" : "Pourquoi " + temp(s.target) + " ?";
     const planned = a?.planned_name || (a?.slot == null ? "Plage libre"
       : typeof a.slot === "number" ? "Fixe" : profile(a.slot));
-    const context = [
-      a?.common_name || (a?.base?.[0] !== "schedule" ? sources[a?.base?.[0]] : a?.present ? "Présent" : null),
-      a?.closed ? "Fenêtre fermée" : null,
-      s.source === "window" ? s.contact || "Fenêtre ouverte" : null,
-      s.source === "forced" ? name(s) : null,
-    ].filter(Boolean);
-    const basis = el(
-      "div",
-      "basis",
-      symbol("mdi:calendar-clock", profileTheme(planned, room.profiles?.[a?.slot])[1]),
-      el(
-        "div",
-        "spacer",
-        s.plan || "Planning",
-        a ? " · " + planned + (a.slot == null && a.planned != null ? " par défaut" : "") : "",
-        context.length ? note(context.join(" · ")) : null,
-      ),
-      a?.planned != null ? el("span", "amount", temp(a.planned)) : null,
-    );
     const heading = el("div", "detail-heading", el("h2", "", title),
-      el("span", "muted detail-at", t === start ? "En début de journée" : "Décision de " + time(t)));
+      el("span", "muted detail-at", icon("mdi:clock-outline"),
+        t === start ? "Début de journée" : "Décision de " + time(t)));
     const [label, theme] = identity(s);
-    const subtitle = [
-      s.plan ? "Planning " + s.plan : sources[s.source],
-      s.source === "gap" ? planned : null,
-      s.rule && s.rule !== label ? s.rule : null,
-      ...context,
-    ].filter((v, i, all) => v && v !== label && all.indexOf(v) === i);
+    const plan = s.plan ? "Planning " + s.plan : "Planning";
+    const rule = ["rule", "common"].includes(s.source) && s.rule;
+    const before = profileTheme(planned, room.profiles?.[a?.slot]);
+    const transition = rule && a?.planned != null && s.target != null &&
+      (a.planned !== s.target || planned !== label);
+    const origin = rule ? "Règle « " + rule + " »"
+      : s.source === "schedule" ? s.rule || plan
+      : s.source === "window" ? s.contact
+      : s.source === "gap" ? planned : sources[s.source];
     const summary = el("div", "basis", symbol(...theme), el("div", "spacer",
-      el("strong", "", label), subtitle.length ? note(subtitle.join(" · ")) : null));
+      el("strong", "", label), origin && origin !== label ? note(origin) : null),
+      passive(s) && s.actual != null ? el("span", "amount", temp(s.actual)) : null);
     summary.style.setProperty("--accent", theme[1]);
-    const body = [heading, summary];
-    const checks = [basis];
-    if (paused || s.manual) {
-      body.push(note("Le thermostat conserve sa propre consigne."));
-    } else if (s.source === "prestop" && s.next) {
-      body.push(note("L’inertie permet d’avancer la baisse prévue à " + time(Date.parse(s.next)) + "."));
-    } else if (s.source === "preheat" && s.preheat) {
-      const p = s.preheat;
-      body.push(note("Chauffe anticipée" +
-        " · " + temp(p.target) + " pour " + time(p.due * 1000) +
-        " · Durée estimée " + Math.round(p.minutes) + " min"));
-    } else if (s.source === "forced") {
-      body.push(note("Le profil forcé est prioritaire sur le planning et les règles."));
-    } else if (panel.admin && a && (a.definition === info?.definition || (!a.common && a.definition === info?.local_definition))) {
-      const proof = { ...ui, states: panel.ha.states, readings, room, commonRules: panel.saved.common_rules, t, s };
-      if (room.plans.length > 1)
-        checks.push(renderChecks(proof, "Variantes", room.plans.slice(1), a.variants, a.standard, true));
+    const body = [heading, transition
+      ? el("div", "decision-flow", chip(planned, before, a.planned),
+        icon("mdi:arrow-right"), chip(label, theme, s.target))
+      : summary];
+
+    // Only explain conditions against the definition that was recorded then.
+    const matches = panel.admin && a && (a.definition === info?.definition ||
+      (!a.common && a.definition === info?.local_definition));
+    const explanation = { ...ui, states: panel.ha.states, readings, room,
+      commonRules: panel.saved.common_rules, t, s, checks: [], other: [] };
+    if (transition) {
+      const localRule = s.source === "rule";
+      const codes = localRule ? a.rules : a.common;
+      const j = codes?.findIndex((code) => [outcome.match, outcome.held, outcome.heldUnavailable].includes(code));
+      const item = matches && (localRule ? local : common)[j];
+      const conditions = item ? [item.conditions].flat().filter((c) => c.enabled !== false) : [];
+      const held = codes?.[j] === outcome.held || codes?.[j] === outcome.heldUnavailable;
+      const cause = conditions.length === 1 ? conditions[0] : null;
+      const state = cause?.condition === "state" && !cause.attribute && !cause.alias &&
+        typeof cause.entity_id === "string" && cause.entity_id.startsWith("switch.");
+      const reason = state && cause.state === "on" ? " car l’interrupteur est allumé"
+        : state && cause.state === "off" ? " car l’interrupteur est éteint"
+        : cause ? " (" + describe(cause, a.slot, explanation) + ")" : "";
+      body.push(note("La règle « " + rule + " » " + (held
+        ? "reste active jusqu’à la fin de sa durée minimale."
+        : "remplace la consigne du planning" + (s.plan ? " " + s.plan : "") + reason + ".")));
+    }
+    if (handover) {
+      body.push(note("Le planning prend le relais de la règle « " + prior.rule + " »." +
+        (s.target != null && s.target === prior.target ? " La consigne reste à " + temp(s.target) + "." : "")));
+    }
+    details.replaceChildren(...body, ...statusNotes(s), actions);
+    if (!rules.isConnected) return;
+
+    const sameSecond = (point) => point && Math.floor(point[0] / 1000) === Math.floor(t / 1000);
+    at.textContent = withSeconds.format(t) + (sameSecond(snapshots[i-1]) || sameSecond(snapshots[i+1])
+      ? "," + String(t % 1000).padStart(3, "0") : "");
+    const eventLabel = confirmed ? "Confirmation du thermostat" : handover ? "Reprise du planning" : origin;
+    const result = el("div", "decision-result", symbol(...theme),
+      el("div", "spacer", el("strong", "", label), eventLabel && eventLabel !== label ? note(eventLabel) : null),
+      el("strong", "amount", temp(setpoint(s))));
+    result.style.setProperty("--accent", theme[1]);
+    const { checks, other } = explanation;
+    if (a) checks.push(el("div", "basis", symbol("mdi:calendar-clock", before[1]),
+      el("div", "spacer", plan, note(planned + (a.slot == null && a.planned != null ? " par défaut" : ""))),
+      a.planned != null ? el("span", "amount", temp(a.planned)) : null));
+    if (matches && !paused && !s.manual && s.source !== "forced") {
+      if (room.plans.length > 1 && a.variants)
+        renderChecks(explanation, "Variantes", room.plans.slice(1), a.variants, a.standard, true);
       if (a.base && a.common?.length && common.length)
-        checks.push(renderChecks(proof, "Règles communes", common, a.common, a.slot, false));
+        renderChecks(explanation, "Règles communes", common, a.common, a.slot, false);
       if (a.base && local.length && a.rules?.length)
-        checks.push(renderChecks(proof, "Règles par ordre de priorité", local, a.rules, a.slot, false));
-      if (a.base && (!a.common || !common.length) && !local.length)
-        checks.push(el("div", "checks", note(sources[s.source] || name(s))));
-    } else if (panel.admin)
-      checks.push(
-        el(
-          "div",
-          "checks",
-          note(
-            name(s) +
-              " · " +
-              (a
-                ? "Configuration modifiée depuis cette décision."
-                : "Détail des conditions non enregistré."),
-          ),
-        ),
-      );
-    const ok = s.actual != null && s.actual === s.target;
-    const checking = s.source !== "window" && s.contact;
-    const waiting = checking || (s.fault === false && s.error) ||
-      (s.pending && "Confirmation en attente");
-    const verdict = paused || s.source === "gap"
-      ? "Aucun ordre transmis"
-      : s.manual
-        ? "Suivi suspendu"
-        : waiting || (ok ? "Consigne conforme" : "Écart de consigne");
-    if (s.error && s.fault !== false) body.push(alertBox(s.error, "warning"));
-    const proof = el("div", "proof",
-      icon(passive(s) ? "mdi:information-outline" : waiting ? "mdi:clock-outline"
-        : ok ? "mdi:check" : "mdi:alert-outline"),
-      el("div", "spacer", verdict, note("Consigne relevée")),
-      el("span", "amount", temp(s.actual)));
-    const simple = ok && !waiting && !s.error && s.source === "schedule" && !s.rule;
-    const result = simple
-      ? el("div", "proof conform", icon("mdi:check"), "Aucune règle prioritaire appliquée")
-      : proof.cloneNode(true);
-    const actions = el("footer", "decision-actions",
-      panel.admin ? button("Voir les règles", () => inspect("Détail de la décision", rules), "mdi:format-list-checks") : null,
-      events.length ? logs : null);
-    rules.replaceChildren(el("div", "detail-heading", el("h2", "", title), note(time(t))), ...checks,
-      ...body.slice(2).map((n) => n.cloneNode(true)), proof,
-      button("Journal des décisions", () => logs.click(), "mdi:history"));
-    body.push(result, actions);
-    details.replaceChildren(...body);
+        renderChecks(explanation, "Règles de la pièce", local, a.rules, a.slot, false);
+    } else if (panel.admin && !matches) {
+      checks.push(el("div", "checks", note(a
+        ? "Configuration modifiée depuis cette décision." : "Détail des conditions non enregistré.")));
+    }
+    if (a?.closed || s.source === "window") checks.push(el("div", "basis",
+      symbol(a?.closed ? "mdi:window-closed-variant" : "mdi:window-open-variant"),
+      el("div", "spacer", "Ouvrants", note(a?.closed ? "Fenêtre fermée" : s.contact || "Fenêtre ouverte"))));
+    const count = other.reduce((n, group) => n + group.querySelectorAll(".rule-button").length, 0);
+    const othersLabel = other.some((group) => group.dataset.variant)
+      ? "Autres conditions (" + count + ")"
+      : count + (count > 1 ? " règles non retenues" : " règle non retenue");
+    const more = count ? el("details", "other-rules",
+      el("summary", "", othersLabel, icon("mdi:chevron-down")),
+      ...other) : null;
+    content.replaceChildren(result, ...checks, ...statusNotes(s), more);
   }
+
   function receive({ states }) {
     if (signal.aborted) return;
     for (const [id, rows] of Object.entries(states || {})) {
@@ -1893,7 +1976,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
     "abort",
     () => {
       observer.disconnect();
-      dismiss();
       chart.chart?.off("rendered", positionStep);
       cancelAnimationFrame(redraw);
       clearTimeout(timer);

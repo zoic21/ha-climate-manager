@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.27
+
+**Comprendre une décision directement depuis le graphique**
+
+- Dans **Analyse**, touchez un instant du graphique ou un profil. La carte sous le graphique explique la consigne à cet instant. Si une règle la modifie, vous voyez la valeur prévue et celle retenue. Un triangle signale les défauts de pilotage sur la courbe.
+- **Détail de la décision** remplace les deux raccourcis vers les règles et le journal. Les flèches du volet parcourent chaque décision enregistrée, même quand plusieurs se suivent dans la même minute. Le curseur du graphique suit la sélection.
+- Sur la vue de toutes les pièces, touchez **Apprentissage** pour consulter les états. Le compteur disparaît quand toutes les pièces ont terminé leur apprentissage. Une chauffe insuffisante reste signalée sur la tuile concernée.
+- Sur la fiche du jour, **En direct** distingue la prévision actuelle de la décision consultée dans le passé.
+
 ## 1.3.0-dev.26
 
 **Régler les consignes par pièce ou par groupe**

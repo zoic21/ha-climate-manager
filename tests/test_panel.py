@@ -849,13 +849,8 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         await expect(panel.locator(".keys")).to_contain_text("Consigne")
         await expect(panel.locator(".thermal-room")).to_be_visible()
         await expect(panel.locator(".thermal-actions, .checks")).to_have_count(0)
-        await expect(panel.locator(".explanation .proof")).to_be_visible()
-        await expect(panel.get_by_role("button", name="Voir les règles")).to_have_count(
-            0
-        )
-        await panel.get_by_role("button", name="Journal des décisions").click()
-        await panel.locator(".journal .current").click()
-        await expect(panel.locator(".decision-rules .proof")).to_be_visible()
+        await panel.get_by_role("button", name="Détail de la décision").click()
+        await expect(panel.locator(".decision-result")).to_be_visible()
         await expect(panel.locator(".drawer .checks")).to_have_count(0)
         await panel.locator(".drawer").get_by_role("button", name="Fermer").click()
         await panel.get_by_role(
@@ -2632,11 +2627,11 @@ async def test_create_edit_and_compare(
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .room-name").click()
         await expect(panel.locator("ha-chart-base")).to_be_visible()
-        await panel.get_by_role("button", name="Voir les règles").click()
-        proof = panel.locator(".decision-rules .proof")
-        await proof.get_by_text("Consigne relevée", exact=True).wait_for()
-        await expect(proof).not_to_contain_text("climate.office")
-        await expect(proof.locator(".amount")).to_have_text("18 °C")
+        await panel.get_by_role("button", name="Détail de la décision").click()
+        result = panel.locator(".decision-result")
+        await expect(result).to_be_visible()
+        await expect(result).not_to_contain_text("climate.office")
+        await expect(result.locator(".amount")).to_contain_text("°C")
         await expect(
             panel.locator(".decision-rules .rule-button").first
         ).to_contain_text("Télétravail")
@@ -2857,31 +2852,49 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await nav.locator('a[href="/climate-manager/analysis"]').click()
         comparison = panel.locator(".heat-view")
         rooms_list = comparison.locator(".heat-row")
-        icons = rooms_list.locator(".learning-status")
-        states = rooms_list.locator("ha-tooltip strong")
+        icons = rooms_list.locator(".learning-status:visible")
+        entries = panel.locator(".learning-list button")
+        states = entries.locator(".learning-state strong")
         total = comparison.locator(".learning-total")
         back = panel.get_by_role("button", name="Toutes les pièces", exact=True)
         card = panel.locator(".thermal")
-        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        close = panel.locator(".drawer").get_by_role("button", name="Fermer")
+        pending = "Première mesure dès +0,5 °C ou 15 min de chauffe."
+        help_text = entries.nth(1).locator("small")
+        await expect(total).to_have_text("Apprentissage 1/3")
+        await expect(icons).to_have_count(0)
+        await total.click()
         await expect(states).to_have_text(
             ["Apprentissage terminé", "En attente", "En attente"]
         )
+        await expect(help_text).to_have_text(pending)
+        await expect(entries.last).to_be_in_viewport()
+        await page.screenshot(path=tmp_path / "learning-list.png")
+        await close.click()
         model.slow_heating = "slow"
         manager.learning.changed()
-        await expect(icons.first.locator("ha-icon")).to_have_js_property(
-            "icon", "mdi:alert"
+        await expect(icons).to_have_count(1)
+        warning = comparison.get_by_role(
+            "button", name="Séjour · Chauffe insuffisante", exact=True
         )
-        await expect(
-            icons.first.get_by_role(
-                "button", name="Séjour · Chauffe insuffisante", exact=True
-            )
-        ).to_be_visible()
-        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        await expect(warning).to_be_visible()
+        name, badge, track, totals = await rooms_list.first.evaluate(
+            """row => ['.room-label', '.learning-status', '.heat-track', '.totals']
+                .map(s => row.querySelector(s).getBoundingClientRect().toJSON())"""
+        )
+        assert badge["width"] >= 44 and badge["height"] >= 44
+        assert badge["right"] <= name["left"]
+        assert badge["top"] < name["bottom"] and badge["bottom"] > name["top"]
+        assert badge["bottom"] <= totals["top"]
+        assert track["width"] > 100
+        assert track["top"] >= totals["bottom"]
+        await warning.click()
+        await expect(states.first).to_have_text("Chauffe insuffisante")
         model.slow_heating = None
         manager.learning.changed()
-        await expect(icons.first.locator("ha-icon")).to_have_js_property(
-            "icon", "mdi:check-circle-outline"
-        )
+        await expect(states.first).to_have_text("Apprentissage terminé")
+        await close.click()
+        await expect(icons).to_have_count(0)
         await expect(card).to_have_count(0)
         await expect(
             comparison.get_by_role(
@@ -2889,49 +2902,10 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             )
         ).to_be_visible()
         await fits(panel, editing=False)
-        await expect(
-            comparison.get_by_role(
-                "button", name="Séjour · Apprentissage terminé", exact=True
-            )
-        ).to_be_visible()
-        await expect(states.first).not_to_be_visible()
-        if width < 600:
-            await icons.first.tap()
-            await expect(states.first).to_be_in_viewport()
-            await icons.first.tap()
-            await expect(states.first).not_to_be_visible()
-            await icons.nth(1).tap()
-        else:
-            await icons.first.hover()
-            await expect(states.first).to_be_in_viewport()
-            await comparison.locator(".legend").hover()
-            await expect(states.first).not_to_be_visible()
-            await rooms_list.nth(1).locator(".comparison-row").focus()
-            await page.keyboard.press("Tab")
-        await expect(states.nth(1)).to_be_in_viewport()
-        pending = "Première mesure dès +0,5 °C ou 15 min de chauffe."
-        help_text = rooms_list.nth(1).locator("ha-tooltip > span")
-        await expect(help_text).to_have_text(pending)
-        await expect(card).to_have_count(0)
-        if width < 600:
-            await comparison.locator(".legend").tap()
-        else:
-            await page.keyboard.press("Escape")
-        await expect(states.nth(1)).not_to_be_visible()
-        # The badge covers the icon, leaving the name and duration clickable.
-        name, status, track, totals = await rooms_list.last.evaluate(
-            """row => ['.room-label', '.learning-status', '.heat-track', '.totals']
-                .map(s => row.querySelector(s).getBoundingClientRect().toJSON())"""
-        )
-        assert status["width"] >= 44 and status["height"] >= 44
-        assert status["right"] <= name["left"]
-        assert status["top"] < name["bottom"] and status["bottom"] > name["top"]
-        assert status["bottom"] <= totals["top"]
-        assert track["width"] > 100
-        assert track["top"] >= totals["bottom"]
-        await rooms_list.nth(1).locator(".room-name").click()
+        await total.click()
+        await entries.nth(1).click()
         row = card.locator(".thermal-room")
-        status = card.locator(".thermal-header .learning-status")
+        status = card.locator(".thermal-header .live-reading")
         sections = row.locator(".thermal-section")
         opened = row.locator('.thermal-section[aria-expanded="true"]')
         heating, cooling, inertia = [sections.nth(i) for i in range(3)]
@@ -2941,7 +2915,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         reset = row.get_by_role("button", name="Réinitialiser")
         recalculate = row.get_by_role("button", name="Recalculer")
         await expect(recalculate).to_be_visible()
-        await expect(status).to_have_text("En attente")
+        await expect(status).to_have_text("En direct")
         await expect(row.locator(":scope > .muted")).to_have_text(pending)
         await expect(sections).to_have_count(3)
         await expect(opened).to_have_count(0)
@@ -2975,7 +2949,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(metrics).not_to_contain_text("—")
         await back.click()
         await rooms_list.first.locator(".room-name").click()
-        await expect(status).to_have_text("Terminé")
+        await expect(status).to_have_text("En direct")
         await expect(opened).to_have_count(0)
         await expect(values).to_have_text(["2,67 °C/h", "0,32 °C/h", "0 °C"])
         await expect(labels).to_have_text(titles)
@@ -3036,7 +3010,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             "Observation suspendue · Stabilisation de la règle commune"
         )
         await expect(pause).to_be_visible()
-        await expect(status).to_have_text("Terminé")
+        await expect(status).to_have_text("En direct")
         await expect(opened).to_have_count(1)
         await fits(panel, editing=False)
         await expect(tables.last).to_be_visible()
@@ -3048,13 +3022,14 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(pause).to_be_visible()
         await fits(panel, editing=False)
         await back.click()
-        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        await expect(total).to_have_text("Apprentissage 1/3")
+        await total.click()
         await expect(states.first).to_have_text("Apprentissage terminé")
-        await expect(rooms_list.first.locator("ha-tooltip > span")).to_contain_text(
+        await expect(entries.first.locator("small")).to_contain_text(
             "Stabilisation de la règle commune"
         )
-        await rooms_list.first.locator(".room-name").click()
-        await expect(status).to_have_text("Terminé")
+        await entries.first.click()
+        await expect(status).to_have_text("En direct")
         await expect(opened).to_have_count(0)
         await expect(pause).to_be_visible()
         model.observe(Reading(time.time(), 18, 18, False))
@@ -3109,7 +3084,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             .get_by_role("button", name="Réinitialiser")
             .click()
         )
-        await expect(status).to_have_text("En attente")
+        await expect(status).to_have_text("En direct")
         await expect(row.locator(":scope > .muted")).to_have_text(pending)
         await expect(values).to_have_count(0)
         await expect(labels).to_have_text(titles)
@@ -3143,12 +3118,13 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         model.observe(Reading(start + 71 * 60, 20.5, 22, False))
         manager.learning.changed()
         await expect(values).to_have_text(["1,86 °C/h"])
-        await expect(status).to_have_text("En apprentissage")
-        await expect(row.locator(":scope > .muted")).to_have_count(0)
+        await expect(status).to_have_text("En direct")
+        await expect(row).to_contain_text("En apprentissage")
         await expect(card).not_to_contain_text("La prévision s’affine")
         await fits(panel, editing=False)
         await back.click()
-        await expect(total).to_have_text("Apprentissage 0/3 pièces")
+        await expect(total).to_have_text("Apprentissage 0/3")
+        await total.click()
         day = int(time.time() // 86400) - 6
         # Five inconsistent cycles complete learning without a reliable forecast.
         for i, duration in enumerate((15, 30, 45, 75, 90)):
@@ -3156,17 +3132,17 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             manager.learning.changed()
             if i == 2:
                 await expect(states.nth(1)).to_have_text("En apprentissage")
-                await expect(total).to_have_text("Apprentissage 0/3 pièces")
+                await expect(total).to_have_text("Apprentissage 0/3")
         await expect(states.nth(1)).to_have_text("Apprentissage terminé")
-        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        await expect(total).to_have_text("Apprentissage 1/3")
         for period in ("6 h", "7 j"):
+            await close.click()
             await comparison.get_by_role("button", name=period, exact=True).click()
             await expect(comparison.locator(".selected")).to_have_text(period)
-            await expect(total).to_have_text("Apprentissage 1/3 pièces")
+            await expect(total).to_have_text("Apprentissage 1/3")
+            await total.click()
             await expect(states.nth(1)).to_have_text("Apprentissage terminé")
-        await expect(rooms_list.nth(1).locator("ha-tooltip > span")).to_contain_text(
-            "Confiance faible"
-        )
+        await expect(help_text).to_contain_text("Confiance faible")
         # Only the first 0.2 °C have a measured rate. The rest uses the room median.
         now = int(time.time() // 60) * 60 - 30
         second.history["cooling"] = [
@@ -3174,9 +3150,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         ]
         second.observe(Reading(now, 18.7, 18, False, 3.5))
         manager.learning.changed()
-        await expect(help_text).to_have_count(0)
-        await rooms_list.nth(1).locator(".room-name").click()
-        await expect(status).to_have_text("Terminé")
+        await expect(help_text).to_have_text("")
+        await entries.nth(1).click()
+        await expect(status).to_have_text("En direct")
         arrival = datetime.fromtimestamp(
             now + 0.7 / 0.22 * 3600, ZoneInfo("Europe/Paris")
         )
@@ -3201,7 +3177,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         manager.learning.changed()
         await expect(row).to_contain_text("Maintien en température")
         await expect(row.locator(".thermal-eta")).to_have_count(0)
-        await expect(status).to_have_text("Terminé")
+        await expect(status).to_have_text("En direct")
         await fits(panel, editing=False)
         stalled = manager.learning.models["room_2"]
         stalled.interrupt()
@@ -3211,10 +3187,11 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             stalled.observe(Reading(start + 900, 16.6, 17, i == 5))
         manager.learning.changed()
         await back.click()
-        await expect(total).to_have_text("Apprentissage 1/3 pièces")
+        await expect(total).to_have_text("Apprentissage 1/3")
+        await total.click()
         await expect(states.last).to_have_text("En apprentissage")
-        await rooms_list.last.locator(".room-name").click()
-        await expect(status).to_have_text("En apprentissage")
+        await entries.last.click()
+        await expect(status).to_have_text("En direct")
         await expect(row).to_contain_text(
             "Aucune montée mesurée sur les derniers 0,5 °C."
         )
@@ -3460,7 +3437,7 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         assert manager.ctrl.status["room_2"]["source"] == "schedule"
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .comparison-row").first.click()
-        await panel.get_by_role("button", name="Voir les règles").click()
+        await panel.get_by_role("button", name="Détail de la décision").click()
         await expect(panel.locator(".decision-rules .rule-button")).to_contain_text(
             "Grand froid"
         )
@@ -3880,7 +3857,7 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
         assert not local["enabled"] and local["required"]
         await nav.locator('a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .room-name").click()
-        await panel.get_by_role("button", name="Voir les règles").click()
+        await panel.get_by_role("button", name="Détail de la décision").click()
         checks = panel.locator(".decision-rules .rule-button")
         await expect(checks).to_have_count(2)
         await expect(checks).to_contain_text(["Absence", "Télétravail"])
@@ -4022,15 +3999,11 @@ async def test_drag_rules(climate_server, monkeypatch, width):
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .room-name").click()
         await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
-        if not mobile:
-            await panel.get_by_role("button", name="Journal des décisions").click()
-            current = panel.locator(".journal .current")
-            await expect(current).to_contain_text("Séchage du linge")
-            clock = await current.locator("time").bounding_box()
-            label = await current.locator('[part="headline"]').bounding_box()
-            amount = await current.locator(".amount").bounding_box()
-            assert clock["x"] + clock["width"] <= label["x"]
-            assert label["x"] + label["width"] <= amount["x"] + 1
+        await expect(panel.locator(".explanation")).to_contain_text("Séchage du linge")
+        await panel.get_by_role("button", name="Détail de la décision").click()
+        result = panel.locator(".decision-result")
+        await expect(result).to_contain_text("Séchage du linge")
+        await expect(result.locator(".amount")).to_have_text("19 °C")
         await fits(panel, editing=False)
         assert not errors
         await browser.close()

@@ -14,6 +14,7 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.websocket_api import commands
 from homeassistant.util import dt as dt_util
 from playwright.async_api import async_playwright, expect
+from test_learning import rise
 from test_panel import fits, open_panel, open_room
 
 
@@ -262,7 +263,8 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
     record(sensor, "schedule", opening, 400)
     record(sensor, "schedule", idle, 401)
     record("sensor.humidity_0", "66", humidity, 559)
-    record(sensor, "rule", applied, 560)
+    record(sensor, "rule", dict(applied, pending=True), 560)
+    record(sensor, "rule", dict(applied, pending=False, actual=19), 560.5)
     record("sensor.humidity_0", "50", humidity, 639)
     record(sensor, "schedule", dict(idle, pending=True, actual=19), 640)
     record(sensor, "schedule", dict(idle, pending=False, actual=18), 641)
@@ -372,7 +374,10 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         rows = panel.locator(".heat-view .comparison-row")
         await expect(rows).to_have_count(len(rooms))
         await expect(rows.first.locator(".heat-track span").first).to_be_attached()
-        await expect(panel.locator(".heat-row .learning-status").first).to_be_visible()
+        await expect(panel.locator(".learning-total")).to_contain_text("0/")
+        await expect(panel.locator(".heat-row .learning-status:visible")).to_have_count(
+            0
+        )
         assert any(
             isinstance(msg, dict)
             and msg.get("type") == "climate_manager/learning"
@@ -440,27 +445,44 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         )
         await page.wait_for_timeout(350)
         await page.screenshot(path=tmp_path / "history.png")
-        journal = panel.locator(".explanation").get_by_role(
-            "button", name="Journal des décisions"
-        )
+        why = panel.locator(".explanation")
+        detail = why.get_by_role("button", name="Détail de la décision")
         close = panel.locator(".drawer").get_by_role("button", name="Fermer")
-        entries = panel.locator(".journal ha-list-item-button")
-        await journal.click()
-        await expect(entries).to_have_count(2)
-        await panel.get_by_role("button", name="Détail", exact=True).click()
-        await expect(entries).to_have_count(7)
-        await panel.get_by_role("button", name="Regrouper").click()
-        await expect(entries).to_have_count(2)
+        drawer = panel.locator(".decision-rules")
+        previous = drawer.get_by_role("button", name="Décision précédente")
+        following = drawer.get_by_role("button", name="Décision suivante")
+        clock = drawer.locator(".decision-nav strong")
+        await expect(why).not_to_contain_text("Journal des décisions")
+        await expect(why).not_to_contain_text("Voir les règles")
+        await expect(why.locator(".proof")).to_have_count(0)
+        full_width = (await chart.bounding_box())["width"]
+        await detail.click()
+        if width >= 600:
+            plot = await chart.bounding_box()
+            side = await panel.locator(".drawer").bounding_box()
+            assert plot["x"] + plot["width"] < side["x"]
+            assert plot["width"] < full_width
+        await expect(drawer).not_to_contain_text("Consigne conforme")
+        await expect(drawer).not_to_contain_text("Consigne relevée")
+        await expect(following).to_be_disabled()
+        await previous.click()
+        await expect(clock).to_have_text("10:40:00")
+        await expect(drawer).to_contain_text("Confirmation en attente")
+        await expect(panel.locator(".cursor")).to_have_text("10:40")
+        await following.click()
+        await expect(clock).to_have_text("10:41:00")
         await close.click()
-        await expect(panel.locator(".proof")).to_contain_text(
-            "Aucune règle prioritaire appliquée"
-        )
-        await panel.get_by_role("button", name="Voir les règles").click()
-        proof = panel.locator(".decision-rules .proof")
-        await expect(proof).to_contain_text("Consigne conforme")
-        await expect(proof).to_contain_text("Consigne relevée")
-        await expect(proof).not_to_contain_text("climate.")
+        assert (await chart.bounding_box())["width"] == full_width
+        await panel.locator(".cursor").click()
+        await panel.locator(".incident").first.click()
+        await expect(why).to_contain_text("Thermostat ou consigne indisponible")
+        await detail.click()
+        await expect(clock).to_have_text("05:11:00")
+        await previous.click()
+        await expect(previous).to_be_disabled()
+        await expect(clock).to_have_text("05:10:00")
         await close.click()
+        await panel.locator(".cursor").click()
         print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
         assert len(streams()) == 4
         query = streams()[-1]
@@ -519,14 +541,14 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
             }""",
             (start + timedelta(minutes=560)).timestamp() * 1000,
         ) == ["09:20", "09:20"]
-        # A grouped row never replaces the raw reading under the chart cursor.
+        # Consecutive snapshots with the same profile remain individually accessible.
         for minute, message, value in [
             (310, "Pilotage manuel", "20,5 °C"),
             (311, "Thermostat ou consigne indisponible", "—"),
             (315, "Pilotage manuel", "21 °C"),
             (400, "Ouverture · Baie du séjour", "18 °C"),
             (640, "Confirmation en attente", "18 °C"),
-            (641, "Aucune règle prioritaire appliquée", "18 °C"),
+            (641, "Pourquoi 18 °C", "18 °C"),
         ]:
             await chart.evaluate(
                 """(el, start) => el.dispatchEvent(new CustomEvent("chart-select",
@@ -535,28 +557,47 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
             )
             await expect(panel.locator(".explanation")).to_contain_text(message)
             await expect(target).to_contain_text(value)
+            if minute == 640:
+                await expect(why).to_contain_text("prend le relais")
             if minute == 400:
-                await journal.click()
-                await expect(entries).to_have_count(7)
-                await expect(
-                    entries.filter(has_text="Manuel").locator(".amount")
-                ).to_have_text(["20,5 °C", "21 °C", "—", "20,5 °C"])
-                await expect(
-                    entries.filter(has_text=message).locator(".amount")
-                ).to_have_text("18 °C")
+                await detail.click()
+                await expect(drawer).to_contain_text(message)
                 await close.click()
         await fits(panel, editing=False)
-        await journal.click()
-        await entries.filter(has_text="Séchage").click()
+        await detail.click()
+        await previous.click()
+        await previous.click()
+        await expect(clock).to_have_text("09:20:30")
+        await expect(drawer.locator(".decision-result")).to_contain_text(
+            "Confirmation du thermostat"
+        )
+        await previous.focus()
+        await page.keyboard.press("ArrowLeft")
+        await expect(clock).to_have_text("09:20:00")
+        strip = drawer.locator(".decision-strip")
+        if width < 600:
+            await expect(strip).to_be_visible()
+            marker = await strip.evaluate(
+                'el => parseFloat(el.style.getPropertyValue("--marker"))'
+            )
+            assert marker == pytest.approx(560 / 14.4)
+        else:
+            await expect(strip).to_be_hidden()
+        await expect(panel.locator(".cursor")).to_have_text("09:20")
+        await expect(why.locator(".decision-flow")).to_contain_text("18 °C")
+        await expect(why.locator(".decision-flow")).to_contain_text("19 °C")
+        await expect(why).to_contain_text("Séchage")
+        await page.screenshot(path=tmp_path / "rule-decision.png")
         await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
-        await expect(panel.locator(".rule-info").last).to_contain_text(
+        await expect(panel.locator(".rule-info").first).to_contain_text(
             "Humidité 66 % > 60"
         )
-        await expect(panel.locator(".rule-info").last).to_contain_text(
+        await expect(panel.locator(".rule-info").first).to_contain_text(
             "Créneau Éco actif"
         )
-        await panel.locator(".rule-button").first.click()
-        await expect(panel.locator(".rule-info").first).to_be_visible()
+        await drawer.locator(".other-rules summary").click()
+        await drawer.locator(".other-rules .rule-button").first.click()
+        await expect(drawer.locator(".other-rules .rule-info").first).to_be_visible()
         await fits(panel, editing=False)
         await close.click()
         humidity_button = panel.get_by_role("button", name="Humidité · 66 %")
@@ -668,7 +709,7 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
                 target=value,
                 actual=value,
                 pending=False,
-                profile_style=None,
+                profile_style={"color": "#e87823"} if minute == 813 else None,
                 command=minute,
             ),
             timestamp=(start + timedelta(minutes=minute)).timestamp(),
@@ -816,8 +857,8 @@ async def test_resume_analysis(climate_server, monkeypatch):
         )
         panel = await open_panel(page, hass, url, path="/analysis")
         await panel.get_by_role("button", name="6 h", exact=True).click()
-        learning = panel.locator(".heat-view .learning-status")
-        hint = panel.locator(".heat-view ha-tooltip strong")
+        learning = panel.locator(".heat-view .learning-total")
+        hint = learning.locator("strong")
         history = panel.locator(".heat-track span").first
         await expect(learning).to_be_visible()
         await expect(history).to_be_attached()
@@ -825,7 +866,8 @@ async def test_resume_analysis(climate_server, monkeypatch):
         # Remount the panel and drop the socket before its get can resolve.
         # The second interruption happens with all subscriptions already active.
         for remount in (True, False):
-            previous = await hint.element_handle()
+            await expect(hint).to_have_text("0/1")
+            previous = await hint.evaluate_handle("el => el.firstChild")
             await panel.evaluate(
                 """(el, remount) => {
                     const conn = el.ha.connection;
@@ -838,7 +880,7 @@ async def test_resume_analysis(climate_server, monkeypatch):
                 }""",
                 remount,
             )
-            # The button stays focusable. Only a fresh learning event replaces its hint.
+            # A fresh learning event replaces the text without moving focus.
             await page.wait_for_function(
                 "el => !el.isConnected", arg=previous, timeout=10000
             )
@@ -855,5 +897,18 @@ async def test_resume_analysis(climate_server, monkeypatch):
             ):
                 assert sent.count(stream) == 1
             frames.clear()
+        model = manager.learning.models["room_0"]
+        model.interrupt()
+        for i in range(7):
+            rise(model, int(dt_util.now().timestamp() // 86400) - 7 + i, 45)
+        manager.learning.changed()
+        await expect(hint).to_have_text("1/1")
+        await expect(learning).to_be_hidden()
+        model.slow_heating = "slow"
+        manager.learning.changed()
+        await panel.locator(".heat-row .learning-status").click()
+        await expect(panel.locator(".learning-list")).to_contain_text(
+            "Chauffe insuffisante"
+        )
         assert not errors
         await browser.close()
