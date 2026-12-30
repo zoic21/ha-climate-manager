@@ -2047,10 +2047,15 @@ async def test_create_edit_and_compare(
         await expect(detail.locator(".timeline")).to_have_attribute(
             "aria-label", "Planning du jour · Standard · Lundi"
         )
-        cursor = await panel.locator("main").evaluate(
-            'el => parseFloat(el.style.getPropertyValue("--now"))'
+        timeline = detail.locator(".timeline")
+        cursor = await timeline.evaluate(
+            'el => parseFloat(getComputedStyle(el).getPropertyValue("--now"))'
         )
         assert cursor == pytest.approx(30 / 14.4)
+        offset, width = await timeline.evaluate("""el => [
+            parseFloat(getComputedStyle(el, "::after").left), el.clientWidth
+        ]""")
+        assert offset == pytest.approx(width * 30 / 1440, abs=1)
         assert not errors
         await browser.close()
 
