@@ -721,6 +721,17 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         await expect(panel.locator(".thermal-room")).to_be_visible()
         await expect(panel.locator(".thermal-actions, .checks")).to_have_count(0)
         await expect(panel.locator(".explanation .proof")).to_be_visible()
+        await expect(panel.get_by_role("button", name="Voir les règles")).to_have_count(
+            0
+        )
+        await panel.get_by_role("button", name="Journal des décisions").click()
+        await panel.locator(".journal .current").click()
+        await expect(panel.locator(".decision-rules .proof")).to_be_visible()
+        await expect(panel.locator(".drawer .checks")).to_have_count(0)
+        await panel.locator(".drawer").get_by_role("button", name="Fermer").click()
+        await panel.get_by_role(
+            "button", name=re.compile("Revenir à la dernière mesure")
+        ).click()
         await panel.locator(".thermal-heating summary").click()
         await manager.ctrl.async_mode(rooms[0]["id"], True)
         await expect(panel.locator(".explanation h2")).to_have_text("Pilotage manuel")
@@ -2431,14 +2442,16 @@ async def test_create_edit_and_compare(
         assert variant["week"][1] == week[1][:1]
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .room-name").click()
-        proof = panel.locator(".proof")
+        await expect(panel.locator("ha-chart-base")).to_be_visible()
+        await panel.get_by_role("button", name="Voir les règles").click()
+        proof = panel.locator(".decision-rules .proof")
         await proof.get_by_text("Consigne relevée", exact=True).wait_for()
         await expect(proof).not_to_contain_text("climate.office")
         await expect(proof.locator(".amount")).to_have_text("18 °C")
-        await expect(panel.locator("ha-chart-base")).to_be_visible()
-        await expect(panel.locator(".explanation .rule-button").first).to_contain_text(
-            "Télétravail"
-        )
+        await expect(
+            panel.locator(".decision-rules .rule-button").first
+        ).to_contain_text("Télétravail")
+        await panel.locator(".drawer").get_by_role("button", name="Fermer").click()
         await fits(panel, editing=False)
         await panel.locator('nav a[href="/climate-manager/config"]').click()
         await fits(panel, editing=False)
@@ -2735,7 +2748,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         ]
         values = row.locator(".thermal-section > summary > strong")
         labels = row.locator(".thermal-section > summary > span")
-        titles = ["Chauffe", "Refroidissement", "Inertie après arrêt"]
+        titles = ["Chauffe", "Refroidissement", "Inertie"]
         reset = row.get_by_role("button", name="Réinitialiser")
         recalculate = row.get_by_role("button", name="Recalculer")
         await expect(recalculate).to_be_visible()
@@ -2773,11 +2786,11 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         await expect(metrics).not_to_contain_text("—")
         await back.click()
         await rooms_list.first.locator(".room-name").click()
-        await expect(status).to_have_text("Apprentissage terminé")
+        await expect(status).to_have_text("Terminé")
         await expect(opened).to_have_count(0)
         await expect(values).to_have_text(["2,67 °C/h", "0,32 °C/h", "0 °C"])
         await expect(labels).to_have_text(titles)
-        await expect(row.locator("summary small")).to_have_count(0)
+        await expect(row.locator("summary small")).to_have_text(["°C/h", "°C/h", "°C"])
         await recalculate.click()
         feedback = row.locator("footer [role=status]")
         await expect(feedback).to_contain_text("Aucun cycle complet à recalculer")
@@ -2818,7 +2831,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             "Observation suspendue · Stabilisation de la règle commune"
         )
         await expect(pause).to_be_visible()
-        await expect(status).to_have_text("Apprentissage terminé")
+        await expect(status).to_have_text("Terminé")
         await expect(opened).to_have_count(2)
         await fits(panel, editing=False)
         await heating.click()
@@ -2834,7 +2847,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
             "Stabilisation de la règle commune"
         )
         await rooms_list.first.locator(".room-name").click()
-        await expect(status).to_have_text("Apprentissage terminé")
+        await expect(status).to_have_text("Terminé")
         await expect(opened).to_have_count(0)
         await expect(pause).to_be_visible()
         model.observe(Reading(time.time(), 18, 18, False))
@@ -2949,7 +2962,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         manager.learning.changed()
         await expect(help_text).to_have_count(0)
         await rooms_list.nth(1).locator(".room-name").click()
-        await expect(status).to_have_text("Apprentissage terminé")
+        await expect(status).to_have_text("Terminé")
         arrival = datetime.fromtimestamp(
             now + 0.7 / 0.22 * 3600, ZoneInfo("Europe/Paris")
         )
@@ -2974,7 +2987,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width):
         manager.learning.changed()
         await expect(row).to_contain_text("Maintien en température")
         await expect(row.locator(".thermal-eta")).to_have_count(0)
-        await expect(status).to_have_text("Apprentissage terminé")
+        await expect(status).to_have_text("Terminé")
         await fits(panel, editing=False)
         stalled = manager.learning.models["room_2"]
         stalled.interrupt()
@@ -3233,12 +3246,14 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         assert manager.ctrl.status["room_2"]["source"] == "schedule"
         await panel.locator('nav a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .comparison-row").first.click()
-        await expect(panel.locator(".explanation .rule-button")).to_contain_text(
+        await panel.get_by_role("button", name="Voir les règles").click()
+        await expect(panel.locator(".decision-rules .rule-button")).to_contain_text(
             "Grand froid"
         )
-        await expect(panel.locator(".explanation .rule-info")).to_contain_text(
+        await expect(panel.locator(".decision-rules .rule-info")).to_contain_text(
             "18 °C → 21 °C"
         )
+        await panel.locator(".drawer").get_by_role("button", name="Fermer").click()
         await panel.locator('nav a[href="/climate-manager/config"]').click()
         await panel.get_by_role("button", name="Grand froid").click()
         await drawer.locator("summary").filter(has_text="Pièces et consignes").click()
@@ -3651,10 +3666,12 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
         assert not local["enabled"] and local["required"]
         await nav.locator('a[href="/climate-manager/analysis"]').click()
         await panel.locator(".heat-view .room-name").click()
-        checks = panel.locator(".explanation .rule-button")
+        await panel.get_by_role("button", name="Voir les règles").click()
+        checks = panel.locator(".decision-rules .rule-button")
         await expect(checks).to_have_count(2)
         await expect(checks).to_contain_text(["Absence", "Télétravail"])
         await expect(checks.locator(".priority")).to_have_text(["2", "2"])
+        await panel.locator(".drawer").get_by_role("button", name="Fermer").click()
         await nav.locator('a[href="/climate-manager/config"]').click()
         switch = panel.get_by_role("switch", name="Activer la règle · Vacances")
         await expect(switch).not_to_be_checked()
@@ -3792,7 +3809,8 @@ async def test_drag_rules(climate_server, monkeypatch, width):
         await panel.locator(".heat-view .room-name").click()
         await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
         if not mobile:
-            current = panel.locator(".room-analysis.live .journal .current")
+            await panel.get_by_role("button", name="Journal des décisions").click()
+            current = panel.locator(".journal .current")
             await expect(current).to_contain_text("Séchage du linge")
             clock = await current.locator("time").bounding_box()
             label = await current.locator('[part="headline"]').bounding_box()

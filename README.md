@@ -277,13 +277,17 @@ Adaptez les identifiants aux entités de votre installation. Sans défaut, `erro
 
 Dans **Analyse**, comparer les périodes de chauffe des pièces sur les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. L’orange indique la chauffe et le gris le repos. Les hachures signalent les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage.
 
-Sélectionner la ligne d’une pièce, puis toucher la date pour ouvrir le calendrier de Home Assistant. Valider le jour choisi avec **OK**. Toucher une heure du graphique ou une entrée du journal pour retrouver le planning, la consigne de départ et les règles évaluées par priorité. Sur mobile, les flèches du journal passent d’une décision à l’autre. Déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
+Sélectionner une pièce puis toucher la date pour ouvrir le calendrier de Home Assistant. Sur écran large, les flèches permettent aussi de changer de jour.
 
-Le journal regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher le graphique permet de consulter les relevés d’origine, y compris pendant cette interruption.
+Le graphique, l’onde de chauffe et la frise des profils partagent le même axe horaire. La frise suit les décisions enregistrées, avec les couleurs et les icônes des profils. Toucher une heure du graphique ou un profil pour comprendre la consigne à cet instant. Toucher l’heure en haut du curseur pour revenir au dernier relevé. La durée de chauffe reste le cumul de la journée.
+
+Le **Journal des décisions** regroupe les décisions consécutives identiques. En manuel ou en pause, si la consigne disparaît puis revient dans les deux minutes, le journal masque le tiret temporaire. Un changement de valeur reste visible. Toucher **Détail** pour voir les relevés individuels, y compris pendant une interruption.
+
+Les administrateurs peuvent ouvrir **Voir les règles** et déplier une règle pour voir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
 
 Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel**, sur une plage libre sans consigne ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
 
-La zone orange sous la consigne et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Quand la consigne est inconnue ou que sa courbe est masquée, une bande en bas du graphique indique ces périodes.
+Les traits orange et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Les points gris indiquent le repos et les hachures une période sans données. La hauteur des traits est décorative. Toucher **Humidité** pour afficher sa courbe sous la température, avec sa propre échelle en pourcentage.
 
 Les graphiques utilisent en priorité les capteurs choisis dans **Mesures** ou détectés sur le même appareil. Sans capteur dédié, la température provient du thermostat et l’humidité de l’unique sonde d’humidité liée aux conditions de la pièce ou de `current_humidity`. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
@@ -293,7 +297,7 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Aucun cycle de test n’est lancé.
 
-Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Les sections **Chauffe**, **Refroidissement** et **Inertie après arrêt** sont repliées par défaut et s’ouvrent indépendamment. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
+Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Les sections **Chauffe**, **Refroidissement** et **Inertie** sont repliées par défaut et s’ouvrent indépendamment. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
 
 La pièce passe de **En attente** à **En apprentissage** dès le premier cycle mesuré. Pour afficher **Apprentissage terminé**, il faut au moins cinq cycles distincts avec une hausse dans les derniers 0,5 °C sous la consigne. La vitesse médiane de cette tranche et celle de l’ensemble des cycles doivent être positives. Les stagnations et les baisses restent visibles et entrent dans le calcul des médianes. Le compteur d’**Analyse** suit les mêmes critères. Une baisse de confiance seule ne remet pas en cause l’apprentissage.
 

@@ -1,4 +1,6 @@
 // Loaded on demand by Analysis and the open thermostat's timeline.
+import { mountDrawer } from "./drawer.js";
+
 const DAY = 86400000;
 // Stable Recorder values. Non-negative values identify a failed condition.
 const outcome = {
@@ -85,7 +87,6 @@ function sharpenChart(element) {
 }
 
 const css = `
-.inspection .explanation>.muted{margin:0 15px 13px}
 .heat-view .tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px;padding:0 4px 6px}
 .heat-view .tools ha-dropdown{display:block;width:fit-content;max-width:100%}
 .heat-view .tools ha-dropdown ha-button{display:block}
@@ -146,17 +147,42 @@ const css = `
  .heat-view .tools ha-dropdown ha-button::part(base){font-size:15px}
 }
 
-.room-analysis{display:grid;align-items:start;gap:12px}
-.room-analysis .thermal{container-type:inline-size;gap:8px;font-variant-numeric:tabular-nums}
-@container(min-width:940px){
- .room-analysis.live{grid-template-columns:minmax(0,1fr) 336px;grid-template-rows:auto auto 1fr;row-gap:0}
- .room-analysis .thermal{grid-column:2;grid-row:1/-1;padding:16px}
- .room-analysis.live .analysis-body{margin-top:12px}
+.inspection{container-type:inline-size}
+.room-analysis{display:grid;align-items:start;gap:12px;container:analysis / inline-size}
+.room-analysis ha-card{--ha-card-border-radius:var(--signature-card-border-radius,20px)}
+.room-analysis .analysis-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:12px}
+.room-analysis .analysis-body>ha-card{container-type:inline-size;padding:16px 18px 5px;gap:10px;font-size:14px}
+.analysis-body .thermal-room{display:flex;flex-direction:column;flex:1}
+.analysis-body h2{font-size:17px;font-weight:600}
+.analysis-body footer{margin-top:auto;border-top:1px solid var(--divider-color)}
+.analysis-body footer:empty,.analysis-body footer .muted:empty,.analysis-body:empty{display:none}
+.analysis-body footer ha-button::part(base){font-size:13px;padding:5px 0;--mdc-icon-size:16px}
+.analysis-body .muted,.thermal-pause{font-size:13px}
+.thermal-speeds{display:grid;grid-template-columns:1fr 1.35fr .82fr;gap:4px;margin-bottom:8px}
+.thermal-speeds:not(:has(details[open])) summary{display:grid;grid-template-columns:auto 1fr;gap:3px 4px;align-content:start;padding:4px 0;min-height:44px}
+.thermal-speeds:not(:has(details[open])) summary>span{font-size:12px;color:var(--secondary-text-color);font-weight:400}
+.thermal-speeds:not(:has(details[open])) summary>strong{grid-column:1/-1;font-size:18px;font-weight:600}
+.thermal-speeds:not(:has(details[open])) summary>ha-icon:last-child{display:none}
+.thermal-speeds:not(:has(details[open])) summary>ha-icon:first-child{width:16px;height:16px;--mdc-icon-size:16px;color:var(--accent);background:none}
+.thermal-speeds:has(details[open]){display:block}
+.thermal-speeds:has(details[open]) .thermal-section+.thermal-section,.thermal-comfort{border-top:1px solid var(--divider-color)}
+.thermal-speeds summary:hover>span{color:var(--primary-color)}
+.thermal-speeds summary strong small{display:inline;font-size:12px;color:var(--secondary-text-color)}
+.thermal-room>.muted{padding-bottom:6px}
+.thermal-room>.muted:before{content:"ⓘ";color:var(--warning-color);margin-right:6px}
+.thermal-header .learning-status{font-size:12px;--mdc-icon-size:16px}
+@container(max-width:350px){
+ .analysis-body h2{font-size:15px}
+ .analysis-body footer ha-button::part(base){font-size:12px;gap:4px}
+ .thermal-speeds:not(:has(details[open])) summary>strong{font-size:16px}
+ .thermal-speeds:not(:has(details[open])) summary>span{font-size:11px}
+}
+@container(max-width:290px){
+ .thermal-speeds:not(:has(details[open])) summary{grid-template-columns:1fr}
+ .analysis-body footer ha-button::part(base){font-size:11px}
 }
 .thermal-header,.thermal-eta,.thermal-section>summary{display:flex;align-items:center;gap:10px}
-.thermal-header{justify-content:space-between;flex-wrap:wrap;gap:6px;padding-bottom:6px}
-.thermal-header h2{font-size:18px}
-.thermal-header .learning-status{font-size:12px;font-weight:500;--mdc-icon-size:16px;padding:4px 8px;border-radius:20px;background:color-mix(in srgb,currentColor 9%,transparent)}
+.thermal-header{justify-content:space-between;flex-wrap:wrap;gap:4px}
 .thermal-room{font-size:14px;line-height:1.4}
 .thermal-room strong{font-weight:500}
 .thermal-room>.muted,.thermal-eta,.thermal-warning{margin-bottom:6px}
@@ -171,7 +197,6 @@ const css = `
 .thermal summary::-webkit-details-marker{display:none}
 .thermal summary>ha-icon:last-child{flex:none;color:var(--secondary-text-color);--mdc-icon-size:18px}
 .thermal details[open]>summary>ha-icon:last-child{transform:rotate(180deg)}
-.thermal-section+.thermal-section,.thermal-comfort{border-top:1px solid var(--divider-color)}
 .thermal-section>summary>span{flex:1;font-weight:500}
 .thermal-section>summary>strong{font-size:16px;white-space:nowrap}
 .thermal-section>summary>ha-icon:first-child{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;--mdc-icon-size:20px;background:color-mix(in srgb,var(--accent) 13%,transparent);color:color-mix(in srgb,var(--accent) 80%,var(--primary-text-color))}
@@ -190,37 +215,76 @@ const css = `
 .thermal-stat strong{flex:none;text-align:end}
 .thermal-comfort{display:grid;gap:8px;padding-block:10px}
 .thermal-pause{padding:6px 0 12px}
-.thermal-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.thermal-actions,.decision-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
 .comfort-row>div span{color:var(--primary-color);font-weight:500}
-@container(max-width:335px){
- .thermal-header h2{font-size:17px}
- .thermal-header .learning-status{padding:0;background:none}
- .thermal-eta{padding:11px 10px}
- .thermal-eta ha-icon{display:none}
- .thermal-section>summary{gap:6px}
- .thermal-section>summary>ha-icon:first-child{width:32px;height:32px}
- .thermal-section>summary>strong{font-size:15px}
- .thermal-room small{font-size:12px}
-}
-.inspection{container-type:inline-size}
-.inspection .history{padding:0 12px 10px;gap:0}
-.inspection .sheet-top{padding:6px 0;gap:6px}
-.inspection .dates,.inspection .event-selector,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
-.inspection .dates{margin-left:auto;--ha-icon-button-size:44px}
-.inspection .dates ha-selector{width:172px;min-width:0;height:56px}
-.inspection .dates ha-icon-button,.inspection .event-selector{color:var(--primary-color)}
-.inspection .keys{display:flex;align-items:center;flex-wrap:wrap;gap:4px;border-top:1px solid var(--divider-color)}
-.inspection .keys ha-button::part(base){padding:8px 12px;color:var(--primary-text-color);font-size:13px;font-variant-numeric:tabular-nums}
-.inspection .keys .muted-series{opacity:.55;text-decoration:line-through}
-.inspection .short-temp{display:none}
-.inspection .key{color:var(--series);--mdc-icon-size:18px}
-.inspection .key.target{border-bottom:2px dashed currentColor}
+.inspection .history{padding:18px 16px 16px;gap:0;overflow:hidden}
+.inspection .sheet-top{padding:0;gap:4px;flex-wrap:nowrap}
+.inspection .dates,.inspection .detail-heading,.inspection .proof,.inspection .basis,.inspection .outcome{display:flex;align-items:center;gap:6px}
+.inspection .dates{margin-left:auto;--ha-icon-button-size:44px;flex:none;gap:0}
+.inspection .date-button{position:relative}
+.inspection .date-button>span{display:flex;align-items:center;gap:4px;white-space:nowrap;border:1px solid var(--divider-color);background:var(--card-background-color);border-radius:11px;padding:0 12px;font-size:13px;height:38px;--mdc-icon-size:16px}
+.inspection .date-button ha-icon{margin-right:4px;color:var(--secondary-text-color)}
+.inspection .date-button ha-selector{position:absolute;inset:50% 0 auto;transform:translateY(-50%);height:56px;opacity:0}
+.inspection .date-button:focus-within{outline:2px solid var(--primary-color);border-radius:11px}
+.inspection .sheet-picker ha-button::part(base){padding:0 5px;font-weight:600}
+.inspection .sheet-top .room-symbol{border-radius:12px}
+.inspection .keys{display:flex;margin-bottom:16px}
+.inspection .keys ha-button{flex:1}
+.inspection .keys ha-button+ha-button{border-left:1px solid var(--divider-color)}
+.inspection .keys ha-button::part(base){width:100%;padding:4px 10px;justify-content:start;color:var(--primary-text-color);gap:10px}
+.inspection .keys .room-symbol{width:36px;height:36px;border-radius:12px;color:var(--series);--mdc-icon-size:19px;background:color-mix(in srgb,var(--series) 11%,transparent)}
+.inspection .keys .muted-series .room-symbol{color:var(--secondary-text-color);background:var(--secondary-background-color)}
+.metric{display:grid;gap:2px;text-align:left;white-space:nowrap}
+.metric-name{display:flex;gap:4px;align-items:center;color:var(--secondary-text-color);font-size:13px;font-weight:400;--mdc-icon-size:15px}
+.metric strong{font-size:26px;line-height:1.12;letter-spacing:-.6px;font-weight:600}
+.metric small{font-size:.64em;font-weight:400;color:var(--secondary-text-color);letter-spacing:normal}
 .inspection .history ha-chart-base{display:block;width:100%}
 .inspection .history .muted{margin:8px 0}
-.inspection .analysis-body{display:grid;grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:12px}
-.inspection .analysis-body ha-card{gap:0;padding:0;overflow:hidden}
+.curves{position:relative}
+.tracks,.overlays{margin-inline:42px 12px;position:relative}
+.overlays{position:absolute;inset:0 0 6px;pointer-events:none}
+.cursor,.change{position:absolute;top:0;width:max-content;white-space:nowrap;transform:translateX(-50%);border:0;border-radius:8px;font:inherit;font-size:12px;line-height:22px;padding:0 8px}
+.cursor{left:clamp(17px,var(--marker),100% - 17px);background:var(--primary-text-color);color:var(--card-background-color);opacity:1}
+.cursor:enabled{pointer-events:auto;cursor:pointer}
+.cursor:enabled:after{content:" ×";margin-left:2px}
+.curves:has(ha-chart-base[hidden]){height:25px}
+.curves:has(ha-chart-base[hidden]) .overlays:before{display:none}
+.change{left:clamp(41px,var(--delta),100% - 41px);background:color-mix(in srgb,#ff8900 14%,var(--card-background-color));color:color-mix(in srgb,#ff8200 66%,var(--primary-text-color))}
+.overlays:before,.overlays:after{content:"";position:absolute;top:22px;bottom:0;left:var(--marker);border-left:1px solid var(--secondary-text-color);opacity:.6}
+.overlays:after{display:none}
+.overlays:has(.change:not([hidden])):after{display:block;left:var(--delta);height:calc(var(--step-y,52px) - 22px);border-left:1px dashed #ff8900}
+.step-point{position:absolute;left:var(--delta);top:var(--step-y);width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);background:#f28512;border:1.5px solid var(--card-background-color)}
+.change[hidden]+.step-point{display:none}
+.wave{display:flex;align-items:center;height:32px;position:relative}
+.wave ha-icon{position:absolute;right:calc(100% + 13px);--mdc-icon-size:16px;color:#ff9000}
+.wave .heating{display:flex;justify-content:space-around;align-items:center}
+.wave i{width:3px;min-width:1px;border-radius:4px;background:#ff9000}
+.wave .idle{height:5px;background:radial-gradient(ellipse 1.6px 2.5px at center,color-mix(in srgb,var(--secondary-text-color) 29%,transparent) 85%,transparent) repeat-x 0 50% / 5.3px 5px}
+.tracks .unknown{height:10px;background:repeating-linear-gradient(120deg,var(--divider-color) 0 2px,transparent 2px 5px)}
+.ticks{position:relative;height:28px;font-size:12px;color:var(--secondary-text-color)}
+.ticks span{position:absolute;top:3px;transform:translateX(-50%);white-space:nowrap}
+.profiles{position:relative;height:35px}
+.profiles>*{position:absolute;top:0;bottom:0}
+.profiles .unknown{height:100%}
+.period{container-type:inline-size;display:flex;align-items:center;justify-content:center;gap:5px;padding:0;overflow:hidden;cursor:pointer;border:0;border-radius:8px;border-inline:1px solid var(--card-background-color);font:inherit;font-size:13px;font-weight:600;background:color-mix(in srgb,var(--accent) 15%,transparent);color:color-mix(in srgb,var(--accent) 70%,var(--primary-text-color))}
+.period:is(.chosen,:hover){box-shadow:inset 0 0 0 1px currentColor}
+.period ha-icon{--mdc-icon-size:16px;flex:none}
+.period span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:65%}
+.period small{font-size:12px;font-weight:400;white-space:nowrap;margin-left:4px}
+@container(max-width:170px){.period small{display:none}}
+@container(max-width:80px){.period span{display:none}}
+@container(max-width:19px){.period ha-icon{display:none}}
+.inspection .analysis-body .detail-heading{padding:0;min-height:0}
+.inspection .analysis-body .basis{padding:2px 0}
+.inspection .analysis-body .basis strong{color:color-mix(in srgb,var(--accent) 68%,var(--primary-text-color))}
+.inspection .analysis-body .basis .room-symbol{width:37px;height:37px;border-radius:12px}
+.inspection .analysis-body .proof{padding:0 0 6px;gap:6px;border:0;color:var(--secondary-text-color);--mdc-icon-size:16px}
+.analysis-body .proof.conform ha-icon{color:var(--success-color)}
+.inspection .detail-at{font-size:12px}
+.drawer .detail.inspection{padding:6px 10px 12px}
+.decision-rules>.muted{padding:0 15px 10px}
 .inspection .journal{--ha-row-item-padding-inline:12px;--ha-row-item-padding-block:8px;--ha-row-item-gap:9px}
 .inspection .journal .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
 .inspection .journal ha-list-item-button::part(headline){overflow-wrap:anywhere}
@@ -228,14 +292,8 @@ const css = `
 .inspection .journal time{margin-inline-start:7px;font-size:13px}
 .inspection ha-list-item-button.current{background:color-mix(in srgb,var(--primary-color) 13%,transparent)}
 .inspection .detail-heading{padding:13px 15px;justify-content:space-between;min-height:53px;flex-wrap:wrap}
-.inspection .detail-heading h2{font-size:17px}
 .inspection .detail-heading .paging{display:flex;align-items:center;--ha-icon-button-size:40px}
 .inspection .detail-heading:has(.paging){padding-block:5px}
-.inspection .event-selector{display:none;--ha-icon-button-size:44px;justify-content:space-between;background:color-mix(in srgb,var(--primary-color) 11%,transparent)}
-.inspection .event-selector ha-icon-button{flex:none}
-.inspection .event-selector ha-button{display:block;max-width:100%}
-.inspection .event-selector ha-button::part(base){width:100%;height:auto;min-height:44px;padding-inline:10px}
-.inspection .event-selector ha-button::part(label){overflow-wrap:anywhere}
 .inspection .basis{padding:0 15px 13px;gap:10px}
 .inspection .basis .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
 .inspection .basis .muted{margin-top:3px}
@@ -255,26 +313,48 @@ const css = `
 .inspection .proof{border-top:1px solid var(--divider-color);padding:12px 15px;font-size:13px;gap:9px;--mdc-icon-size:19px}
 .inspection .proof .amount{font-size:15px}
 .inspection .issue{color:var(--warning-color)}
-@container(max-width:690px){
- .inspection .analysis-body{grid-template-columns:1fr}
- .inspection .journal,.inspection .detail-at{display:none}
- .inspection .event-selector{display:flex}
- .inspection .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:5px}
- .inspection .keys ha-button::part(base){width:100%;justify-content:start;padding:7px 9px;gap:5px}
- .inspection .history{padding-inline:9px}
- .inspection .dates{gap:0}
- .inspection .sheet-picker ha-button::part(base){font-size:17px;min-height:44px}
-}
-@container(max-width:395px){
- .inspection .sheet-top{gap:0}
+@container analysis (max-width:710px){
+ .inspection .analysis-body>ha-card{padding:13px 14px 3px;gap:8px}
+ .inspection .history{padding:12px 10px}
+ .inspection .sheet-picker ha-button::part(base){font-size:16px;min-height:44px;gap:5px}
+ .inspection .sheet-top .room-symbol{height:30px;width:30px;--mdc-icon-size:17px}
+ .inspection .today,.inspection .keys .room-symbol{display:none}
+ .inspection .keys{gap:4px;margin-bottom:8px}
+ .inspection .keys ha-button+ha-button{border:0}
+ .inspection .keys ha-button::part(base){padding:4px 2px;gap:0}
+ .inspection .keys ha-button::part(start){display:none}
+ .metric-name{font-size:11px;gap:3px}
+ .metric-name:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--series)}
+ .metric-name ha-icon{display:none}
+ .metric strong{font-size:19px}
+ .period small{display:none}
+ .wave i{width:2.5px}
+ .ticks{font-size:11px}
  .inspection .rule-info{margin-left:3px;padding-left:10px}
- .inspection .key{--mdc-icon-size:16px}
- .inspection .long-temp{display:none}
- .inspection .short-temp{display:inline}
- .inspection .keys ha-button::part(base){font-size:12px}
 }
-@container(max-width:335px){.inspection .keys ha-button::part(label){line-height:1.35}.inspection .sheet-picker ha-button::part(base){font-size:15px}.inspection .dates{max-width:100%;margin-inline-start:auto}}
+@container(max-width:520px){
+ .inspection .sheet-top{gap:0;margin-inline-start:-8px}
+ .inspection .dates>ha-icon-button{display:none}
+ .inspection .date-button>span{height:34px;padding-inline:7px;font-size:12px}
+ .inspection .sheet-picker ha-button::part(base){padding:0;gap:5px}
+ .room-analysis{gap:10px}
+}
+@container(max-width:347px){
+ .inspection .sheet-top .room-symbol,.inspection .date-button ha-icon{display:none}
+ .inspection .sheet-picker ha-button::part(base){font-size:15px}
+ .inspection .history{padding-inline:7px}
+ .metric strong{font-size:17px}
+ .metric-name{font-size:10px}
+ .inspection .keys{gap:0}
+ .inspection .keys ha-button:first-child{flex:1.2}
+ .inspection .detail-at{font-size:11px}
+}
 `;
+
+function metricValue(el, value) {
+  const match = /^(.*?)( (?:°C(?:\/h)?|%|h))(.*)$/.exec(value);
+  return match ? el("strong", "", match[1], el("small", "", match[2]), match[3]) : el("strong", "", value);
+}
 
 function durationLabel(ms) {
   const minutes = Math.round(ms / 60000);
@@ -368,28 +448,34 @@ function heatWindow(samples, start, end) {
   return { spans, heatedMs, knownMs };
 }
 
-// A setpoint may change mid-cycle, independently of the valve's activity.
-// Split the fill at those instants. Without a visible setpoint, use the
-// activity axis for a small band instead of inventing a temperature.
-function heatingAreas(spans, targets, color) {
-  const area = (opacity) => ({
-    silent: true, label: { show: false }, itemStyle: { color, opacity }, data: [],
-  });
-  const target = area(0.28);
-  const heat = area(0.86);
+// Each span keeps its exact duration. Only the decorative strokes depend on
+// screen width. Unknown valve states must never look like idle time.
+function drawHeating(track, spans, { el, icon, time, percent }) {
+  track.replaceChildren(icon("mdi:fire"));
   for (const { from, until, value } of spans) {
-    if (value !== 1) continue;
-    let t = from;
-    while (t < until) {
-      const i = indexAt(targets, t);
-      const end = Math.min(until, targets[i + 1]?.[0] ?? until);
-      const degrees = targets[i]?.[1];
-      const section = degrees == null ? heat : target;
-      section.data.push([{ xAxis: t }, { xAxis: end, yAxis: degrees ?? 0.055 }]);
-      t = end;
-    }
+    const kind = value === 1 ? "heating" : value === 0 ? "idle" : "unknown";
+    const band = el("span", kind);
+    band.style.width = percent(until - from);
+    const label = value === 1 ? "En chauffe" : value === 0 ? "Au repos" : "État inconnu";
+    band.title = time(from) + " – " + time(until) + " · " + label;
+    track.append(band);
   }
-  return { target, heat };
+  paintStrokes(track);
+}
+
+function paintStrokes(track) {
+  const width = track.clientWidth;
+  if (!width) return;
+  for (const band of track.querySelectorAll(".heating")) {
+    const length = width * parseFloat(band.style.width) / 100;
+    const count = Math.max(1, Math.round(length / (width < 480 ? 4.4 : 5.3)));
+    band.replaceChildren(...Array.from({ length: count }, (_, i) => {
+      const stroke = document.createElement("i");
+      const phase = Math.sin(Math.PI * (i + 0.5) / count);
+      stroke.style.height = 7 + (width < 480 ? 13 : 18) * phase ** 0.83 * Math.min(1, 0.48 + count * 0.105) + "px";
+      return stroke;
+    }));
+  }
 }
 
 function learningStatus(data) {
@@ -528,7 +614,7 @@ function showLearning(panel, host, signal, ui, room) {
     const expanded = new Set([...card.querySelectorAll("details[open]")].map((d) => d.dataset.key));
     function section(key, glyph, label, value, ...content) {
       const summary = el("summary", "", icon("mdi:" + glyph), el("span", "", label),
-        value == null ? null : el("strong", "", value), icon("mdi:chevron-down"));
+        value == null ? null : metricValue(el, value), icon("mdi:chevron-down"));
       const details = el("details", "thermal-section thermal-" + key, summary, ...content);
       details.dataset.key = key;
       details.open = expanded.has(key);
@@ -536,7 +622,7 @@ function showLearning(panel, host, signal, ui, room) {
     }
     const { text, glyph, state, hint } = learningStatus(data);
     const header = el("div", "thermal-header", title,
-      el("small", "learning-status " + state, icon(glyph), text));
+      el("small", "learning-status " + state, icon(glyph), state === "ready" ? "Terminé" : text));
     const forecast = data.current;
     const observation = observationNote(data);
     let message = hint && !observation && (data.count || !data.live_heat) ? note(hint) : null;
@@ -558,7 +644,7 @@ function showLearning(panel, host, signal, ui, room) {
       rates(true, data.heating, min, span), comfort(data.preheat));
     const coolingSection = section("cooling", "trending-down", "Refroidissement",
       rate(data.cooling_now ?? data.cooling), rates(false, data.cooling_by_gap, min, span));
-    const inertiaSection = section("inertia", "timer-outline", "Inertie après arrêt",
+    const inertiaSection = section("inertia", "timer-outline", "Inertie",
       data.gain == null ? null : increase(data.gain),
       el("div", "thermal-detail thermal-metrics", data.peaks ? stat("Délai du pic", data.lag, minutes)
         : note("En attente d’un premier arrêt."), stat("Dépassement", data.overshoot, increase)));
@@ -566,10 +652,10 @@ function showLearning(panel, host, signal, ui, room) {
     const hasData = data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length;
     recalculate.disabled = panel.dirty || panel.conflict || data.loading || data.recalculating;
     clear.disabled = recalculate.disabled || !hasData;
-    card.replaceChildren(header, el("div", "thermal-room", message,
+    card.replaceChildren(header, el("div", "thermal-room",
+      el("div", "thermal-speeds", heatingSection, coolingSection, inertiaSection), message,
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
-      heatingSection, coolingSection, inertiaSection,
       panel.admin ? el("footer", "", el("div", "thermal-actions", recalculate, clear),
         data.recalculating ? note("Recalcul en cours…") : feedback) : null));
   }
@@ -770,7 +856,7 @@ function projectDecisions(history, decision, roomId) {
     if (degrees === null && last != null) target.push([t, last]);
     target.push([t, degrees]);
   }
-  return { target, snapshots, events: journalEvents(snapshots) };
+  return { target, decisions, snapshots, events: journalEvents(snapshots) };
 }
 
 function projectSeries(history, { room, sensors, humidity, inputs, target, start, until, ui }) {
@@ -784,10 +870,10 @@ function projectSeries(history, { room, sensors, humidity, inputs, target, start
   const activity = pointsFor(history, room.climate, ui.heatingAction);
   const heating = heatWindow(activity, start, until);
   const series = [
-    ["temp", "Température", "#238acf", air, "mdi:thermometer"],
-    ["target", "Consigne", "#e58b25", target, "mdi:thermostat"],
-    ["humidity", "Humidité", "#39aa9a", wet, "mdi:water-percent"],
-    ["heat", "Chauffe", "#e47556", activity, "mdi:fire"],
+    ["temp", "Température", "#098ce0", air, "mdi:thermometer"],
+    ["target", "Consigne", "#f28512", target, "mdi:target"],
+    ["humidity", "Humidité", "#11988d", wet, "mdi:water-outline"],
+    ["heat", "Chauffe", "#ff920b", activity, "mdi:fire"],
   ]
     .filter(([, , , points]) => points.some(([, v]) => v !== null))
     .map(([id, name, color, points, glyph]) => ({
@@ -809,107 +895,63 @@ function projectSeries(history, { room, sensors, humidity, inputs, target, start
   return { readings, series, heating };
 }
 
-function renderChart(chart, visible, { stamp, heating, start, end, time }) {
-  const heat = visible.find((s) => s.id === "heat");
-  const areas = heatingAreas(
-    heat ? heating.spans : [],
-    visible.find((s) => s.id === "target")?.points ?? [],
-    heat?.color,
-  );
-  const max = Math.min(end, Date.now());
-  const min = Math.max(start, Math.min(max - 3600000, ...visible.map((s) => s.points[0][0])));
-  const ink = "#788b98";
-  const humidities = visible.find((s) => s.id === "humidity")?.points;
-  const lower = humidities?.reduce((v, [, n]) => (n == null ? v : Math.min(v, n)), 100);
-  const upper = humidities?.reduce((v, [, n]) => (n == null ? v : Math.max(v, n)), 0);
-  const labels = { hideOverlap: true, fontSize: 13 };
+// Use a single elapsed-time scale for both HA plots and the two tracks.
+// Keep the grids stable as HA replaces series but merges the axis options.
+function renderChart(chart, visible, { start, until, time, slim }) {
+  const lines = visible.filter((s) => s.id !== "heat");
+  const wet = lines.some((s) => s.id === "humidity");
+  const dry = lines.some((s) => s.id !== "humidity");
+  const top = 36;
+  const height = slim ? 148 : 202;
+  const lower = top + (dry ? height + 18 : 0);
+  const wetHeight = dry ? 76 : height;
+  const bounds = { left: 42, right: 12, containLabel: false };
+  chart.hidden = !lines.length;
+  if (chart.hidden) return;
+  chart.height = ((wet ? lower + wetHeight : top + height) + 6) + "px";
+  const style = getComputedStyle(chart);
+  const color = style.getPropertyValue("--secondary-text-color").trim();
+  const divider = style.getPropertyValue("--divider-color").trim();
   chart.options = {
     animation: false,
     useUTC: true,
-    grid: { top: 23, bottom: 9, left: 6, right: 7, containLabel: true },
-    xAxis: {
-      type: "time",
-      min,
-      max,
-      axisLabel: { ...labels, formatter: time },
+    dataZoom: [],
+    grid: [
+      { ...bounds, top, height: dry ? height : 1 },
+      { ...bounds, top: wet ? lower : top, height: wet ? wetHeight : 1 },
+    ],
+    xAxis: [0, 1].map((gridIndex) => ({
+      type: "time", gridIndex, show: false, min: start, max: until,
+      axisLabel: { formatter: time },
       axisPointer: { label: { formatter: ({ value }) => time(value) } },
-      splitNumber: 6,
-    },
-    yAxis: [
-      {
-        type: "value",
-        scale: true,
-        axisLabel: { ...labels, formatter: "{value} °C" },
-        splitNumber: 4,
-        minInterval: 0.5,
-        min: ({ min }) => Math.floor(min - 0.4),
-        max: ({ max }) => Math.ceil(max + 0.4),
-        show: visible.some((s) => s.id === "target" || s.id === "temp"),
-      },
-      {
-        type: "value",
-        scale: true,
-        axisLabel: { ...labels, formatter: "{value} %" },
-        minInterval: 1,
-        min: lower == null ? 0 : Math.max(0, Math.floor(lower - 4)),
-        max: upper == null ? 100 : Math.min(100, Math.ceil(upper + 4)),
-        splitNumber: 3,
-        splitLine: { show: false },
-        show: visible.some((s) => s.id === "humidity"),
-      },
-      { type: "value", show: false, min: 0, max: 1 },
-    ],
-    tooltip: {
-      trigger: "axis",
-      confine: true,
-      axisPointer: { type: "line" },
-      order: "seriesAsc",
-    },
+    })),
+    yAxis: [dry, wet].map((show, i) => ({
+      type: "value", gridIndex: i, show, scale: true, position: "left",
+      minInterval: i ? 1 : 0.5, splitNumber: i && dry ? 2 : 4,
+      min: ({ min }) => i ? Math.max(0, Math.floor(min - 1)) : Math.floor((min - 0.2) * 2) / 2,
+      max: ({ max }) => i ? Math.min(100, Math.ceil(max + 1)) : Math.ceil((max + 0.2) * 2) / 2,
+      axisLabel: { hideOverlap: true, fontSize: 11, color,
+        formatter: (v) => v.toLocaleString("fr-FR") + (i ? " %" : "°") },
+      splitLine: { lineStyle: { color: divider } },
+    })),
+    tooltip: { trigger: "axis", confine: true, axisPointer: { type: "line" } },
   };
-  chart.data = visible.map((s) => ({
-    id: s.id,
-    name: s.name,
-    type: "line",
-    data: s.data,
-    showSymbol: s.id !== "heat" && s.points.length === 1,
-    symbolSize: 6,
-    connectNulls: false,
-    step: s.id === "target" || s.id === "heat" ? "end" : false,
-    sampling: s.id === "temp" || s.id === "humidity" ? "minmax" : undefined,
-    yAxisIndex: s.id === "humidity" ? 1 : s.id === "heat" ? 2 : 0,
-    color: s.color,
-    lineStyle: {
-      width: s.id === "heat" ? 0 : s.id === "humidity" ? 1.5 : 2.4,
-      type: s.id === "target" ? "dashed" : "solid",
-      opacity: s.id === "humidity" ? 0.6 : 1,
-    },
-    markArea: areas[s.id],
-    tooltip: {
-      valueFormatter: (v) =>
-        s.id === "heat" ? (v == null ? "—" : v ? "Oui" : "Non") : s.format(v),
-    },
-  }));
-  chart.data.push({
-    id: "cursor",
-    type: "line",
-    silent: true,
-    showSymbol: false,
-    yAxisIndex: 2,
-    data: [
-      [stamp, 0],
-      [stamp, 1],
-    ],
-    lineStyle: { color: ink, width: 1.5 },
-    endLabel: {
-      show: true,
-      formatter: time(stamp),
-      position: "top",
-      align: stamp - min > (max - min) * 0.8 ? "right" : "left",
-      offset: [0, -10],
-      color: ink,
-      fontSize: 13,
-    },
-    tooltip: { show: false },
+  chart.data = lines.map((s) => {
+    const step = s.id === "target";
+    const axis = s.id === "humidity" ? 1 : 0;
+    return {
+      id: s.id, name: s.name, type: "line", data: s.data, color: s.color,
+      xAxisIndex: axis, yAxisIndex: axis,
+      showSymbol: s.points.length === 1, symbolSize: 6, connectNulls: false,
+      step: step ? "end" : false,
+      sampling: step ? undefined : "minmax",
+      lineStyle: { width: axis ? 1.7 : step ? 2 : 2.5, type: step ? "dashed" : "solid" },
+      areaStyle: step ? undefined : { color: {
+        type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+        colorStops: [{ offset: 0, color: s.color + "3b" }, { offset: 1, color: s.color + "02" }],
+      } },
+      tooltip: { valueFormatter: s.format },
+    };
   });
 }
 
@@ -1056,14 +1098,14 @@ export function showAnalysis(panel, room, host, signal, ui) {
     el,
     icon,
     iconButton,
-    dropdown,
     button,
     note,
     symbol,
     roomIcon,
     temp,
     profile,
-    temperatureColor,
+    profileTheme,
+    manualTheme,
     sources,
     alertBox,
     localTime,
@@ -1080,7 +1122,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     minute: "2-digit",
     hourCycle: "h23",
   });
-  const time = (stamp) => formatter.format(stamp);
+  const time = (stamp) => stamp === end ? "24:00" : formatter.format(stamp);
   const selectDate = (next) => {
     if (!next || next > today || signal.aborted) return false;
     panel.historyDate = next === today ? null : next;
@@ -1097,28 +1139,27 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const i = panel.config.rooms.findIndex((item) => item.id === r.id);
     return i < 0 ? [] : [[r.name, () => panel.navigate(3, i), roomIcon(panel.ha, r)]];
   });
-  const top = el(
-    "div",
-    "sheet-top",
-    panel.roomHeading(room, rooms, "var(--primary-color)"),
-    el(
-      "div",
-      "dates",
+  const dayLabel = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: panel.zone, day: "numeric", month: "short", year: "numeric",
+  }).format(start);
+  const dateButton = el("div", "date-button", dateField,
+    el("span", "", icon("mdi:calendar-month-outline"),
+      live ? el("span", "today", "Aujourd’hui · ") : null, dayLabel));
+  const top = el("div", "sheet-top", panel.roomHeading(room, rooms, "var(--primary-color)"),
+    el("div", "dates",
       iconButton("Jour précédent", "chevron-left", () => selectDate(dayOffset(date, -1))),
-      dateField,
-      next,
-    ),
-  );
-  const graph = el("div"),
-    journal = el("ha-card", "journal"),
+      dateButton, next));
+  const graph = el("div", "plot"),
+    journal = el("div", "journal"),
+    rules = el("div", "decision-rules"),
     details = el("ha-card", "explanation");
-  const body = el("div", "analysis-body", journal, details);
+  const body = el("div", "analysis-body");
   const notice = el("div");
-  const layout = el("div", "room-analysis", el("ha-card", "history", top, notice, graph));
+  const layout = el("div", "room-analysis", top, el("ha-card", "history", notice, graph), body);
   host.replaceChildren(el("style", "", css), layout);
   if (live) {
     layout.classList.add("live");
-    showLearning(panel, layout, signal, ui, room);
+    showLearning(panel, body, signal, ui, room);
   }
   // Household sessions receive no editable plans, rules or condition inputs.
   const info = panel.analysisInfo?.[room.id];
@@ -1127,7 +1168,25 @@ export function showAnalysis(panel, room, host, signal, ui) {
   );
   const local = (room.rules || []).filter((rule) => rule.enabled !== false);
   const decision = panel.decisionSensor(room);
-  if (decision || panel.admin) layout.append(body);
+  if (decision || panel.admin) body.prepend(details);
+  let opener;
+  function dismiss() {
+    panel.inspectionDrawer?.remove();
+    panel.inspectionDrawer = null;
+    if (!signal.aborted && opener?.isConnected) opener.focus({ preventScroll: true });
+  }
+  function inspect(title, content) {
+    if (!panel.inspectionDrawer) {
+      opener = panel.shadowRoot.activeElement;
+      panel.inspectionDrawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true });
+      panel.inspectionDrawer.body.classList.add("inspection");
+    }
+    const drawer = panel.inspectionDrawer;
+    drawer.setTitle(title);
+    drawer.body.replaceChildren(content);
+    drawer.body.scrollTop = 0;
+    drawer.close.focus({ preventScroll: true });
+  }
   const watched = (info?.entities || []).filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
   const sensors = panel.measurementSensors(room);
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
@@ -1142,100 +1201,186 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
   const ids = [...new Set([decision, room.climate, sensors.temperature, humidity, ...inputs].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
-  let readings, target, heating;
-  const hidden = new Set();
+  let readings, target, heating, decisions;
+  const hidden = new Set(["humidity"]);
   const chart = el("ha-chart-base");
-  chart.height = "240px";
   chart.selectMode = "point";
   chart.zoomSlider = "never";
-  const sharpen = () => sharpenChart(chart);
-  chart.addEventListener("chart-setup", sharpen, { signal });
-  window.addEventListener("resize", sharpen, { signal });
   const keys = el("div", "keys");
-  let snapshots = [],
-    events = [],
-    series = [],
-    selected = null,
-    page = 0,
-    redraw,
-    timer;
+  const cursor = el("button", "cursor"), change = el("div", "change");
+  cursor.type = "button";
+  cursor.onclick = () => {
+    selected = null;
+    renderSelection();
+  };
+  const overlays = el("div", "overlays", cursor, change, el("span", "step-point"));
+  const plot = el("div", "curves", chart, overlays);
+  const positionStep = () => {
+    if (change.hidden || !chart.chart || chart.hidden) return;
+    const y = chart.chart.convertToPixel({ yAxisIndex: 0 }, Number(change.dataset.target));
+    if (Number.isFinite(y)) overlays.style.setProperty("--step-y", y + "px");
+  };
+  chart.addEventListener("chart-setup", () => {
+    sharpenChart(chart);
+    chart.chart?.on("rendered", positionStep);
+    positionStep();
+  }, { signal });
+  const wave = el("div", "wave"), ticks = el("div", "ticks"), profiles = el("div", "profiles");
+  const tracks = el("div", "tracks", wave, ticks, profiles);
+  let snapshots = [], events = [], series = [], selected = null, page = 0, raw = false, redraw, timer;
   const pageSize = 7;
-  let lastDecision, lastCount;
+  let lastDecision, lastCount, until, slim;
+  const percent = (ms) => 100 * ms / (until - start) + "%";
   const onSelect = (stamp) => {
-    selected = stamp;
-    const i = indexAt(events, stamp);
-    page = Math.floor(Math.max(i, 0) / pageSize);
-    renderSelection(i);
+    selected = Math.max(start, Math.min(stamp, until));
+    renderSelection();
   };
   chart.addEventListener("chart-select", (e) => {
-    if (Number.isFinite(e.detail?.start)) onSelect(Math.min(e.detail.start, Date.now()));
+    if (Number.isFinite(e.detail?.start)) onSelect(e.detail.start);
   });
+  // HA defers canvas resizing. Resize in the same frame as the tracks so
+  // rotating a tablet cannot leave a narrow chart above full-width periods.
+  const observer = new ResizeObserver(() => {
+    if (signal.aborted || !series.length) return;
+    if (slim !== (graph.clientWidth < 560)) renderPlot();
+    else paintStrokes(wave);
+    if (!chart.hidden && chart.clientWidth && chart.chart) {
+      sharpenChart(chart);
+      if (chart.chart.getWidth() !== chart.clientWidth || chart.chart.getHeight() !== chart.clientHeight)
+        chart.chart.resize();
+    }
+  });
+  observer.observe(graph);
   function update() {
     if (signal.aborted) return;
-    const until = Math.min(end, Date.now());
+    until = Math.max(start + 1, Math.min(end, Date.now()));
     // Keep decision references stable across ambient sensor updates.
-    if (!target) ({ target, snapshots, events } = projectDecisions(history, decision, room.id));
+    if (!target) ({ target, decisions, snapshots, events } = projectDecisions(history, decision, room.id));
     ({ readings, series, heating } = projectSeries(history, {
       room, sensors, humidity, inputs, target, start, until, ui,
     }));
     if (series.length && series.every((s) => hidden.has(s.id))) hidden.clear();
-    const i = selected === null ? events.length - 1 : indexAt(events, selected);
-    const lastPage = Math.floor(Math.max(0, events.length - 1) / pageSize);
-    page = selected === null ? lastPage : Math.min(page, lastPage);
     if (!series.length)
       graph.replaceChildren(note("Aucune mesure enregistrée pour cette journée."));
-    else if (!chart.isConnected) graph.replaceChildren(keys, chart);
-    renderSelection(i);
+    else if (!chart.isConnected) graph.replaceChildren(keys, plot, tracks);
+    renderSelection();
   }
-  function renderSelection(i) {
-    const stamp = selected ?? (live ? Date.now() : (snapshots.at(-1)?.[0] ?? end));
+
+  function identity(s) {
+    if (s.manual) return ["Manuel", manualTheme];
+    if (s.source === "window") return [sources.window, ["mdi:window-open-variant", "#657983"]];
+    const label = passive(s) ? name(s) : s.profile_name || (s.profile && profile(s.profile)) || name(s);
+    return [label, profileTheme(label, s.profile_style || room.profiles?.[s.profile])];
+  }
+
+  // This band explains the requested setpoint, including manual changes.
+  // Never extrapolate the plan into missing Recorder intervals.
+  function renderProfiles(stamp) {
+    // Start with an unrecorded interval if the first event follows midnight.
+    const periods = [];
+    let last;
+    if (decisions.length && decisions[0][0] > start) {
+      last = { t: start, key: null, end: until };
+      periods.push(last);
+    }
+    for (const [t, s] of decisions) {
+      if (t >= until) break;
+      const [label, theme] = s ? identity(s) : [];
+      const value = s && setpoint(s);
+      const key = s && JSON.stringify([label, theme, value]);
+      if (last?.key === key) continue;
+      if (last) last.end = t;
+      last = { t, key, label, theme, value, end: until };
+      periods.push(last);
+    }
+    profiles.replaceChildren();
+    profiles.hidden = !periods.length;
+    for (const period of periods) {
+      const { t, key, label, theme, value, end } = period;
+      const band = el(key ? "button" : "span", key ? "period" : "unknown");
+      band.style.left = percent(t - start);
+      band.style.width = percent(end - t);
+      band.title = time(t) + " – " + time(end) + " · " +
+        (key ? label + " · " + temp(value) : "Sans historique");
+      if (key) {
+        band.type = "button";
+        band.ariaLabel = band.title;
+        band.style.setProperty("--accent", theme[1]);
+        band.append(icon(theme[0]), el("span", "", label), el("small", "", temp(value)));
+        band.classList.toggle("chosen", selected !== null && stamp >= t && stamp < end);
+        band.onclick = () => onSelect(t);
+      }
+      profiles.append(band);
+    }
+  }
+
+  function renderPlot() {
+    const stamp = selected ?? until;
+    slim = graph.clientWidth < 560;
+    const visible = series.filter((s) => !hidden.has(s.id));
+    renderChart(chart, visible, { start, until, time, slim });
+    overlays.style.setProperty("--marker", percent(stamp - start));
+    cursor.textContent = time(stamp);
+    cursor.disabled = selected === null;
+    cursor.title = cursor.disabled ? "" : "Revenir à la dernière mesure";
+    cursor.ariaLabel = cursor.disabled ? time(stamp) : time(stamp) + " · " + cursor.title;
+    const step = target.findLastIndex(([t, v], i) => t <= until && v != null &&
+      target[i - 1]?.[1] != null && target[i - 1][1] !== v);
+    change.hidden = step < 0 || hidden.has("target") ||
+      Math.abs(target[step][0] - stamp) * tracks.clientWidth / (until - start) < (cursor.disabled ? 82 : 94);
+    if (!change.hidden) {
+      const [t, v] = target[step];
+      const delta = v - target[step - 1][1];
+      overlays.style.setProperty("--delta", percent(t - start));
+      change.dataset.target = v;
+      change.textContent = time(t) + " · " + (delta > 0 ? "+" : "") + temp(Math.round(delta * 100) / 100);
+    }
+    wave.hidden = !heating.knownMs || hidden.has("heat");
+    if (!wave.hidden) drawHeating(wave, heating.spans, { el, icon, time, percent });
+    const minutes = (until - start) / 60000;
+    const count = slim ? 4 : 8;
+    const spacing = [1, 5, 10, 15, 30, 60, 120, 180, 240, 360, 480].find((n) => n * count >= minutes);
+    ticks.replaceChildren();
+    for (let m = 0; m <= minutes; m += spacing) {
+      const label = time(start + m * 60000).replace(/^0(\d):00$/, "$1 h").replace(":00", " h");
+      const tick = el("span", "", label);
+      tick.style.left = percent(m * 60000);
+      ticks.append(tick);
+    }
+    renderProfiles(stamp);
+  }
+
+  function renderSelection() {
+    const stamp = selected ?? until;
     if (series.length) {
-      keys.replaceChildren(
-        ...series.map((s) => {
-          const value = s.points[indexAt(s.points, stamp)]?.[1];
-          const key = icon(s.glyph);
-          key.className = "key " + s.id;
-          key.style.setProperty("--series", s.color);
-          const b = button(
-            el(
-              "span",
-              "",
-              s.id === "temp"
-                ? el(
-                    "span",
-                    "",
-                    el("span", "short-temp", "Mesure"),
-                    el("span", "long-temp", s.name),
-                  )
-                : s.name,
-              " · ",
-              s.format(value).replace(" °C", " °C"),
-            ),
-            () => {
-              if (!hidden.delete(s.id)) {
-                if (series.filter((m) => !hidden.has(m.id)).length < 2) return;
-                hidden.add(s.id);
-              }
-              renderSelection(i);
-            },
-            key,
-          );
-          b.ariaPressed = !hidden.has(s.id);
-          b.classList.toggle("muted-series", hidden.has(s.id));
-          return b;
-        }),
-      );
-      renderChart(chart, series.filter((s) => !hidden.has(s.id)), { stamp, heating, start, end, time });
+      keys.replaceChildren(...series.map((s) => {
+        const value = s.format(s.points[indexAt(s.points, stamp)]?.[1]);
+        const muted = hidden.has(s.id);
+        const b = button(el("span", "metric",
+          el("span", "metric-name", s.name, muted ? icon("mdi:eye-off-outline") : null),
+          metricValue(el, value)), () => {
+            if (!hidden.delete(s.id)) {
+              if (series.filter((m) => !hidden.has(m.id)).length < 2) return;
+              hidden.add(s.id);
+            }
+            renderSelection();
+          }, symbol(s.glyph, s.color));
+        b.style.setProperty("--series", muted ? "var(--secondary-text-color)" : s.color);
+        b.ariaLabel = s.name + " · " + value;
+        b.ariaPressed = !muted;
+        b.classList.toggle("muted-series", muted);
+        return b;
+      }));
+      renderPlot();
     }
     if (!decision && !panel.admin) return;
-    // Ambient samples should not rebuild the journal or collapse an open rule.
-    const current = selected === null ? snapshots.at(-1) : snapshots[indexAt(snapshots, stamp)];
-    if (lastDecision === current && lastCount === events.length) return;
+    const point = decisions[indexAt(decisions, stamp)];
+    const current = point?.[1] ? point : undefined;
+    if (lastDecision === current && lastCount === decisions.length) return;
     lastDecision = current;
-    lastCount = events.length;
-    journal.hidden = !events.length;
-    renderJournal(i);
-    renderDecision(i, current);
+    lastCount = decisions.length;
+    if (journal.isConnected) renderJournal();
+    renderDecision(current);
   }
 
   function name(s) {
@@ -1251,86 +1396,64 @@ export function showAnalysis(panel, room, host, signal, ui) {
     control.disabled = disabled;
     return control;
   }
-  function renderJournal(i) {
-    const count = Math.ceil(events.length / pageSize);
+  function renderJournal() {
+    const rows = raw ? snapshots : events;
+    const i = indexAt(rows, selected ?? until);
+    const count = Math.ceil(rows.length / pageSize);
+    page = Math.max(0, Math.min(page, count - 1));
     const turn = (n) => {
       page += n;
-      renderJournal(i);
+      renderJournal();
     };
-    const pages =
-      count <= 1
-        ? note(events.length + " entrée" + (events.length === 1 ? "" : "s"))
-        : el(
-            "div",
-            "paging",
-            arrow("Page précédente", true, () => turn(-1), page === 0),
-            note(page + 1 + " / " + count),
-            arrow("Page suivante", false, () => turn(1), page + 1 >= count),
-          );
-    const entries = events.slice(page * pageSize, page * pageSize + pageSize).map(([t, s], n) => {
-      const start = el("time", "", time(t));
-      start.slot = "start";
-      const degrees = setpoint(s);
-      const mark = symbol(
-        s.rule ? "mdi:tune-variant" : "mdi:thermometer",
-        temperatureColor(s.strategy ?? room.strategy, degrees),
-      );
+    const pages = count <= 1
+      ? note(rows.length + " entrée" + (rows.length === 1 ? "" : "s"))
+      : el("div", "paging",
+          arrow("Page précédente", true, () => turn(-1), page === 0),
+          note(page + 1 + " / " + count),
+          arrow("Page suivante", false, () => turn(1), page + 1 >= count));
+    const entries = rows.slice(page * pageSize, page * pageSize + pageSize).map(([t, s], n) => {
+      const index = page * pageSize + n;
+      const clock = el("time", "", time(t));
+      clock.slot = "start";
+      const mark = symbol(...identity(s)[1]);
       mark.slot = "start";
-      const value = el("span", "amount", temp(degrees));
+      const value = el("span", "amount", temp(setpoint(s)));
       value.slot = "end";
-      const item = el(
-        "ha-list-item-button",
-        i === page * pageSize + n ? "current" : "",
-        mark,
-        start,
-        value,
-        icon("mdi:chevron-right", "end"),
-      );
+      const item = el("ha-list-item-button", i === index ? "current" : "",
+        mark, clock, value, icon("mdi:chevron-right", "end"));
       item.headline = s.contact || name(s);
+      if (!raw) {
+        const before = indexAt(snapshots, t);
+        const after = events[index + 1] ? indexAt(snapshots, events[index + 1][0]) : snapshots.length;
+        if (after > before + 1) item.supportingText = "× " + (after - before);
+      }
       item.wrapHeadline = true;
-      item.onclick = () => onSelect(t);
+      item.onclick = () => {
+        onSelect(t);
+        inspect("Détail de la décision", rules);
+      };
       item.setAttribute("aria-label", time(t) + " · " + item.headline + " · " + value.textContent);
       return item;
     });
-    journal.replaceChildren(
-      el("div", "detail-heading", el("h2", "", "Journal des décisions"), pages),
-      el("ha-list-nav", "", ...entries),
-    );
+    const toggle = button(raw ? "Regrouper" : "Détail", () => {
+      raw = !raw;
+      page = Math.floor(Math.max(indexAt(raw ? snapshots : events, selected ?? until), 0) / pageSize);
+      renderJournal();
+    }, raw ? "mdi:format-list-group" : "mdi:format-list-bulleted");
+    journal.replaceChildren(el("div", "detail-heading", toggle, pages), el("ha-list-nav", "", ...entries));
   }
-  function renderDecision(i, snapshot) {
-    const active = events[i] ?? snapshot;
-    const trigger = button(active ? time(active[0]) + " · " + name(active[1]) : "Décisions", null, "mdi:history");
-    trigger.append(icon("mdi:chevron-down", "end"));
-    const offset = Math.max(i - 25, 0);
-    const mobile = el(
-      "div",
-      "event-selector",
-      arrow("Décision précédente", true, () => onSelect(events[i - 1][0]), i < 1),
-      dropdown(
-        trigger,
-        events
-          .slice(offset, offset + 51)
-          .map(([t, s], n) => [
-            time(t) + " · " + name(s),
-            () => onSelect(t),
-            n + offset === i ? "mdi:check" : "mdi:clock-outline",
-          ]),
-      ),
-      arrow("Décision suivante", false, () => onSelect(events[i + 1][0]), i + 1 >= events.length),
-    );
-    if (!active) {
-      details.replaceChildren(
-        el(
-          "div",
-          "detail-heading",
-          note(
-            events.length
-              ? "Aucune décision à cette heure."
-              : "Aucune décision enregistrée pour cette journée.",
-          ),
-        ),
-      );
-      if (events.length) details.prepend(mobile);
+  const logs = button("Journal des décisions", () => {
+    page = Math.floor(Math.max(indexAt(raw ? snapshots : events, selected ?? until), 0) / pageSize);
+    renderJournal();
+    inspect("Journal des décisions", journal);
+  }, "mdi:history");
+  function renderDecision(snapshot) {
+    if (!snapshot) {
+      const message = events.length ? "Aucune décision à cette heure."
+        : "Aucune décision enregistrée pour cette journée.";
+      details.replaceChildren(note(message));
+      rules.replaceChildren(note(message));
+      if (events.length) details.append(logs);
       return;
     }
     const [t, s] = snapshot;
@@ -1350,7 +1473,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const basis = el(
       "div",
       "basis",
-      symbol("mdi:calendar-clock", temperatureColor(s.strategy ?? room.strategy, a?.planned)),
+      symbol("mdi:calendar-clock", profileTheme(planned, room.profiles?.[a?.slot])[1]),
       el(
         "div",
         "spacer",
@@ -1360,20 +1483,20 @@ export function showAnalysis(panel, room, host, signal, ui) {
       ),
       a?.planned != null ? el("span", "amount", temp(a.planned)) : null,
     );
-    const body = [
-      mobile,
-      el(
-        "div",
-        "detail-heading",
-        el("h2", "", title),
-        el(
-          "span",
-          "muted detail-at",
-          active[0] === start ? "En début de journée" : "Décision de " + time(active[0]),
-        ),
-      ),
-      basis,
-    ];
+    const heading = el("div", "detail-heading", el("h2", "", title),
+      el("span", "muted detail-at", t === start ? "En début de journée" : "Décision de " + time(t)));
+    const [label, theme] = identity(s);
+    const subtitle = [
+      s.plan ? "Planning " + s.plan : sources[s.source],
+      s.source === "gap" ? planned : null,
+      s.rule && s.rule !== label ? s.rule : null,
+      ...context,
+    ].filter((v, i, all) => v && v !== label && all.indexOf(v) === i);
+    const summary = el("div", "basis", symbol(...theme), el("div", "spacer",
+      el("strong", "", label), subtitle.length ? note(subtitle.join(" · ")) : null));
+    summary.style.setProperty("--accent", theme[1]);
+    const body = [heading, summary];
+    const checks = [basis];
     if (paused || s.manual) {
       body.push(note("Le thermostat conserve sa propre consigne."));
     } else if (s.source === "prestop" && s.next) {
@@ -1385,20 +1508,18 @@ export function showAnalysis(panel, room, host, signal, ui) {
         " · Durée estimée " + Math.round(p.minutes) + " min"));
     } else if (s.source === "forced") {
       body.push(note("Le profil forcé est prioritaire sur le planning et les règles."));
-    } else if (!panel.admin) {
-      body.push(note(name(s)));
-    } else if (a && (a.definition === info.definition || (!a.common && a.definition === info.local_definition))) {
+    } else if (panel.admin && a && (a.definition === info?.definition || (!a.common && a.definition === info?.local_definition))) {
       const proof = { ...ui, states: panel.ha.states, readings, room, commonRules: panel.saved.common_rules, t, s };
       if (room.plans.length > 1)
-        body.push(renderChecks(proof, "Variantes", room.plans.slice(1), a.variants, a.standard, true));
+        checks.push(renderChecks(proof, "Variantes", room.plans.slice(1), a.variants, a.standard, true));
       if (a.base && a.common?.length && common.length)
-        body.push(renderChecks(proof, "Règles communes", common, a.common, a.slot, false));
+        checks.push(renderChecks(proof, "Règles communes", common, a.common, a.slot, false));
       if (a.base && local.length && a.rules?.length)
-        body.push(renderChecks(proof, "Règles par ordre de priorité", local, a.rules, a.slot, false));
+        checks.push(renderChecks(proof, "Règles par ordre de priorité", local, a.rules, a.slot, false));
       if (a.base && (!a.common || !common.length) && !local.length)
-        body.push(el("div", "checks", note(sources[s.source] || name(s))));
-    } else
-      body.push(
+        checks.push(el("div", "checks", note(sources[s.source] || name(s))));
+    } else if (panel.admin)
+      checks.push(
         el(
           "div",
           "checks",
@@ -1421,23 +1542,22 @@ export function showAnalysis(panel, room, host, signal, ui) {
         ? "Suivi suspendu"
         : waiting || (ok ? "Consigne conforme" : "Écart de consigne");
     if (s.error && s.fault !== false) body.push(alertBox(s.error, "warning"));
-    body.push(
-      el(
-        "div",
-        "proof",
-        icon(
-          passive(s)
-            ? "mdi:information-outline"
-            : waiting
-              ? "mdi:clock-outline"
-              : ok
-                ? "mdi:check-circle-outline"
-                : "mdi:alert-outline",
-        ),
-        el("div", "spacer", verdict, note("Consigne relevée")),
-        el("span", "amount", temp(s.actual)),
-      ),
-    );
+    const proof = el("div", "proof",
+      icon(passive(s) ? "mdi:information-outline" : waiting ? "mdi:clock-outline"
+        : ok ? "mdi:check" : "mdi:alert-outline"),
+      el("div", "spacer", verdict, note("Consigne relevée")),
+      el("span", "amount", temp(s.actual)));
+    const simple = ok && !waiting && !s.error && s.source === "schedule" && !s.rule;
+    const result = simple
+      ? el("div", "proof conform", icon("mdi:check"), "Aucune règle prioritaire appliquée")
+      : proof.cloneNode(true);
+    const actions = el("footer", "decision-actions",
+      panel.admin ? button("Voir les règles", () => inspect("Détail de la décision", rules), "mdi:format-list-checks") : null,
+      events.length ? logs : null);
+    rules.replaceChildren(el("div", "detail-heading", el("h2", "", title), note(time(t))), ...checks,
+      ...body.slice(2).map((n) => n.cloneNode(true)), proof,
+      button("Journal des décisions", () => logs.click(), "mdi:history"));
+    body.push(result, actions);
     details.replaceChildren(...body);
   }
   function receive({ states }) {
@@ -1460,8 +1580,11 @@ export function showAnalysis(panel, room, host, signal, ui) {
   signal.addEventListener(
     "abort",
     () => {
-      clearTimeout(timer);
+      observer.disconnect();
+      dismiss();
+      chart.chart?.off("rendered", positionStep);
       cancelAnimationFrame(redraw);
+      clearTimeout(timer);
     },
     { once: true },
   );
@@ -1488,7 +1611,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     tick();
     update();
   } else graph.replaceChildren(note("Chargement de l’historique…"));
-  streamHistory(panel, signal, ids, start, end, receive, () => {
+  streamHistory(panel, signal, ids, start - 1, end, receive, () => {
     notice.replaceChildren(note("Historique Home Assistant indisponible."));
     update();
   });

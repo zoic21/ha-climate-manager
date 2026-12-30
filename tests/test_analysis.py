@@ -190,7 +190,7 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_history(climate_server, monkeypatch, engine, width):
+async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
     hass, entry, url = climate_server
     monkeypatch.setattr(
         commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
@@ -381,7 +381,11 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await panel.locator("ha-chart-base").wait_for()
         await expect(panel.locator(".thermal")).to_be_visible()
         begin = perf_counter()
+        if width < 600:
+            await page.set_viewport_size({"width": 820, "height": 920})
         await panel.get_by_role("button", name="Jour précédent").click()
+        if width < 600:
+            await page.set_viewport_size({"width": width, "height": 920})
         chart = panel.locator("ha-chart-base")
         await panel.get_by_role("button", name="Chauffe · 1 h 00").wait_for()
         await expect(panel.locator(".thermal")).to_have_count(0)
@@ -389,11 +393,29 @@ async def test_history(climate_server, monkeypatch, engine, width):
         assert await chart.locator("canvas").first.evaluate(
             "c => c.width >= c.clientWidth * 2 && c.height >= c.clientHeight * 2"
         )
+        await page.wait_for_timeout(350)
+        await page.screenshot(path=tmp_path / "history.png")
+        journal = panel.locator(".explanation").get_by_role(
+            "button", name="Journal des décisions"
+        )
+        close = panel.locator(".drawer").get_by_role("button", name="Fermer")
         entries = panel.locator(".journal ha-list-item-button")
+        await journal.click()
         await expect(entries).to_have_count(2)
-        await expect(panel.locator(".proof")).to_contain_text("Consigne conforme")
-        await expect(panel.locator(".proof")).to_contain_text("Consigne relevée")
-        await expect(panel.locator(".proof")).not_to_contain_text("climate.")
+        await panel.get_by_role("button", name="Détail", exact=True).click()
+        await expect(entries).to_have_count(7)
+        await panel.get_by_role("button", name="Regrouper").click()
+        await expect(entries).to_have_count(2)
+        await close.click()
+        await expect(panel.locator(".proof")).to_contain_text(
+            "Aucune règle prioritaire appliquée"
+        )
+        await panel.get_by_role("button", name="Voir les règles").click()
+        proof = panel.locator(".decision-rules .proof")
+        await expect(proof).to_contain_text("Consigne conforme")
+        await expect(proof).to_contain_text("Consigne relevée")
+        await expect(proof).not_to_contain_text("climate.")
+        await close.click()
         print(f"{engine} history: {(perf_counter() - begin) * 1000:.0f} ms")
         assert len(streams()) == 4
         query = streams()[-1]
@@ -403,47 +425,50 @@ async def test_history(climate_server, monkeypatch, engine, width):
             "climate.room_0",
             "input_number.limit",
         }
-        assert dt_util.parse_datetime(query["start_time"]) == start
+        assert dt_util.parse_datetime(query["start_time"]) == start - timedelta(
+            milliseconds=1
+        )
         assert query["significant_changes_only"] is False
-
-        async def areas(series):
-            return await chart.evaluate(
-                """(el, [id, start]) => {
-                    const minutes = t => (t - start) / 60000;
-                    return el.data.find(s => s.id === id).markArea.data.map(
-                        ([a, b]) => [minutes(a.xAxis), minutes(b.xAxis), b.yAxis]
-                    );
-                }""",
-                [series, start.timestamp() * 1000],
-            )
-
-        assert await areas("target") == [
-            [310, 311, 20.5],
-            [312, 315, 20.5],
-            [315, 320, 21],
-            [325, 330, 20.5],
-            [550, 560, 18],
-            [560, 585, 19],
+        # The wave follows actual HVAC activity, independent of setpoint gaps.
+        wave = panel.locator(".wave")
+        active = wave.locator(".heating")
+        await expect(active).to_have_count(2)
+        assert await active.evaluate_all("nodes => nodes.map(n => n.title)") == [
+            "05:05 – 05:30 · En chauffe",
+            "09:10 – 09:45 · En chauffe",
         ]
-        assert [span[:2] for span in await areas("heat")] == [
-            [305, 310],
-            [311, 312],
-            [320, 325],
+        await expect(wave.locator(".unknown")).to_have_count(1)
+        assert await chart.evaluate(
+            """(el, start) => el.data.find(s => s.id === 'target').data
+                .filter(([t]) => t < start + 326 * 60000)
+                .map(([t, v]) => [(t - start) / 60000, v])""",
+            start.timestamp() * 1000,
+        ) == [
+            [310, 20.5],
+            [311, 20.5],
+            [311, None],
+            [312, 20.5],
+            [315, 21],
+            [320, 21],
+            [320, None],
+            [325, 20.5],
         ]
         heat = panel.get_by_role("button", name="Chauffe · 1 h 00")
         await heat.click()
-        assert await areas("target") == []
+        await expect(wave).to_be_hidden()
         await heat.click()
         target = panel.locator(".keys ha-button").filter(has_text="Consigne")
         await target.click()
-        assert [span[:2] for span in await areas("heat")] == [[305, 330], [550, 585]]
+        await expect(active).to_have_count(2)
+        await expect(panel.locator(".change")).to_be_hidden()
         await target.click()
+        await expect(panel.locator(".change")).to_have_text("10:40 · -1 °C")
 
         # Both the chart and its native tooltip must use HA time even when
         # the browser is in a different time zone.
         assert await chart.evaluate(
             """(el, value) => {
-                const axis = el.options.xAxis;
+                const axis = el.options.xAxis[0];
                 return [axis.axisLabel.formatter(value),
                         axis.axisPointer.label.formatter({ value })];
             }""",
@@ -456,7 +481,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
             (315, "Pilotage manuel", "21 °C"),
             (400, "Ouverture · Baie du séjour", "18 °C"),
             (640, "Confirmation en attente", "18 °C"),
-            (641, "Consigne conforme", "18 °C"),
+            (641, "Aucune règle prioritaire appliquée", "18 °C"),
         ]:
             await chart.evaluate(
                 """(el, start) => el.dispatchEvent(new CustomEvent("chart-select",
@@ -464,8 +489,9 @@ async def test_history(climate_server, monkeypatch, engine, width):
                 (start + timedelta(minutes=minute)).timestamp() * 1000,
             )
             await expect(panel.locator(".explanation")).to_contain_text(message)
-            await expect(target).to_have_text(f"Consigne · {value}")
+            await expect(target).to_contain_text(value)
             if minute == 400:
+                await journal.click()
                 await expect(entries).to_have_count(7)
                 await expect(
                     entries.filter(has_text="Manuel").locator(".amount")
@@ -473,15 +499,10 @@ async def test_history(climate_server, monkeypatch, engine, width):
                 await expect(
                     entries.filter(has_text=message).locator(".amount")
                 ).to_have_text("18 °C")
+                await close.click()
         await fits(panel, editing=False)
-        if width < 600:
-            await panel.get_by_role("button", name="Décision précédente").tap()
-        else:
-            await (
-                panel.locator(".journal ha-list-item-button")
-                .filter(has_text="Séchage")
-                .click()
-            )
+        await journal.click()
+        await entries.filter(has_text="Séchage").click()
         await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
         await expect(panel.locator(".rule-info").last).to_contain_text(
             "Humidité 66 % > 60"
@@ -489,10 +510,22 @@ async def test_history(climate_server, monkeypatch, engine, width):
         await expect(panel.locator(".rule-info").last).to_contain_text(
             "Créneau Éco actif"
         )
-        await panel.get_by_role("button", name="Humidité · 66 %").click()
-        await expect(panel.locator(".keys .muted-series")).to_have_count(1)
         await panel.locator(".rule-button").first.click()
         await expect(panel.locator(".rule-info").first).to_be_visible()
+        await fits(panel, editing=False)
+        await close.click()
+        humidity_button = panel.get_by_role("button", name="Humidité · 66 %")
+        await expect(panel.locator(".keys .muted-series")).to_have_count(1)
+        await humidity_button.click()
+        await expect(panel.locator(".keys .muted-series")).to_have_count(0)
+        assert (
+            await chart.evaluate(
+                "el => el.data.find(s => s.id === 'humidity').yAxisIndex"
+            )
+            == 1
+        )
+        await page.wait_for_timeout(300)
+        await page.screenshot(path=tmp_path / "humidity.png")
         await fits(panel, editing=False)
         assert len(streams()) == 4
         # A single click opens HA's calendar, including on mobile. Cancelling
@@ -501,10 +534,13 @@ async def test_history(climate_server, monkeypatch, engine, width):
         visible = await date_input.bounding_box()
         arrows = panel.locator(".dates > ha-icon-button")
         await expect(arrows).to_have_count(2)
-        for arrow in await arrows.all():
-            rect = await arrow.bounding_box()
-            assert min(rect["width"], rect["height"]) >= 44
-            assert abs(rect["y"] + rect["height"] / 2 - (visible["y"] + 28)) <= 1
+        if width < 600:
+            await expect(arrows.first).to_be_hidden()
+        else:
+            for arrow in await arrows.all():
+                rect = await arrow.bounding_box()
+                assert min(rect["width"], rect["height"]) >= 44
+                assert abs(rect["y"] + rect["height"] / 2 - (visible["y"] + 28)) <= 1
         await date_input.click()
         picker = page.locator("ha-dialog-date-picker")
         calendar = picker.locator("calendar-date")
@@ -516,7 +552,7 @@ async def test_history(climate_server, monkeypatch, engine, width):
         )
         await picker.get_by_role("button", name="Annuler").click()
         await expect(picker).to_be_hidden()
-        await expect(panel.locator(".rule-info").first).to_be_visible()
+        await expect(panel.locator(".explanation")).to_contain_text("Pourquoi 19 °C")
         assert len(streams()) == 4
         await date_input.click()
         chosen = start.replace(day=2 if start.day == 1 else 1)
@@ -532,7 +568,9 @@ async def test_history(climate_server, monkeypatch, engine, width):
             panel.get_by_text("Aucune mesure enregistrée pour cette journée.")
         ).wait_for()
         assert len(streams()) == 5
-        assert dt_util.parse_datetime(streams()[-1]["start_time"]) == chosen
+        assert dt_util.parse_datetime(
+            streams()[-1]["start_time"]
+        ) == chosen - timedelta(milliseconds=1)
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
         await page.wait_for_timeout(150)
         unsubscribed = {
@@ -541,6 +579,151 @@ async def test_history(climate_server, monkeypatch, engine, width):
             if isinstance(msg, dict) and msg.get("type") == "unsubscribe_events"
         }
         assert {m["id"] for m in streams()} <= unsubscribed
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("engine", "sizes"),
+    [
+        ("chromium", [(1440, 900), (1024, 768)]),
+        ("webkit", [(390, 844), (820, 1180), (1180, 820), (320, 690)]),
+    ],
+)
+async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, sizes):
+    """Align the plots, reported heating and historical profiles across rotations."""
+    from test_learning import rise
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], name="Chambre Émilie", rules=[])
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    await hass.async_block_till_done()
+    climate = room["climate"]
+    sensor = manager.snapshot()["analysis"][room["id"]]["sensor"]
+    attrs = hass.states.get(climate).attributes
+    decision = hass.states.get(sensor).attributes
+    start = dt_util.start_of_local_day() - timedelta(days=1)
+    for minute, label, value in [
+        (0, "Nuit", 19.5),
+        (528, "Confort", 20.5),
+        (813, "Confort", 20.5),
+    ]:
+        hass.states.async_set(
+            sensor,
+            "schedule",
+            dict(
+                decision,
+                profile_name=label,
+                plan="Standard",
+                target=value,
+                actual=value,
+                pending=False,
+                profile_style=None,
+                command=minute,
+            ),
+            timestamp=(start + timedelta(minutes=minute)).timestamp(),
+        )
+    for minute in range(0, 845, 10):
+        temperature = 19.5 + min(1, max(0, minute - 530) / 55)
+        hass.states.async_set(
+            climate,
+            "heat",
+            dict(
+                attrs,
+                current_temperature=round(temperature + (minute % 90 - 40) / 220, 1),
+                current_humidity=60 + minute // 30 % 3,
+                hvac_action="heating"
+                if minute % 150 < 40 or 530 <= minute < 600
+                else "idle",
+            ),
+            timestamp=(start + timedelta(minutes=minute)).timestamp(),
+        )
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+    model = manager.learning.models[room["id"]]
+    for i in range(7):
+        rise(model, int(start.timestamp() // 86400) - 7 + i, 45)
+    model.history["peaks"] = [
+        {"time": start.timestamp(), "gain": 0.3, "lag": 25, "overshoot": 0.3}
+    ]
+    model.history["cooling"] = [
+        {"time": start.timestamp(), "rate": 0.2, "air": 20, "outdoor": 5}
+    ]
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        width, height = sizes[0]
+        page = await browser.new_page(
+            viewport={"width": width, "height": height},
+            has_touch=engine == "webkit",
+            is_mobile=engine == "webkit",
+            locale="fr-FR",
+            service_workers="block",
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_default_timeout(10000)
+        await page.clock.set_fixed_time(start + timedelta(hours=14, minutes=4))
+        panel = await open_panel(page, hass, url, path="/analysis/room_0")
+        chart = panel.locator("ha-chart-base")
+        periods = panel.locator(".period")
+        await expect(periods).to_have_count(2)
+        await expect(periods.first).to_have_accessible_name(
+            "00:00 – 08:48 · Nuit · 19,5 °C"
+        )
+        await expect(panel.locator(".change")).to_have_text("08:48 · +1 °C")
+        await chart.locator("canvas").first.wait_for()
+        for width, height in sizes:
+            await page.set_viewport_size({"width": width, "height": height})
+            await expect(chart).to_be_visible()
+            await chart.evaluate("""async el => {
+                for (let i=0; i<120; i++) {
+                    if (el.chart?.getWidth() === el.clientWidth && el.chart?.getHeight() === el.clientHeight) return;
+                    await new Promise(requestAnimationFrame);
+                }
+                throw Error("Resize timeout");
+            }""")
+            await page.screenshot(path=tmp_path / f"analysis-{width}.png")
+            await fits(panel, editing=False)
+            await expect(panel.locator(".wave .heating").first).to_be_visible()
+            assert await panel.locator(".keys").evaluate(
+                "el => [...el.children].every(n => n.scrollWidth <= n.clientWidth + 1)"
+            )
+            assert await chart.evaluate(
+                """el => {
+                  const left = el.getBoundingClientRect().left;
+                  const t = el.data.find(s => s.id === "target").data[1][0];
+                  const x = el.chart.convertToPixel({xAxisIndex:0}, t) + left;
+                  const band = el.closest(".plot").querySelector(".period");
+                  return Math.abs(x - band.getBoundingClientRect().right) < 2;
+                }"""
+            )
+        await chart.click(position={"x": 90, "y": 120})
+        await expect(panel.locator(".explanation h2")).to_have_text(
+            "Pourquoi 19,5 °C ?"
+        )
+        await periods.last.click()
+        await expect(panel.locator(".explanation h2")).to_have_text(
+            "Pourquoi 20,5 °C ?"
+        )
+        await periods.first.click()
+        await expect(panel.locator(".explanation h2")).to_have_text(
+            "Pourquoi 19,5 °C ?"
+        )
+        await panel.locator(".cursor").click()
+        await expect(panel.locator(".explanation h2")).to_have_text(
+            "Pourquoi 20,5 °C ?"
+        )
+        await panel.locator(".keys ha-button").filter(has_text="Humidité").click()
+        await page.wait_for_timeout(350)
+        await page.screenshot(path=tmp_path / "wet.png")
+        await fits(panel, editing=False)
         assert not errors
         await browser.close()
 

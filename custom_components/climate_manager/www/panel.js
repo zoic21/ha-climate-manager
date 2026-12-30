@@ -1140,6 +1140,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.toggleAttribute("narrow", value);
     if (changed && this.nav) this.nav.tabs = this.visibleTabs;
     if (changed && this.drawer) this.drawer.place();
+    if (changed) this.inspectionDrawer?.place();
     if (changed && this.overviewRoom && this.isConnected) this.render();
     if (changed && value && this.ha) this.prepareSheet();
     for (const control of this.shadowRoot.querySelectorAll(
@@ -1153,7 +1154,10 @@ class ClimateManagerPanel extends HTMLElement {
   }
   prepareSheet() {
     if (!this.ha.user?.is_admin) return;
-    this.sheetReady ??= loadSheet(this.ha).then(() => this.drawer?.place());
+    this.sheetReady ??= loadSheet(this.ha).then(() => {
+      this.drawer?.place();
+      this.inspectionDrawer?.place();
+    });
   }
   connectedCallback() {
     if (this.ha && !this.session) this.connect();
@@ -1609,7 +1613,7 @@ class ClimateManagerPanel extends HTMLElement {
               temp,
               sensorTemperature,
               profile: (key) => profile(current, key),
-              temperatureColor,
+              profileTheme, manualTheme,
               sources, confidence,
               alertBox,
               localTime,

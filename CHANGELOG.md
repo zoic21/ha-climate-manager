@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.24
+
+**Une chronologie pour comprendre le chauffage de chaque pièce**
+
+- Dans **Analyse**, suivez la température, la consigne, les périodes de chauffe et les profils sur la même échelle de temps. Touchez **Humidité** pour afficher sa courbe séparément.
+- Touchez le graphique ou un profil pour comprendre la consigne à cet instant. Le **Journal des décisions** regroupe les décisions identiques et permet de consulter chaque relevé. Les administrateurs peuvent ouvrir **Voir les règles** pour vérifier les conditions.
+- Les vitesses de chauffe et de refroidissement et l’inertie se lisent sous le graphique. Chaque valeur donne accès à son détail.
+- Sur ordinateur et tablette en mode large, la fiche du thermostat s’ouvre dans le volet latéral. La frise conserve l’historique même sans changement prévu et réunit les périodes identiques de part et d’autre de l’heure actuelle.
+
 ## 1.3.0-dev.23
 
 **Copie de l’apparence des profils et retour dans Home Assistant**
