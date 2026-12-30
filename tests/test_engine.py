@@ -160,6 +160,7 @@ async def test_window_deadlines_and_initial_readings(room, conditions_hass, plan
 
     sensors[b] = state("unavailable")
     assert decision(0)["error"] == f"Contact indisponible · {b}"
+    assert decision(0)["error_code"] == "contact_unavailable"
     sensors[b] = state("off", at(10))
     assert decision(10)["target"] == 20.5
     assert decision(11)["wait_until"] is None
@@ -168,6 +169,7 @@ async def test_window_deadlines_and_initial_readings(room, conditions_hass, plan
     sensors[b] = state("on", at(25))
     assert decision(30)["wait_until"] == at(135).timestamp()
     assert decision(30)["contact"] == f"Ouverture · {a}"
+    assert decision(30)["error_code"] is None
     assert decision(30)["target"] == 20.5
     assert not planner.explain()["closed"]
     assert decision(134)["command"] is None

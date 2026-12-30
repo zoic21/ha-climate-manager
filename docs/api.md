@@ -297,6 +297,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `manual_until` | Échéance du maintien manuel en secondes Unix ou `null` en l’absence de décompte. Disponible aussi dans la vue d’ensemble non administrateur. |
 | `enabled`, `forced` | État du pilotage global et clé du profil forcé dans cette pièce, ou `null` pour laisser le moteur choisir. |
 | `fault` | Défaut de pilotage. Un délai de stabilisation peut renseigner `error` tout en laissant `fault` à `false`. |
+| `error_code` | Code stable du défaut de la pièce ou `null` si `fault` vaut `false`. |
 | `wait_reason` | Champ facultatif identifiant une attente liée au thermostat (`device`) ou aux ouvrants (`contact`). Les anciennes décisions restent lisibles. |
 | `wait_until` | Échéance de la vérification en cours en Auto, en secondes Unix, ou `null`. Le panneau calcule localement le temps restant. Le contrôleur publie la nouvelle décision à l’échéance ou si la situation change. |
 | `contact` | Libellé de l’ouverture ou de la fermeture en cours de vérification, ou de l’ouverture qui impose l’arrêt. Inclut le nom de l’ouvrant ou son identifiant à défaut. Vaut `null` en dehors de ces situations. Le capteur **Origine de la consigne** conserve ce libellé pour le journal. |
@@ -305,6 +306,23 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 Quand `source` vaut `gap`, la pièce reste en Auto sans ordre à envoyer. Les champs `command`, `target` et `profile` valent `null`. La consigne du thermostat reste dans `actual`.
 
 Les autres origines possibles sont `schedule`, `common`, `night`, `away`, `vacation`, `return` (consigne anticipée du retour), `preheat` (chauffe anticipée), `prestop` (baisse anticipée, heure prévue dans `next`), `rule`, `forced`, `window`, `manual`, `disabled` et `pending`. Une écriture via une entité `number` modifie la révision de la configuration. Les commandes de suivi, de forçage et de pilotage global ne changent pas cette révision.
+
+### Codes de défaut
+
+Les capteurs **Origine de la consigne** et **Défaut de pilotage** de chaque pièce partagent l’attribut `error_code`. Pour les automatisations, utilisez ce code indépendamment du texte de `error`. Les anciens enregistrements peuvent ne pas contenir cet attribut.
+
+| Code | Signification |
+|---|---|
+| `command_unconfirmed` | Le thermostat ne confirme pas l’ordre dans le délai prévu. Ce code reste prioritaire si une relance échoue. |
+| `transmission_failed` | L’appel de commande a échoué avant l’expiration du délai de confirmation. |
+| `thermostat_unavailable` | Thermostat ou consigne indisponible. |
+| `contact_unavailable` | Contact d’ouverture indisponible. |
+| `common_rule_unavailable`, `room_rule_unavailable` | Donnée obligatoire indisponible pour une règle commune ou une règle de pièce. |
+| `incompatible_mode`, `unsupported_mode` | Mode actuel incompatible ou mode demandé non pris en charge. |
+| `incompatible_unit` | Home Assistant doit utiliser les degrés Celsius. |
+| `unsupported_setpoint`, `setpoint_out_of_range`, `incompatible_step` | Consigne simple non prise en charge, valeur hors limites ou pas incompatible. |
+| `invalid_capabilities` | Caractéristiques du thermostat invalides. |
+| `journal_unavailable` | Impossible de sauvegarder le journal des commandes. |
 
 ## Diagnostic et historique
 

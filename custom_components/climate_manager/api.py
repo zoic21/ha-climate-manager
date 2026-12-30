@@ -37,6 +37,7 @@ _CARD_FIELDS = (
     "next_target",
     "fault",
     "error",
+    "error_code",
     "wait_until",
     "window",
     "contact",
@@ -94,7 +95,7 @@ def _panel_state(manager, user, *, live=False):
             visible = status[key] = {field: state[field] for field in _CARD_FIELDS}
             if not all(allowed(entity, POLICY_READ) for entity in room["contacts"]):
                 visible["window"] = visible["contact"] = None
-                if state["error"] and state["error"].startswith("Contact indisponible"):
+                if state["error_code"] == "contact_unavailable":
                     visible["error"] = "Contact indisponible"
             if state["enabled"] and not state["manual"]:
                 card["today"] = list(_today(room, state["plan"], day))

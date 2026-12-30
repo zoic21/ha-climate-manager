@@ -60,6 +60,8 @@ async def test_overview_permissions(climate_server):
     assert set(result) == {"version", "revision", "startup_until", "rooms", "status"}
     assert set(result["status"]) == {office["id"]}
     assert "private" not in str(result)
+    assert result["status"][office["id"]]["error_code"] == "contact_unavailable"
+    assert result["status"][office["id"]]["error"] == "Contact indisponible"
     assert "command" not in result["status"][office["id"]]
     (card,) = result["rooms"]
     assert card["temperature_sensor"] == "sensor.wall"

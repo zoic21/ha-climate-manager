@@ -220,19 +220,37 @@ Dans **Paramètres → Appareils et services → Climate Manager**, l’appareil
 |---|---|---|
 | Consigne calculée | `sensor` | Cible en °C. Sans cible numérique, le capteur vaut `unknown`. |
 | Profil actif | `sensor` | Clé stable du profil et nom dans l’attribut `profile_name`, `fixed` pour une valeur fixe ou `off` pour un arrêt sur ouverture. |
-| Origine de la consigne | `sensor` | Origine de la décision et détails utilisés dans Analyse. |
+| Origine de la consigne | `sensor` | Origine de la décision et détails utilisés dans Analyse, dont `target`, `actual` et `error_code`. |
 | Planning actif | `sensor` | Nom de la semaine retenue. |
 | Prochaine consigne | `sensor` | Cible du prochain créneau en °C, avec sa clé dans `next_profile` et son nom dans `next_profile_name`. |
 | Prochain changement | `sensor` | Date et heure de la prochaine transition du planning. |
 | Confirmation en attente | `binary_sensor` | Ordre en attente du retour du thermostat. |
 | Chauffe insuffisante | `binary_sensor` | Hausse anormalement faible pendant une chauffe confirmée. L’attribut `reason` vaut `slow` pendant l’alerte. |
-| Défaut de pilotage | `binary_sensor` | Diagnostic dans l’attribut `error`. Les délais de stabilisation normaux ne déclenchent pas de défaut. |
+| Défaut de pilotage | `binary_sensor` | Code stable dans `error_code` et message dans `error`. Les délais de stabilisation normaux ne déclenchent pas de défaut. |
 | Suivi automatique | `switch` | Même commande Auto ou Manuel que dans la vue d’ensemble. |
 | Profil forcé | `select` | Sélectionner un profil ou choisir **Auto** pour supprimer le forçage. |
 | Température de chaque profil | `number` | Une entité par profil, de 10 à 25 °C par pas de 0,5 °C. La modification est enregistrée immédiatement. |
 | Recalculer la consigne | `button` | Réévalue uniquement cette pièce. |
 
 Le pilotage global et les profils forcés sont conservés au redémarrage. Le forçage reste en attente pendant une suspension globale ou une dérogation manuelle. Supprimer le profil ou changer le thermostat de la pièce efface son forçage. Les prochaines consignes décrivent le planning, avant les éventuelles dérogations.
+
+### Surveiller une consigne non confirmée
+
+Dans Alert Manager, créez une règle **Valeur actuelle** sur les capteurs **Origine de la consigne** des pièces concernées. L’attribut `error_code` vaut `command_unconfirmed` après 120 secondes sans confirmation et reste stable pendant les relances. Ajoutez 780 secondes de délai pour atteindre 15 minutes depuis le premier envoi. Chaque pièce a son propre décompte.
+
+```yaml
+name: Consigne non confirmée
+enabled: true
+entity_ids:
+  - sensor.climate_manager_bureau_origine_de_la_consigne
+source: value
+attribute: error_code
+operator: equals
+value: command_unconfirmed
+duration: 780
+```
+
+Adaptez les identifiants aux entités de votre installation. Sans défaut, `error_code` vaut `null`. Un thermostat indisponible renvoie `thermostat_unavailable` et ne déclenche pas cette règle. Consultez la [liste des codes](docs/api.md#codes-de-défaut).
 
 ### Comprendre une décision
 

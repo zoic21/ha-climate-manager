@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.3.0-dev.17
+
+**Un code stable pour les défauts de pilotage**
+
+- Les capteurs **Origine de la consigne** et **Défaut de pilotage** de chaque pièce exposent l’attribut `error_code`. L’attribut `error` conserve le message lisible.
+- Dans Alert Manager, comparez `error_code` à `command_unconfirmed` pour surveiller une consigne non confirmée. Le code reste identique pendant les relances et revient à `null` à la confirmation.
+- Le défaut apparaît actuellement après 2 minutes. Un délai de 13 minutes dans Alert Manager déclenche donc l’alerte environ 15 minutes après l’ordre initial.
+
+Redémarrez Home Assistant après la mise à jour. Les règles qui utilisent encore le texte du message restent compatibles.
+
 ## 1.3.0-dev.16
 
 **Vue d’ensemble compacte**

@@ -70,16 +70,18 @@ class JournalResult(Enum):
     SUSPEND = auto()
 
 
-def _check_device(hass, device, strategy, actual, command):
-    """Return a reason for holding the command instead of silently rounding a target."""
+def _check_device(
+    hass, device, strategy, actual, command
+) -> tuple[str | None, str | None]:
+    """Return a stable code and a display message if the command must be held."""
     if actual is None:
-        return "Thermostat ou consigne indisponible"
+        return "thermostat_unavailable", "Thermostat ou consigne indisponible"
     if command is None:
-        return None
+        return None, None
     if device.state not in (strategy.mode, "off"):
-        return "Mode du thermostat incompatible"
+        return "incompatible_mode", "Mode du thermostat incompatible"
     if hass.config.units.temperature_unit != UnitOfTemperature.CELSIUS:
-        return "Configurer Home Assistant en degrés Celsius"
+        return "incompatible_unit", "Configurer Home Assistant en degrés Celsius"
     attrs = device.attributes
     modes = attrs.get("hvac_modes") or []
     if (
@@ -87,30 +89,30 @@ def _check_device(hass, device, strategy, actual, command):
         or strategy.mode not in modes
         or command["hvac_mode"] not in modes
     ):
-        return "Mode demandé non pris en charge"
+        return "unsupported_mode", "Mode demandé non pris en charge"
     if command["hvac_mode"] == "off":
-        return None
+        return None, None
     target = command["temperature"]
     features = attrs.get("supported_features")
     if (
         not isinstance(features, int)
         or not features & ClimateEntityFeature.TARGET_TEMPERATURE
     ):
-        return "Consigne simple non prise en charge"
+        return "unsupported_setpoint", "Consigne simple non prise en charge"
     try:
         low = number(attrs.get("min_temp", 0))
         high = number(attrs.get("max_temp", 100))
         if not low <= target <= high:
-            return "Consigne hors limites du thermostat"
+            return "setpoint_out_of_range", "Consigne hors limites du thermostat"
         if attrs.get("target_temp_step") is not None:
             step = number(attrs["target_temp_step"])
             if step <= 0 or not isclose(
                 (target - low) / step, round((target - low) / step), abs_tol=1e-6
             ):
-                return "Pas de consigne incompatible"
+                return "incompatible_step", "Pas de consigne incompatible"
     except ValueError, OverflowError:
-        return "Caractéristiques du thermostat invalides"
-    return None
+        return "invalid_capabilities", "Caractéristiques du thermostat invalides"
+    return None, None
 
 
 class Controller:
@@ -297,9 +299,10 @@ class Controller:
         command = strategy.command(number(temperature))
         if strategy.is_resume(command):
             raise ValueError("5 °C est réservé à la reprise automatique")
-        if error := _check_device(
+        _, error = _check_device(
             self.hass, device, strategy, strategy.reported(device), command
-        ):
+        )
+        if error:
             raise ValueError(error)
         # A manual adjustment must never switch HVAC mode or turn on the valve.
         return {"entity_id": climate, "temperature": command["temperature"]}
@@ -523,7 +526,7 @@ class Controller:
                 enabled=self.enabled, forced=self.forced.get(key), manual_until=None
             )
             if not status["error"]:
-                status["error"] = _check_device(
+                status["error_code"], status["error"] = _check_device(
                     self.hass, device, strategy, actual, status["command"]
                 )
 
@@ -650,6 +653,8 @@ class Controller:
                     status["preheat"].update(state="active", start=stamp)
             except (HomeAssistantError, ValueError) as exc:
                 _LOGGER.warning("Échec de commande %s : %s", climate, exc)
+                # A failed retry must not reset an ongoing confirmation alert.
+                status["error_code"] = status["error_code"] or "transmission_failed"
                 status["error"] = "Échec de transmission"
         if self._active:
             self._publish_cycle(key, status, actual, stamp, self.memory[key])
@@ -658,6 +663,7 @@ class Controller:
         planner = self.planners[key]
         if key in self._blocked:
             status.pop("wait_reason", None)
+            status["error_code"] = "journal_unavailable"
             status["manual_until"] = None
             status["error"] = (
                 "Journal inaccessible. Vérifiez le stockage puis réactivez Auto."
@@ -669,7 +675,7 @@ class Controller:
             pending="sent" in memory
             and actual != memory["order"]
             and stamp < memory["sent"] + CHECKS[-1],
-            fault=status["error"] is not None and "wait_reason" not in status,
+            fault=status["error_code"] is not None,
         )
         if not status["manual"]:
             self._requested_temperature.pop(key, None)

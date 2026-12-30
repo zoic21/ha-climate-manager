@@ -1,6 +1,7 @@
 """Use HA's real device and entity registries and native service handlers."""
 
 from copy import deepcopy
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +18,7 @@ FORCE = "select.climate_manager_bureau_profil_force"
 SOURCE = "sensor.climate_manager_bureau_origine_de_la_consigne"
 TARGET = "sensor.climate_manager_bureau_consigne_calculee"
 PENDING = "binary_sensor.climate_manager_bureau_confirmation_en_attente"
+FAULT = "binary_sensor.climate_manager_bureau_defaut_de_pilotage"
 TEMP = "number.climate_manager_bureau_temperature_confort"
 RECALC = "button.climate_manager_bureau_recalculer_la_consigne"
 ALL = "button.climate_manager_recalculer_toutes_les_consignes"
@@ -232,9 +234,10 @@ async def test_recalculate_scope_faults_and_storage_failure(house):
         hass.states.get("binary_sensor.climate_manager_defaut_de_pilotage").state
         == "on"
     )
-    assert hass.states.get(
-        "binary_sensor.climate_manager_salon_defaut_de_pilotage"
-    ).attributes["error"]
+    fault = hass.states.get("binary_sensor.climate_manager_salon_defaut_de_pilotage")
+    assert fault.attributes["error"]
+    assert fault.attributes["error_code"] == "thermostat_unavailable"
+    assert hass.states.get(FAULT).attributes["error_code"] is None
     with patch.object(ctrl, "save", side_effect=OSError("disk")):
         with pytest.raises(HomeAssistantError):
             await call(FORCE, "select_option", option="Confort")
@@ -243,6 +246,44 @@ async def test_recalculate_scope_faults_and_storage_failure(house):
     assert not ctrl.forced and ctrl.enabled and not orders
     assert hass.states.get(GLOBAL).state == "on"
     assert hass.states.get(FORCE).state == "Auto"
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_code_is_per_room_and_survives_retries(house, monkeypatch):
+    hass, entry, _, call = house
+    ctrl = entry.runtime_data.ctrl
+    start = now = dt_util.now() + timedelta(days=1)
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+
+    def check(code):
+        assert ctrl.status["bureau"]["error_code"] == code
+        assert hass.states.get(SOURCE).attributes["error_code"] == code
+        assert hass.states.get(FAULT).attributes["error_code"] == code
+        assert hass.states.get(FAULT).state == ("on" if code else "off")
+
+    await call(FORCE, "select_option", option="Confort")
+    check(None)
+    for seconds in (30, 90, 119, 120, 180, 300, 600, 900):
+        now = start + timedelta(seconds=seconds)
+        await call(RECALC, "press")
+        check("command_unconfirmed" if seconds >= 120 else None)
+    source = hass.states.get(SOURCE).attributes
+    assert source["error"] == "Ordre non confirmé après 120 s"
+    assert (source["target"], source["actual"]) == (21, 18)
+    assert (
+        hass.states.get("binary_sensor.climate_manager_salon_defaut_de_pilotage").state
+        == "off"
+    )
+    now = start + timedelta(seconds=1500)
+    with patch.object(ctrl, "_dispatch", side_effect=HomeAssistantError("offline")):
+        await call(RECALC, "press")
+    check("command_unconfirmed")
+    assert hass.states.get(FAULT).attributes["error"] == "Échec de transmission"
+    attrs = hass.states.get("climate.bureau").attributes
+    hass.states.async_set("climate.bureau", "heat", dict(attrs, temperature=21))
+    await hass.async_block_till_done()
+    check(None)
+    assert hass.states.get(SOURCE).attributes["error"] is None
 
 
 @pytest.mark.asyncio
@@ -264,6 +305,8 @@ async def test_stabilization_is_not_a_fault_and_echo_clears_wait(house):
     assert manager.ctrl.status["bureau"]["error"]
     source = hass.states.get(SOURCE)
     assert source.state == "forced"
+    assert source.attributes["error_code"] is None
+    assert hass.states.get(FAULT).attributes["error_code"] is None
     assert source.attributes["contact"] == "Ouverture · binary_sensor.window"
     assert source.attributes["command"] is None
     assert float(hass.states.get(TARGET).state) == 21

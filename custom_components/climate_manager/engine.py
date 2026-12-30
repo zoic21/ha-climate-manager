@@ -225,7 +225,10 @@ class Planner:
             contact = self.observe_contact(entity, sensor, stamp)
             name = (sensor and sensor.attributes.get("friendly_name")) or entity
             if not contact.reading:
-                status["error"] = f"Contact indisponible · {name}"
+                status.update(
+                    error_code="contact_unavailable",
+                    error=f"Contact indisponible · {name}",
+                )
                 continue
             if contact.reading != contact.stable:
                 deadlines.append(contact.due)
@@ -237,6 +240,7 @@ class Planner:
         if opened:
             status.update(
                 error=None,
+                error_code=None,
                 contact=f"Fenêtre ouverte · {opened}",
                 window={"name": opened, "open": True},
             )
@@ -438,6 +442,7 @@ class Planner:
             "next_target": next_target,
             "strategy": room["strategy"],
             "error": None,
+            "error_code": None,
             "wait_until": None,
             "contact": None,
             "window": None,
@@ -469,11 +474,12 @@ class Planner:
         else:
             match, local_missing = self.local.select(get_state, slot, stamp, deadlines)
         if common_missing or local_missing:
-            status["error"] = status["error"] or (
-                "Donnée de règle commune indisponible"
-                if common_missing
-                else "Condition de la pièce indisponible"
-            )
+            if not status["error"]:
+                status["error_code"], status["error"] = (
+                    ("common_rule_unavailable", "Donnée de règle commune indisponible")
+                    if common_missing
+                    else ("room_rule_unavailable", "Condition de la pièce indisponible")
+                )
             Decision("pending").publish(status)
             return status, slot, min(deadlines)
         decision = self.strategy.decide(
@@ -695,7 +701,10 @@ def control(
                 memory["sent"] + CHECKS[step],
             )
         if actual != target:
-            status["error"] = "Ordre non confirmé après 120 s"
+            status.update(
+                error_code="command_unconfirmed",
+                error=f"Ordre non confirmé après {CHECKS[-1]} s",
+            )
             due = _next_retry(memory)
             if now < due:
                 return memory, None, due

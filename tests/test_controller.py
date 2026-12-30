@@ -92,6 +92,17 @@ def test_unconfirmed_order_retries_until_echo_or_new_decision():
     assert cycle(new, 22, 2520, target=18)[0]["manual"]
 
 
+def test_confirmation_code_is_independent_of_timeout_and_message(monkeypatch):
+    monkeypatch.setattr(
+        "custom_components.climate_manager.engine.CHECKS", (30, 90, 135)
+    )
+    memory, _, _ = cycle({}, 17, 0, target=22)
+    status = {"command": command(22), "error": None}
+    control(memory, command(17), status, 135)
+    assert status["error"] == "Ordre non confirmé après 135 s"
+    assert status["error_code"] == "command_unconfirmed"
+
+
 def test_late_retry_does_not_send_again_at_the_next_boundary():
     memory, _, _ = cycle({}, 17, 0, target=22)
     memory, sent, due = cycle(memory, 17, 299, target=22)
@@ -559,6 +570,7 @@ async def test_storage_hold_requires_explicit_retry(clock):
     ctrl.save = save
     await advance(1800)
     assert not calls and ctrl.status["a"]["error"]
+    assert ctrl.status["a"]["error_code"] == "journal_unavailable"
     await ctrl.async_mode("a", False)
     await hass.async_block_till_done()
     assert calls == [20]

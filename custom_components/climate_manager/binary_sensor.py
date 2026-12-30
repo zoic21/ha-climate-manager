@@ -37,7 +37,8 @@ class Indicator(ManagerEntity, BinarySensorEntity):
             self._attr_is_on = bool(status.get(self.field))
             if self.field == "fault":
                 self._attr_extra_state_attributes = {
-                    "error": status.get("error") if self._attr_is_on else None
+                    "error": status.get("error") if self._attr_is_on else None,
+                    "error_code": status.get("error_code"),
                 }
         return self._attr_is_on, self.extra_state_attributes
 
