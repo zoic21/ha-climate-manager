@@ -780,6 +780,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 @media(max-width:400px){.profile-style{grid-template-columns:1fr}}
 .profile-preview{overflow-wrap:anywhere;display:flex;align-items:center;min-height:40px}
 .profile-preview .profile-label{padding:9px 13px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.profile-copy{display:grid;justify-items:center;gap:4px;text-align:center;border-top:1px solid var(--divider-color);padding-top:10px}
 .source .profile-label{font-size:16px;font-weight:600}
 .source .profile-label ha-icon{--mdc-icon-size:19px}
 .mini-info:not(.scheduled) .source{grid-template-columns:38px 1fr auto;gap:2px 12px}
@@ -1492,7 +1493,7 @@ class ClimateManagerPanel extends HTMLElement {
     const nav = (this.nav = el("hass-tabs-subpage"));
     Object.assign(nav, {
       hass: this.ha,
-      mainPage: true,
+      mainPage: this.admin,
       tabs: this.visibleTabs,
       route: { prefix: "", path: tabs[this.tab].path },
     });
@@ -2199,15 +2200,15 @@ class ClimateManagerPanel extends HTMLElement {
     this.render();
   }
   applyDetail() {
-    const subject = () => JSON.stringify(this.tab === 4 ? this.sharedSettings() : this.config.rooms[this.index]);
-    const before = subject();
+    const subject = this.detail.subject || (() => this.tab === 4 ? this.sharedSettings() : this.config.rooms[this.index]);
+    const before = JSON.stringify(subject());
     const error = this.detail.apply();
     if (error) {
       this.message(error);
       return false;
     }
     this.detail = null;
-    if (before !== subject()) this.changed(null);
+    if (before !== JSON.stringify(subject())) this.changed(null);
     return true;
   }
   async closeDetail({ accept = false, removed = false } = {}) {
@@ -2596,10 +2597,33 @@ class ClimateManagerPanel extends HTMLElement {
     const original = id && r.profiles[id];
     let name = original?.name || "", value = original?.temperature ?? 20;
     let [glyph, color] = profileTheme(name, original);
-    let pickedIcon = !!id, pickedColor = !!id;
+    let pickedIcon = !!id, pickedColor = !!id, copyStyle = false;
+    const matchingProfiles = () => {
+      const key = profileKey(name.trim());
+      return this.config.rooms.filter((room) => room !== r).flatMap((room) =>
+        Object.values(room.profiles).filter((p) => profileKey(p.name) === key));
+    };
     const fields = () => {
       const preview = el("div", "profile-preview");
       const refresh = () => preview.replaceChildren(profileLabel(name.trim() || "Profil", [glyph, color]));
+      const hint = note("");
+      hint.role = "status";
+      const toggle = button("", () => {
+        copyStyle = !copyStyle;
+        updateCopy();
+        this.changed();
+      }, "mdi:content-copy");
+      const copy = el("div", "profile-copy", toggle, hint);
+      const updateCopy = () => {
+        const count = matchingProfiles().length;
+        copy.hidden = !count;
+        const scope = count === 1 ? "à l’autre pièce" : "aux " + count + " autres pièces";
+        toggle.firstChild.icon = copyStyle ? "mdi:undo" : "mdi:content-copy";
+        toggle.lastChild.textContent = copyStyle ? "Annuler la copie" : "Appliquer " + scope;
+        hint.textContent = copyStyle
+          ? "À la validation, l’icône et la couleur seront appliquées " + scope + "."
+          : "Seules l’icône et la couleur des profils du même nom seront copiées.";
+      };
       const picker = this.selector("Icône", { icon: {} }, glyph, (next) => {
         pickedIcon = !!next;
         glyph = next || profileTheme(name.trim())[0];
@@ -2612,16 +2636,19 @@ class ClimateManagerPanel extends HTMLElement {
       }, { type: "color" });
       swatch.onchange = swatch.oninput;
       refresh();
+      updateCopy();
       return [
         field("Nom du profil", name, (v) => {
+          if (profileKey(v.trim()) !== profileKey(name.trim())) copyStyle = false;
           name = v;
           const suggested = profileTheme(v.trim());
           if (!pickedIcon) picker.value = glyph = suggested[0];
           if (!pickedColor) swatch.value = color = suggested[1];
           refresh();
+          updateCopy();
         }, { required: true, maxLength: 100 }),
         this.stepper("Consigne", value, "°C", climateRange, (v) => (value = v)),
-        el("div", "profile-style", picker, swatch), preview,
+        el("div", "profile-style", picker, swatch), preview, copy,
       ];
     };
     const remove = () => {
@@ -2647,6 +2674,9 @@ class ClimateManagerPanel extends HTMLElement {
           return "Choisissez une icône Home Assistant.";
         const key = id ?? newProfileId(r, name);
         r.profiles[key] = { ...heatingProfile(name, value), icon: glyph, color };
+        if (copyStyle) {
+          for (const p of matchingProfiles()) Object.assign(p, { icon: glyph, color });
+        }
         for (const rule of this.sharedSettings()) {
           const group = rule.profile_group;
           if (!group?.profile || !group.rooms.includes(r.id)) continue;
@@ -2658,7 +2688,12 @@ class ClimateManagerPanel extends HTMLElement {
           }
         }
       },
-      { expanded: true, secondaryAction: id ? button("Supprimer", remove, deleteIcon) : null },
+      {
+        expanded: true,
+        secondaryAction: id ? button("Supprimer", remove, deleteIcon) : null,
+        // A copy can change only the other rooms, even with an unchanged source.
+        subject: () => copyStyle ? [r, ...matchingProfiles()] : r,
+      },
     );
   }
   commonSummary(rule) {

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 from zoneinfo import ZoneInfo
@@ -154,6 +155,9 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         panel = await open_panel(page, hass, url)
+        await expect(panel.locator("hass-tabs-subpage")).to_have_js_property(
+            "mainPage", True
+        )
         cards = panel.locator("ha-card.compact")
         await expect(cards).to_have_count(9)
         for index, name in [(0, "Confort"), (3, "Nuit"), (6, "Éco")]:
@@ -383,6 +387,100 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("webkit", 320), ("chromium", 1280)])
+async def test_copy_profile_style(climate_server, monkeypatch, tmp_path, engine, width):
+    """Only copy the style of same-name profiles, even if the source hasn't changed."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    style = {"icon": "mdi:book", "color": "#9740bc"}
+    rooms[0]["profiles"]["idle"].update(**style)
+    other = rooms[1]["profiles"]
+    other["idle"]["name"] = "Détente"
+    other["reading"] = dict(other["idle"], name="ÉCO", temperature=19, color="#ab1111")
+    rooms[2]["profiles"]["idle"]["name"] = "Eco"
+    rooms[3]["profiles"]["idle"]["name"] = "Éco nuit"
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    original = deepcopy(manager.config)
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 740},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        page.set_default_timeout(8000)
+        panel = await open_panel(page, hass, url, path="/rooms/room_0")
+        drawer = panel.locator(".drawer")
+        edit = panel.locator(".profile").get_by_role("button", name=re.compile("^Éco"))
+        validate = drawer.get_by_role("button", name="Valider", exact=True)
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        copy = drawer.get_by_role("button", name="Appliquer aux 4 autres pièces")
+        undo = drawer.get_by_role("button", name="Annuler la copie")
+        await edit.click()
+        await expect(copy).to_be_in_viewport()
+        await page.screenshot(path=tmp_path / "copy.png")
+        await copy.click()
+        await undo.click()
+        await validate.click()
+        await expect(save).to_be_hidden()
+        await edit.click()
+        await copy.click()
+        name = drawer.get_by_role("textbox", name="Nom du profil")
+        await name.fill("Lecture")
+        await expect(drawer.locator(".profile-copy")).to_be_hidden()
+        await name.fill("Détente")
+        await expect(
+            drawer.get_by_role("button", name="Appliquer à l’autre pièce")
+        ).to_be_visible()
+        await name.fill("Éco")
+        await copy.click()
+        await expect(undo).to_be_visible()
+        await page.screenshot(path=tmp_path / "copy-active.png")
+        assert await drawer.locator(".detail").evaluate(
+            "n => n.scrollWidth <= n.clientWidth"
+        )
+        await validate.click()
+        await expect(save).to_be_visible()
+        assert manager.config == original
+        expected = deepcopy(original)
+        expected["rooms"][1]["profiles"]["reading"].update(**style)
+        for room in expected["rooms"][4:]:
+            room["profiles"]["idle"].update(**style)
+        assert await panel.evaluate("el => el.config") == expected
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config == expected
+
+        # A newly created profile copies its final style, including edits made
+        # after opting in. The other room keeps its own setpoint.
+        await panel.get_by_role("button", name="Créer un profil").click()
+        await name.fill("Détente")
+        await drawer.get_by_role("button", name="Appliquer à l’autre pièce").click()
+        await drawer.locator('.profile-style ha-input[type="color"]').evaluate(
+            """el=>{el.value="#ac4073";el.dispatchEvent(new Event('input',{bubbles:true}))}"""
+        )
+        await validate.click()
+        draft = await panel.evaluate("el => el.config.rooms")
+        created = draft[0]["profiles"]["detente"]
+        assert created["color"] == "#ac4073"
+        assert draft[1]["profiles"]["idle"] == {
+            **original["rooms"][1]["profiles"]["idle"],
+            "icon": created["icon"],
+            "color": created["color"],
+        }
+        assert draft[2:] == expected["rooms"][2:]
+        assert manager.config == expected
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 402)])
 async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
     """The native room sheet adapts to a changing day, a hold and a constant day."""
@@ -508,6 +606,44 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(detail.locator(".sliding")).to_have_count(0)
         await expect(detail.locator("ha-switch")).to_have_js_property("checked", True)
         assert calls.empty()
+        await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_household_tablet_back(climate_server, monkeypatch, tmp_path):
+    """Keep HA's native back button and return destination across both tabs."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    await entry.runtime_data.replace(
+        0, {"rooms": setup_rooms(hass)[:1], "common_rules": []}
+    )
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch(executable_path=os.getenv("WEBKIT_PATH"))
+        page = await browser.new_page(
+            viewport={"width": 1180, "height": 820},
+            is_mobile=True,
+            has_touch=True,
+            service_workers="block",
+        )
+        panel = await open_panel(page, hass, url, group="system-users")
+        # Enter from a real HA page so Home Assistant sets its own history state.
+        await page.goto(url + "/profile", wait_until="domcontentloaded")
+        link = page.locator('ha-sidebar a[href="/climate-manager"]')
+        await expect(link).to_be_visible()
+        origin = page.url
+        await link.tap()
+        back = panel.locator("hass-tabs-subpage ha-icon-button-arrow-prev")
+        await expect(back).to_be_in_viewport(ratio=1)
+        await page.screenshot(path=tmp_path / "tablet-overview.png")
+        await panel.locator('nav a[href="/climate-manager/analysis"]').tap()
+        await expect(panel.locator(".heat-view .heat-row")).to_have_count(1)
+        await page.set_viewport_size({"width": 820, "height": 1180})
+        await expect(back).to_be_in_viewport(ratio=1)
+        await page.screenshot(path=tmp_path / "tablet-analysis.png")
+        await back.tap()
+        await expect(page).to_have_url(origin)
         await browser.close()
 
 

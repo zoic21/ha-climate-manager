@@ -50,6 +50,8 @@ Les autres utilisateurs de Home Assistant ouvrent directement la **Vue d’ensem
 
 Tous les comptes, y compris ceux en lecture seule, ont accès à **Analyse** pour les pièces autorisées. Les courbes et le journal utilisent les entités lisibles dans Home Assistant. La consultation de l’apprentissage nécessite aussi l’accès aux sondes et aux contacts utilisés par le modèle.
 
+Pour les comptes non administrateurs, la flèche en haut à gauche de **Vue d’ensemble** et d’**Analyse** permet de revenir à la page précédente de Home Assistant. Les administrateurs conservent le menu habituel.
+
 Les onglets **Pièces**, **Plannings** et **Configuration**, le détail des conditions des règles, les opérations sur le fichier YAML et les boutons **Recalculer** et **Réinitialiser** restent réservés aux administrateurs.
 
 ## Configurer une première pièce
@@ -81,6 +83,8 @@ Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le pro
 Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence de règle applicable ou de forçage, Climate Manager laisse le thermostat en l’état. La tuile reste en Auto et affiche **Consigne inchangée** avec la valeur relevée sur la vanne.
 
 Dans **Pièces → Profils**, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi. Le volet en donne un aperçu avant validation. Les profils existants restent utilisables sans intervention. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
+
+Si huit pièces ont un profil « Éco », toucher **Appliquer aux 7 autres pièces**, puis **Valider** et **Enregistrer**. La copie concerne uniquement l’icône et la couleur. Chaque pièce garde sa consigne. Les majuscules sont ignorées et les accents comptent. La copie est ponctuelle et ne crée aucun profil manquant.
 
 La vue d’ensemble, la fiche et le planning utilisent la couleur du profil. Les consignes fixes du planning gardent une couleur liée à leur température. Les hachures repèrent les périodes hors créneau.
 
