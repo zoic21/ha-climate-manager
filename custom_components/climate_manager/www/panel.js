@@ -51,6 +51,17 @@ const profileThemes = new Map([
   ["vacances", ["palm-tree", "#008ba8"]],
 ]);
 const manualTheme = ["mdi:hand-back-right", "#dc8b13"];
+// Home Assistant returns a theme name or a custom CSS color. Profiles store #rrggbb.
+function profileColor(element, value) {
+  const theme = getComputedStyle(element).getPropertyValue("--" + value + "-color").trim();
+  const css = theme || value;
+  if (!CSS.supports("color", css) || /var\(|currentcolor|inherit|initial|unset|revert/i.test(css)) return null;
+  const context = document.createElement("canvas").getContext("2d");
+  context.fillStyle = "transparent";
+  context.fillStyle = css;
+  return /^#[\da-f]{6}$/i.test(context.fillStyle) ? context.fillStyle : null;
+}
+
 function profileTheme(name, style) {
   const key = profileKey(name || "");
   const [glyph, color] = profileThemes.get(key === "eco" ? "éco" : key) ?? ["thermometer", "#039bc9"];
@@ -827,10 +838,8 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .origin .row span{color:var(--primary-text-color)}
 .profile-label{display:flex;align-items:center;gap:6px;color:color-mix(in srgb,var(--accent) 64%,var(--primary-text-color));font-size:15px;font-weight:500}
 .profile-label ha-icon{flex:none;--mdc-icon-size:17px}
-.profile-style{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:12px}
-@media(max-width:400px){.profile-style{grid-template-columns:1fr}}
-.profile-preview{overflow-wrap:anywhere;display:flex;align-items:center;min-height:40px}
-.profile-preview .profile-label{padding:9px 13px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.profile-style{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:600px){.profile-style{grid-template-columns:minmax(0,1fr)}}
 .profile-copy{display:grid;justify-items:center;gap:4px;text-align:center;border-top:1px solid var(--divider-color);padding-top:10px}
 .source .profile-label{font-size:16px;font-weight:600}
 .source .profile-label ha-icon{--mdc-icon-size:19px}
@@ -2838,8 +2847,6 @@ class ClimateManagerPanel extends HTMLElement {
         Object.values(room.profiles).filter((p) => profileKey(p.name) === key));
     };
     const fields = () => {
-      const preview = el("div", "profile-preview");
-      const refresh = () => preview.replaceChildren(profileLabel(name.trim() || "Profil", [glyph, color]));
       const hint = note("");
       hint.role = "status";
       const toggle = button("", () => {
@@ -2861,15 +2868,12 @@ class ClimateManagerPanel extends HTMLElement {
       const picker = this.selector("Icône", { icon: {} }, glyph, (next) => {
         pickedIcon = !!next;
         glyph = next || profileTheme(name.trim())[0];
-        refresh();
       });
-      const swatch = field("Couleur", color, (v) => {
-        pickedColor = true;
-        color = v;
-        refresh();
-      }, { type: "color" });
-      swatch.onchange = swatch.oninput;
-      refresh();
+      const swatch = this.selector("Couleur", { ui_color: {} }, color, (next) => {
+        pickedColor = !!next;
+        color = next ? profileColor(swatch, next) : profileTheme(name.trim())[1];
+        if (!pickedColor) swatch.value = color;
+      });
       updateCopy();
       return [
         field("Nom du profil", name, (v) => {
@@ -2878,11 +2882,10 @@ class ClimateManagerPanel extends HTMLElement {
           const suggested = profileTheme(v.trim());
           if (!pickedIcon) picker.value = glyph = suggested[0];
           if (!pickedColor) swatch.value = color = suggested[1];
-          refresh();
           updateCopy();
         }, { required: true, maxLength: 100 }),
         this.stepper("Consigne", value, "°C", climateRange, (v) => (value = v)),
-        el("div", "profile-style", picker, swatch), preview, copy,
+        el("div", "profile-style", picker, swatch), copy,
       ];
     };
     const remove = () => {
@@ -2906,6 +2909,7 @@ class ClimateManagerPanel extends HTMLElement {
         if (!name || duplicate) return "Nom manquant ou déjà utilisé.";
         if (!/^[a-z0-9_-]{1,48}:[a-zA-Z0-9_.-]{1,128}$/.test(glyph))
           return "Choisissez une icône Home Assistant.";
+        if (!color) return "Choisissez une couleur opaque ou un code hexadécimal valide.";
         const key = id ?? newProfileId(r, name);
         r.profiles[key] = { ...heatingProfile(name, value), icon: glyph, color };
         if (copyStyle) {

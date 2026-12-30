@@ -345,7 +345,7 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
         drawer = panel.locator(".drawer")
         name = drawer.get_by_role("textbox", name="Nom du profil")
         picker = drawer.locator("ha-icon-picker")
-        swatch = drawer.locator('.profile-style ha-input[type="color"]')
+        swatch = drawer.locator(".profile-style ha-color-picker")
         await panel.get_by_role("button", name="Créer un profil").click()
         await name.fill("Vacances")
         await expect(picker).to_have_js_property("value", "mdi:palm-tree")
@@ -361,14 +361,15 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
         await expect(picker).to_have_js_property("value", "mdi:leaf")
         await picker.evaluate("""el=>el.dispatchEvent(new CustomEvent("value-changed",
             {detail:{value:"mdi:laptop"},bubbles:true,composed:true}))""")
+        await expect(drawer.locator(".profile-preview")).to_have_count(0)
+        await drawer.locator(".profile-style").evaluate(
+            "el=>el.style.setProperty('--purple-color', '#9740bc')"
+        )
         await swatch.evaluate(
-            """el=>{el.value="#9740bc";el.dispatchEvent(new Event('input',{bubbles:true}))}"""
-        )
-        await expect(drawer.locator(".profile-preview ha-icon")).to_have_js_property(
-            "icon", "mdi:laptop"
-        )
-        await expect(drawer.locator(".profile-preview")).to_contain_text(
-            "Travail à domicile"
+            """el=>{
+              el.dispatchEvent(new CustomEvent('value-changed',
+                {detail:{value:'purple'}, bubbles:true, composed:true}));
+            }"""
         )
         assert await drawer.locator(".profile-style").evaluate(
             "el=>el.scrollWidth <= el.clientWidth"
@@ -600,8 +601,9 @@ async def test_copy_profile_style(climate_server, monkeypatch, tmp_path, engine,
         await panel.get_by_role("button", name="Créer un profil").click()
         await name.fill("Détente")
         await drawer.get_by_role("button", name="Appliquer à l’autre pièce").click()
-        await drawer.locator('.profile-style ha-input[type="color"]').evaluate(
-            """el=>{el.value="#ac4073";el.dispatchEvent(new Event('input',{bubbles:true}))}"""
+        await drawer.locator(".profile-style ha-color-picker").evaluate(
+            """el=>el.dispatchEvent(new CustomEvent('value-changed',
+                {detail:{value:'#ac4073'}, bubbles:true, composed:true}))"""
         )
         await validate.click()
         draft = await panel.evaluate("el => el.config.rooms")
