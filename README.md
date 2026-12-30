@@ -66,7 +66,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-Dans **Pièces**, choisir **Profils** pour comparer les consignes ou **Plannings** pour comparer les journées. Les colonnes de température regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Les deux vues ouvrent la même fiche, avec les profils en haut, la semaine et les réglages de la pièce. La flèche de retour conserve la vue choisie. Depuis l’accueil, toucher le nom de la pièce puis **Réglages**.
+**Pièces** s’ouvre sur **Plannings** pour comparer les journées. Choisir **Profils** pour comparer les consignes. Pour ajouter une pièce, utiliser **+** en haut de l’une de ces deux vues. Les colonnes de température regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Les deux vues ouvrent la même fiche, avec les profils en haut, la semaine et les réglages de la pièce. La flèche de retour conserve la vue choisie. Depuis l’accueil, toucher le nom de la pièce puis **Réglages**.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
@@ -74,9 +74,9 @@ Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse
 
 Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire glisser pour ajuster la largeur ou le sélectionner avec **Tab** et utiliser les flèches **←** et **→**. Un double-clic rétablit la largeur initiale. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
-Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Utiliser **+** à côté de **Profils** pour créer un profil. Déplier **Règles** pour ajouter une règle ou sélectionner une ligne et modifier les conditions. Déplier **Consigne** pour choisir un profil ou une température fixe. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
+Dans la fiche, sélectionner le nom de la pièce pour en changer. Modifier son nom ou son thermostat dans **Pilotage**. Le menu **⋮** permet de supprimer la pièce. Utiliser **+** à côté de **Profils** pour créer un profil. Dans la carte **Règles**, toucher **+** pour ajouter une règle ou sélectionner une ligne pour modifier ses conditions. Déplier **Consigne** pour choisir un profil ou une température fixe. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 
-Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Le volet de chaque profil indique les créneaux, règles locales et règles communes qui l’utilisent.
+Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Sur ordinateur, survolez la tuile d’un profil pour voir où il est utilisé.
 
 Toucher la tuile du profil pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans les plannings et les règles communes ou locales, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
 

@@ -80,7 +80,7 @@ Une condition peut dépendre d’un état maintenu pendant une durée fixe, du s
 
 ## Exemple de variante pour le télétravail
 
-1. Dans la fiche de la pièce, sous **Planning**, sélectionner la semaine à utiliser comme point de départ. Dans le menu du planning, choisir **Ajouter une variante** et lui donner le nom « Télétravail ».
+1. Dans la fiche de la pièce, sous **Planning**, sélectionner la semaine à utiliser comme point de départ. Ouvrir de nouveau le sélecteur qui affiche le nom du planning, choisir **Ajouter une variante** et lui donner le nom « Télétravail ».
 2. Cliquer sur **Éditeur JSON**, puis coller la liste suivante en adaptant l’identifiant du sélecteur.
 3. Cliquer sur **Valider** pour créer la variante. Ajouter ou modifier un créneau Confort aux heures de travail, puis valider et enregistrer. Vérifier le changement de planning dans **Analyse**.
 
@@ -95,7 +95,7 @@ La première variante dont toutes les conditions sont réunies remplace la semai
 
 ## Exemple de minimum pendant le séchage
 
-Dans la fiche de la pièce, ouvrir **Règles → Ajouter une règle** et nommer la règle « Séchage ». Dans **Conditions → ⋮ → Éditeur JSON**, saisir la liste suivante.
+Dans la fiche de la pièce, toucher **+** à côté de **Règles** et nommer la règle « Séchage ». Dans **Conditions → ⋮ → Éditeur JSON**, saisir la liste suivante.
 
 ```json
 [

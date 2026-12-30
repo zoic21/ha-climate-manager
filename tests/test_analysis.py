@@ -328,6 +328,8 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
             width < 600
         )
         await nav.locator('a[href="/climate-manager/rooms"]').click()
+        await expect(panel.locator(".schedules-view")).to_be_visible()
+        await panel.locator(".modes").get_by_role("button", name="Profils").click()
         profiles = panel.locator(".profiles-view .comparison-row")
         await expect(profiles).to_have_count(len(rooms))
         await expect(profiles.nth(1)).to_contain_text("21°")

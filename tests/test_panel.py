@@ -68,7 +68,8 @@ async def fits(panel, *, editing=True):
     missing = await panel.evaluate("""el => [...el.shadowRoot.querySelectorAll(
         'ha-button,ha-dropdown-item,ha-list-item-button'
     )].filter(n => !n.querySelector(
-        ':scope > ha-icon:is([slot=start],[slot=icon]), :scope > [slot=start] ha-icon, .room-name ha-icon'
+        ':scope > ha-icon:is([slot=start],[slot=icon]), :scope > [slot=start] ha-icon, ' +
+        ':scope > .day-label[slot=start] ~ ha-icon[slot=end], .room-name ha-icon'
     )).map(n => n.headline || n.textContent)""")
     assert not missing
     if editing:
@@ -1568,6 +1569,8 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width):
         await manager.ctrl.async_enable(True)
         await expect(card.locator(".reason")).to_have_text("Manuel")
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await expect(panel.locator(".schedules-view")).to_be_visible()
+        await panel.locator(".modes").get_by_role("button", name="Profils").click()
         profiles = panel.locator(".profiles-view")
         await expect(profiles.locator(".advance")).to_have_count(0)
         await expect(profiles.locator(".comparison-row").nth(2)).to_contain_text("16°")
@@ -1714,7 +1717,7 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
             await expect(save).to_be_hidden()
             await panel.locator('nav a[href="/climate-manager/rooms"]').click()
             await expect(save).to_be_visible()
-            await panel.locator(".profiles-view .comparison-row").first.click()
+            await panel.locator(".schedules-view .comparison-row").first.click()
             await expect(panel.get_by_role("button", name="Économie")).to_be_visible()
             await page.goto(url + "/config/integrations", wait_until="domcontentloaded")
             await expect(
@@ -1794,12 +1797,11 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         assert manager.revision == revision
 
         if width < 600:
-            await panel.locator(".sheet-side > ha-list-item-button").click()
             add = panel.get_by_role("button", name="Ajouter une règle", exact=True)
             await add.scroll_into_view_if_needed()
             assert await panel.evaluate("""p => {
                 const root = p.shadowRoot;
-                const add = root.querySelector(".room-rules > ha-button");
+                const add = root.querySelector(".room-rules .sheet-title ha-icon-button");
                 const r = add.getBoundingClientRect();
                 const hit = root.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
                 return add === hit || add.contains(hit);
@@ -2141,7 +2143,8 @@ async def test_create_edit_and_compare(
         await fits(panel)
         await click("Valider")
         assert await sheet_position() == original
-        await activate(sheet.locator(".sheet-side > ha-list-item-button"))
+        await expect(sheet.locator("ha-card.room-rules")).to_be_visible()
+        await expect(sheet.locator(".sheet-side [aria-expanded]")).to_have_count(0)
         await click("Ajouter une règle")
         rule = drawer.locator(".conditions")
         native = panel.locator("ha-automation-condition")
@@ -2495,14 +2498,18 @@ async def test_create_edit_and_compare(
             "config": manager.config,
         }
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
-        await expect(panel.locator(".profiles-view")).to_be_visible()
-        await panel.locator(".profiles-view .comparison-row").click()
-        await click("Options de la pièce")
-        await activate(
-            panel.locator("ha-dropdown-item").filter(has_text="Ajouter une pièce").last
-        )
+        await expect(panel.locator(".schedules-view")).to_be_visible()
+        await click("Ajouter une pièce")
         await click("Fermer")
         await expect(button("Enregistrer")).to_be_hidden()
+        await panel.locator(".schedules-view .comparison-row").click()
+        await expect(panel.locator(".room-settings")).to_be_visible()
+        await expect(
+            panel.locator("ha-dropdown-item").filter(
+                has_text=re.compile("^(Ajouter une pièce|Pilotage)$")
+            )
+        ).to_have_count(0)
+        await expect(button("Ajouter une pièce")).to_have_count(0)
         # Renaming a profile used by slots, conditions and rules keeps its key.
         await section("Confort")
         await click("Supprimer")
@@ -3683,8 +3690,7 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
 
         await disable("Vacances", "common")
         await nav.locator('a[href="/climate-manager/rooms"]').click()
-        await panel.locator(".profiles-view .comparison-row").first.click()
-        await panel.locator(".sheet-side > ha-list-item-button").click()
+        await panel.locator(".schedules-view .comparison-row").first.click()
         await disable("Séchage du linge de la maison", "local")
         assert manager.ctrl.status[key]["rule"] == "Séchage du linge de la maison"
         assert manager.ctrl.analysis[key]["common_name"] == "Vacances"
@@ -3714,7 +3720,7 @@ async def test_rule_switches(climate_server, monkeypatch, engine, width, tmp_pat
         assert manager.ctrl.analysis[key]["common_name"] == "Vacances"
         # A first edit from the switch refreshes the header without remounting the list.
         await nav.locator('a[href="/climate-manager/rooms"]').click()
-        await panel.locator(".profiles-view .comparison-row").first.click()
+        await panel.locator(".schedules-view .comparison-row").first.click()
         await items.first.locator("ha-switch").click()
         header = panel.locator(".room-settings")
         await expect(header.locator(".sheet-picker small")).to_have_text(
@@ -3825,8 +3831,7 @@ async def test_drag_rules(climate_server, monkeypatch, width):
 
         await move_last("Invités")
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
-        await panel.locator(".profiles-view .comparison-row").first.click()
-        await panel.locator(".sheet-side > ha-list-item-button").click()
+        await panel.locator(".schedules-view .comparison-row").first.click()
         await move_last("Séchage du linge de la maison")
         assert manager.ctrl.status[key]["target"] == 21
         await save.click()
@@ -3933,8 +3938,7 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
         assert manager.config["common_rules"] == [updated]
 
         await panel.locator('nav a[href="/climate-manager/rooms"]').click()
-        await panel.locator(".profiles-view .comparison-row").first.click()
-        await panel.locator(".sheet-side > ha-list-item-button").click()
+        await panel.locator(".schedules-view .comparison-row").first.click()
         await panel.get_by_role("button", name="Ajouter une règle").click()
         await switch_rule_editor(drawer, "Modifier en YAML")
         await expect(content).to_contain_text("Nouvelle règle")

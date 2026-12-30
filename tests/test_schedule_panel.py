@@ -196,7 +196,16 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
     week = room["plans"][0]["week"]
     week[5][0]["target"] = "night"
     week[6][0]["target"] = 18
-    await manager.replace(0, {"rooms": [room], "common_rules": []})
+    conditions = [{"condition": "state", "entity_id": "switch.plug_0", "state": "on"}]
+    room["rules"] = [
+        {"nom": "Prise de la chambre", "conditions": conditions, "profil": "home"}
+    ]
+    common = {
+        "nom": "Absence",
+        "conditions": conditions,
+        "targets": {room["id"]: "idle"},
+    }
+    await manager.replace(0, {"rooms": [room], "common_rules": [common]})
     await hass.async_block_till_done()
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch(
@@ -211,7 +220,15 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
         page.set_default_timeout(10000)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        panel = await open_panel(page, hass, url, path="/rooms/room_0")
+        panel = await open_panel(page, hass, url, path="/rooms")
+        await expect(panel.locator(".schedules-view")).to_be_visible()
+        await expect(panel.locator(".modes .active")).to_have_text("Plannings")
+        await expect(
+            panel.get_by_role("button", name="Ajouter une pièce")
+        ).to_have_count(1)
+        await fits(panel, editing=False)
+        await page.screenshot(path=tmp_path / "plannings.png")
+        await panel.locator(".comparison-row").first.click()
         drawer = panel.locator(".drawer")
         rows = panel.locator(".week ha-button")
         validate = drawer.get_by_role("button", name="Valider", exact=True)
@@ -220,6 +237,19 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(panel.locator(".profile")).to_have_count(5)
         await expect(rows).to_have_count(3 if width <= 820 else 7)
         await expect(panel.get_by_text("Gérer les profils")).to_have_count(0)
+        await expect(panel.locator(".week .selected .day-label")).to_be_visible()
+        await expect(panel.locator(".week .day-label ha-icon")).to_have_count(0)
+        await expect(
+            panel.locator("ha-dropdown-item").filter(has_text="Ajouter une variante")
+        ).to_have_count(1)
+        rules = panel.locator(".room-rules")
+        await expect(
+            rules.get_by_role("button", name="Prise de la chambre")
+        ).to_be_visible()
+        await expect(
+            rules.get_by_role("button", name="Règles communes")
+        ).to_be_visible()
+        await expect(rules.locator(".priority")).to_have_count(0)
         await fits(panel, editing=False)
         await page.screenshot(path=tmp_path / "piece.png")
         if width > 820:
@@ -235,7 +265,12 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
         await validate.click()
         await expect(rows.first.locator(".track b")).to_have_count(2)
         await panel.locator(".profile").nth(1).click()
-        await expect(drawer).to_contain_text("Créneaux du planning")
+        await expect(
+            drawer.get_by_text("Créneaux du planning", exact=False)
+        ).to_have_count(0)
+        await expect(
+            drawer.get_by_text("Règle commune · Absence", exact=False)
+        ).to_have_count(0)
         await drawer.locator("ha-control-number-buttons .plus").click()
         await validate.click()
         await expect(rows.first.locator(".track b")).to_have_text(["Éco · 18,5°"] * 2)
