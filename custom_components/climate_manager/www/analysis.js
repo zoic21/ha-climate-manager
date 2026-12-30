@@ -87,65 +87,146 @@ function sharpenChart(element) {
 }
 
 const css = `
-.heat-view .tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px;padding:0 4px 6px}
-.heat-view .tools ha-dropdown{display:block;width:fit-content;max-width:100%}
+@media(max-width:550px){main:has(.heat-view){padding-block:4px 8px}}
+.heat-view{--heat:#f48817;--rest:color-mix(in srgb,var(--primary-text-color) 9%,var(--card-background-color));--warm:color-mix(in srgb,var(--heat) 14%,var(--card-background-color));--amber:color-mix(in srgb,var(--heat) 59%,var(--primary-text-color));font-variant-numeric:tabular-nums}
+.heat-view .tools,.heat-head,.heat-caption,.heat-title,.heat-view .totals,.heat-view .room-name,.learning-total{display:flex;align-items:center}
+.heat-view .tools,.heat-head,.heat-caption,.heat-view .totals{justify-content:space-between}
+.heat-view .tools{gap:4px;padding:0 2px 9px}
+.heat-view .tools ha-dropdown{display:block;max-width:100%}
 .heat-view .tools ha-dropdown ha-button{display:block}
-.heat-view .tools ha-dropdown ha-button::part(base){font-size:19px;padding-inline:0;justify-content:start}
-.heat-view .tools .weekdays{width:auto;grid-template-columns:repeat(3,60px);grid-column:2;grid-row:1/3;background:var(--secondary-background-color);border-radius:11px;padding:2px}
-.heat-view .weekdays ha-button::part(base){font-size:14px}
-.heat-view .tools .weekdays ha-icon,.heat-view .tools ha-button::part(start){display:none}
-.heat-view .heat-row,.heat-view .compare-grid{display:grid;grid-template-columns:max(180px,24%) 44px minmax(0,1fr) 116px 18px;column-gap:6px}
-.heat-view .compare-grid{padding:6px 0}
-.heat-view .compare-grid:not(.axis){min-height:56px}
-.heat-view .heat-row>.comparison-row{grid-area:1/1/2/-1}
-.heat-view .comparison-row::part(base){gap:0;border-width:0}
-.heat-view .comparison-row::part(label){padding:0}
-.heat-view .heat-track,.heat-view .scale{grid-column:3}
-.heat-view .room-name{min-height:44px}
-.heat-view .learning-status{grid-area:1/2;z-index:1;place-self:center;--ha-icon-button-size:44px;width:44px;height:44px;--mdc-icon-size:20px;color:var(--secondary-text-color)}
+.heat-view .tools ha-dropdown ha-button::part(base){font-size:20px;font-weight:600;letter-spacing:-.4px;padding-inline:0;color:var(--primary-text-color);gap:4px}
+.heat-view .tools .weekdays{flex:none;grid-template-columns:repeat(3,60px);background:var(--rest);border-radius:14px;padding:3px}
+.heat-view .weekdays ha-button::part(base){font-size:14px;min-height:36px;color:var(--secondary-text-color);border-radius:11px}
+.heat-view .weekdays ha-button.selected::part(base){color:var(--primary-color);background:var(--card-background-color);box-shadow:0 1px 5px #0001}
+.heat-view .tools ha-button::part(start){display:none}
+.heat-view ha-card{border-radius:var(--signature-card-border-radius,21px);border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009))}
+.heat-view .heat-summary{gap:0;padding:19px 24px 12px;background:radial-gradient(ellipse at 86% 30%,color-mix(in srgb,var(--heat) 7%,transparent),transparent 63%),var(--card-background-color)}
+.heat-head{gap:4px}
+.heat-title{gap:13px}
+.heat-title .room-symbol{width:50px;height:50px;border-radius:16px;background:var(--warm);color:var(--amber)}
+.heat-title h2{font-size:23px;font-weight:600;letter-spacing:-.5px}
+.heat-title small{display:block;margin-top:3px;font-size:14px}
+.heat-view .peak,.heat-view .live-time{position:relative;display:flex;align-items:center;gap:6px;cursor:pointer;font:inherit;color:var(--primary-color);border:0;background:none;padding:0;white-space:nowrap;--mdc-icon-size:16px}
+.heat-view .peak{padding:10px 15px;border-radius:24px;color:var(--amber);background:var(--warm);font-size:14px;font-weight:500;flex:none}
+.heat-view .peak:after,.heat-view .live-time:after{content:"";position:absolute;inset:50% 0 auto;transform:translateY(-50%);height:44px}
+.heat-view .peak:hover{box-shadow:inset 0 0 0 1px var(--heat)}
+.heat-view .peak small{font-size:inherit;color:inherit;font-weight:400}
+.heat-signal{--height:130px;position:relative;height:calc(var(--height) + 32px);margin:10px 3px 4px;direction:ltr}
+.heat-signal input{appearance:none;position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:crosshair;touch-action:pan-y}
+.heat-signal input::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+.heat-signal input::-moz-range-thumb{width:1px}
+.heat-signal:has(input:focus-visible){outline:2px solid var(--primary-color);outline-offset:3px;border-radius:6px}
+.heat-bars{position:absolute;inset:32px 0 0;display:flex;justify-content:space-around;align-items:center}
+.heat-bars i{position:relative;width:min(5px,calc(57% / var(--bars)));border-radius:6px;background:linear-gradient(#ffb648,#ff8207);box-shadow:0 0 12px #ffae3566}
+.heat-view .heat-bars .resting{height:5px;background:var(--secondary-text-color);opacity:.35;box-shadow:none}
+.heat-bars .unknown{height:18%;box-shadow:none}
+.heat-signal .needle{position:absolute;inset:23px auto 0 var(--at);width:1.5px;background:var(--primary-text-color);opacity:.78;transform:translateX(-50%)}
+.heat-signal .dot{position:absolute;top:calc(32px + var(--height) * var(--phase));left:var(--at);transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:var(--heat);border:3px solid var(--card-background-color);box-shadow:0 0 0 5px #ffb03145,0 2px 9px #8f4e1660}
+.heat-signal time{position:absolute;top:0;left:clamp(var(--half),var(--at),100% - var(--half));transform:translateX(-50%);background:var(--primary-text-color);color:var(--card-background-color);white-space:nowrap;padding:5px 9px;font-size:13px;line-height:16px;border-radius:9px;font-weight:600}
+.heat-scale{position:relative;display:flex;align-items:center;justify-content:space-between;height:22px;font-size:13px;color:var(--secondary-text-color)}
+.heat-scale>span:not(:first-child){position:absolute;transform:translateX(-50%)}
+.heat-view .live-time{gap:3px;--mdc-icon-size:14px}
+.heat-view .live-time:disabled{color:inherit;cursor:default}
+.heat-caption{gap:4px;margin:20px 4px 11px;flex-wrap:wrap}
+.heat-caption h3{font-size:18px;font-weight:600;letter-spacing:-.3px}
+.learning-total{gap:4px;font-size:14px;color:var(--secondary-text-color);--mdc-icon-size:16px}
+.learning-total strong{font-weight:500;white-space:nowrap}
+.heat-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.heat-view .heat-row{--pad:16px;--size:38px;position:relative;display:grid;gap:0;padding:0}
+.heat-view .heat-row[data-activity=heating]{background:radial-gradient(ellipse 75% 100% at top left,color-mix(in srgb,var(--heat) 8%,transparent),transparent),var(--card-background-color)}
+.heat-view .comparison-row{display:block;align-self:stretch;width:100%}
+.heat-view .comparison-row::part(base){border:0;height:100%;border-radius:var(--signature-card-border-radius,21px)}
+.heat-view .comparison-row::part(label){padding:0;text-align:left;white-space:normal;height:100%}
+.heat-content{display:flex;flex-direction:column;justify-content:space-between;gap:16px;height:100%;padding:var(--pad)}
+.heat-view .room-name{display:grid;grid-template-columns:var(--size) 1fr 18px;gap:8px;overflow-wrap:anywhere;line-height:1.2;font-size:16px;font-weight:600;letter-spacing:-.25px}
+.heat-view .room-name .room-symbol{align-self:start;width:var(--size);height:var(--size);background:color-mix(in srgb,#81909b 16%,transparent);color:color-mix(in srgb,#81909b 75%,var(--primary-text-color));border-radius:var(--signature-icon-border-radius,12px)}
+.heat-view [data-activity=heating] .room-symbol{background:var(--warm);color:var(--amber)}
+.heat-pulse{display:flex;align-items:center;gap:2px;flex:none;margin-left:auto}
+.heat-pulse i{height:5px;width:3px;background:var(--heat);border-radius:3px;opacity:.7}
+.heat-pulse i:nth-child(2){height:13px;margin-top:-3px;opacity:1}
+.heat-pulse i:nth-child(3){height:10px;margin-top:3px;opacity:1}
+.heat-view .room-name>ha-icon{justify-self:end;--mdc-icon-size:15px}
+.heat-row:not([data-activity=heating]) .heat-pulse,.heat-row:not([data-activity=unknown]) .room-name>ha-icon{display:none}
+.heat-row[data-activity=unknown] .room-name{color:var(--secondary-text-color)}
+.heat-view .learning-status{position:absolute;left:calc(var(--pad) - 7px);top:calc(var(--pad) + var(--size) - 36px);--ha-icon-button-size:44px;width:44px;height:44px;--mdc-icon-size:13px;color:var(--secondary-text-color)}
+.heat-view .learning-status ha-icon{display:grid;place-items:center;transform:translate(-7px,10px);height:20px;width:20px;border-radius:50%;background:var(--card-background-color);border:2px solid var(--card-background-color);box-shadow:inset 0 0 0 9px color-mix(in srgb,currentColor 16%,transparent)}
 .heat-view ha-tooltip{--max-width:min(280px,100vw - 24px)}
 .heat-view ha-tooltip strong{display:block;font-weight:500}
 .heat-view ha-tooltip span{display:block;margin-top:4px;font-weight:400}
-.heat-view .room-symbol{border-radius:50%;background:color-mix(in srgb,var(--primary-color) 12%,transparent);color:var(--primary-color)}
-.heat-view .legend{justify-content:center;padding-inline:0}
-.learning-total{font-size:14px;color:var(--secondary-text-color)}
-.learning-total strong{font-weight:500;white-space:nowrap}
+.heat-view .learning-status.warning{color:var(--orange-color,#ff9800)}
+.heat-view .totals{margin-top:auto;align-items:baseline;gap:3px;white-space:nowrap}
+.heat-view .totals strong{font-size:31px;line-height:1;letter-spacing:-.8px;font-weight:600}
+.heat-view .totals .unit{font-size:.58em;letter-spacing:normal;color:var(--secondary-text-color);font-weight:400}
+.heat-view .totals small{font-size:14px;font-weight:400}
+.heat-strip{position:relative;display:block}
+.heat-view.pinned .heat-strip:before{content:"";position:absolute;bottom:calc(100% + 1px);left:var(--at);transform:translateX(-50%);border:4px solid transparent;border-top-color:var(--primary-text-color);border-bottom:0}
+.heat-view .heat-track{display:block;position:relative;overflow:hidden;border-radius:6px;height:9px}
+.heat-view .heat-track>span{position:absolute;inset-block:0;min-width:1px}
+.heat-view .heating{background:var(--heat);z-index:1}
+.heat-view .resting{background:var(--rest)}
+.heat-view .unknown{background:repeating-linear-gradient(120deg,transparent 0 3px,color-mix(in srgb,var(--secondary-text-color) 64%,transparent) 3px 4px)}
+.heat-view .legend{justify-content:center;gap:6px 16px;margin:14px 0 0}
+.heat-view .legend span{width:15px;height:7px}
+.heat-view>.muted{margin:8px 0}
+@container(max-width:900px){.heat-view .live-time .suffix{display:none}}
+@container(max-width:850px){
+ .heat-view .heat-summary{padding:14px 16px 10px}
+ .heat-title h2{font-size:20px}
+ .heat-view .peak small{display:none}
+ .heat-signal{--height:105px}
+ .heat-rooms{gap:9px}
+ .heat-view .heat-row{--pad:11px;--size:32px}
+ .heat-content{gap:13px}
+ .heat-view .room-name{gap:7px;grid-template-columns:var(--size) 1fr 15px;font-size:14px}
+ .heat-view .totals strong{font-size:25px}
+ .heat-view .totals small{font-size:12px}
+ .heat-pulse{gap:1.5px}
+ .heat-pulse i{width:2.5px}
+}
+@container(max-width:675px){
+ .heat-rooms{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .heat-view .tools{padding:0 0 5px}
+ .heat-view .heat-summary{padding:11px 14px 8px}
+ .heat-view .tools ha-dropdown ha-button::part(base){font-size:16px;gap:1px}
+ .heat-view .tools .weekdays{grid-template-columns:repeat(3,44px);gap:0}
+ .heat-view .weekdays ha-button::part(base){min-height:33px;font-size:12px}
+ .heat-title .room-symbol{display:none}
+ .heat-title h2{font-size:17px}
+ .heat-title small{font-size:12px}
+ .heat-view .peak{font-size:12px;gap:4px;padding:9px 10px}
+ .heat-signal{--height:76px;margin-block:4px 0}
+ .heat-signal time{font-size:12px;padding:4px 8px}
+ .heat-signal .dot{width:13px;height:13px}
+ .heat-scale,.heat-view .legend small{font-size:11px}
+ .heat-caption{margin:11px 2px 8px}
+ .heat-caption h3{font-size:15px}
+ .learning-total{font-size:12px}
+ .learning-total .suffix{display:none}
+ .heat-view .heat-row{--pad:9px}
+ .heat-content{gap:8px}
+ .heat-view .heat-track,.heat-view .legend span{height:7px}
+ .heat-view .legend{gap:2px 12px;margin-top:10px}
+}
+@container(max-width:350px){
+ .heat-view .tools ha-dropdown ha-button::part(base){font-size:14px}
+ .heat-view .heat-summary{padding:11px 10px 8px}
+ .heat-title h2{font-size:15px}
+ .heat-title small,.heat-view .peak,.learning-total,.heat-view .totals small{font-size:11px}
+ .heat-view .peak{padding-inline:7px}
+ .heat-view .peak ha-icon,.learning-total ha-icon{display:none}
+ .heat-signal{--height:72px}
+ .heat-rooms{gap:7px}
+ .heat-view .heat-row{--pad:9px;--size:30px}
+ .heat-view .totals strong{font-size:22px}
+ .heat-view .room-name{font-size:13px;column-gap:5px}
+ .heat-view .learning-status{left:0}
+}
 .thermal .learning-status{display:flex;gap:5px;align-items:center;line-height:1.4;margin-top:2px}
 .learning-status ha-icon{flex:none}
 .learning-status.ready,.learning-total .ready{color:color-mix(in srgb,var(--success-color) 65%,var(--primary-text-color))}
 .thermal-pause{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:14px;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
 .thermal-pause ha-icon{flex:none;--mdc-icon-size:18px}
 .learning-status.collecting{color:color-mix(in srgb,var(--orange-color,#ff9800) 61%,var(--primary-text-color))}
-.heat-view .learning-status.warning{color:var(--orange-color,#ff9800)}
-.heat-view .totals{display:flex;justify-content:end;align-items:center;gap:8px;white-space:nowrap}
-.heat-view .totals strong{font-weight:500}
-.heat-view .totals small{text-align:right;min-width:42px}
-.heat-view .heat-track{display:flex;border-radius:6px;overflow:hidden;height:18px;color:var(--secondary-text-color);font-size:13px}
-.heat-view .heat-track>span{flex:none}
-.heat-view .heating{background:#db7437}
-.heat-view .resting{background:color-mix(in srgb,var(--primary-text-color) 9%,var(--card-background-color))}
-.heat-view .unknown{background:repeating-linear-gradient(120deg,transparent 0 4px,var(--secondary-text-color) 4px 5px)}
-.heat-view>.muted{text-align:right;padding:4px 6px}
-@container(max-width:665px){
- .heat-view .heat-row,.heat-view .compare-grid{grid-template-columns:minmax(0,1fr) 44px 102px 16px;column-gap:2px}
- .heat-view .compare-grid:not(.axis){padding:3px 0 11px;row-gap:2px}
- .heat-view .learning-status{align-self:start;margin-top:4px}
- .heat-view .room-symbol{width:32px;height:32px;--mdc-icon-size:19px}
- .heat-view .room-label{font-size:14px}
- .heat-view .heat-track{grid-column:1/-1;grid-row:2;height:15px}
- .heat-view .totals{grid-column:3;font-size:14px;gap:4px}
- .heat-view .compare-grid.axis .totals{display:none}
- .heat-view>.muted{text-align:start;padding-inline:0}
- .heat-view .scale{grid-column:1/-1;font-size:12px}
- .heat-view .tools{padding-inline:0}
- .heat-view .tools .weekdays{grid-row:1;grid-template-columns:repeat(3,44px);gap:0}
- .heat-view .tools ha-dropdown ha-button::part(base){font-size:16px;gap:2px}
- .learning-total{grid-column:1/-1;font-size:13px;margin-top:4px}
-}
-@container(max-width:325px){
- .heat-view .room-symbol{display:none}
- .heat-view .tools ha-dropdown ha-button::part(base){font-size:15px}
-}
 
 .inspection{container-type:inline-size}
 .room-analysis{display:grid;align-items:start;gap:12px;container:analysis / inline-size}
@@ -714,14 +795,179 @@ function showLearning(panel, host, signal, ui, room) {
     () => card.replaceChildren(title, note("Apprentissage indisponible.")));
 }
 
+// Count simultaneous calls for heat before grouping them into visual strokes.
+// Changes at the same instant are applied together, including at the left edge.
+function simultaneousHeat(rooms) {
+  const changes = new Map();
+  for (const { spans } of rooms) {
+    let previous = null;
+    for (const { from, value } of spans) {
+      if (!changes.has(from)) changes.set(from, { at: from, heating: 0, reporting: 0 });
+      const step = changes.get(from);
+      step.heating += Number(value) - Number(previous);
+      step.reporting += Number(value !== null) - Number(previous !== null);
+      previous = value;
+    }
+  }
+  const steps = [...changes.values()].sort((a, b) => a.at - b.at);
+  let heating = 0, reporting = 0, peak = null;
+  for (const step of steps) {
+    heating += step.heating;
+    reporting += step.reporting;
+    step.heating = heating;
+    step.reporting = reporting;
+    if (heating > (peak?.heating ?? 0)) peak = step;
+  }
+  return { steps, peak };
+}
+
+// Only the centre line undulates. Stroke length reflects the simultaneous
+// demand in this slice. Keep short peaks visible even on a week-long view.
+const waveCentre = (x) => 0.5 - 0.08 * Math.sin(2 * Math.PI * (3.1 * x - 0.12))
+  + 0.055 * Math.sin(2 * Math.PI * (5.2 * x + 0.22));
+
+function drawDemand(bars, steps, start, period, rooms, el) {
+  const width = bars.clientWidth;
+  if (!width || !steps.length) return;
+  const count = Math.max(1, Math.round(width / (width < 560 ? 6.2 : 7.8)));
+  const interval = period / count;
+  let index = 0;
+  const bins = Array.from({ length: count }, (_, i) => {
+    const end = start + (i + 1) * interval;
+    let from = start + i * interval, known = 0, sum = 0, high = 0;
+    while (from < end) {
+      const current = steps[index];
+      const until = Math.min(end, steps[index + 1]?.at ?? end);
+      if (current.reporting) {
+        known += until - from;
+        sum += current.heating * (until - from);
+        high = Math.max(high, current.heating);
+      }
+      if (steps[index + 1]?.at === until) index++;
+      from = until;
+    }
+    return known ? (sum / known * 0.65 + high * 0.35) / rooms : null;
+  });
+  bars.style.setProperty("--bars", count);
+  bars.replaceChildren(...bins.map((value, i) => {
+    const stroke = el("i", value === null ? "unknown" : value ? "" : "resting");
+    stroke.style.top = (waveCentre((i + 0.5) / count) - 0.5) * 100 + "%";
+    if (value) {
+      const level = 0.6 * value + 0.2 * ((bins[i - 1] ?? value) + (bins[i + 1] ?? value));
+      stroke.style.height = Math.max(6, level ** 0.68 * 72) + "%";
+      stroke.style.opacity = Math.min(1, 0.45 + 1.25 * level);
+    }
+    return stroke;
+  }));
+}
+
+function heatSelector(view, rooms, period, panel, signal, ui, updateLabel) {
+  const { el, icon, symbol } = ui;
+  const week = period > DAY;
+  const timeZone = panel.ha.config.time_zone;
+  const clock = new Intl.DateTimeFormat("fr-FR", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const date = new Intl.DateTimeFormat("fr-FR", { timeZone, day: "2-digit", month: "2-digit" });
+  const title = el("h2"), subtitle = el("small"), peakText = el("span"), peakTime = el("small");
+  const peakButton = el("button", "peak", icon("mdi:chart-timeline-variant"), peakText, peakTime);
+  const liveClock = el("span");
+  const live = el("button", "live-time", icon("mdi:clock-outline"), el("span", "suffix", "Maintenant ·"), liveClock);
+  live.ariaLabel = "Revenir à maintenant";
+  const bars = el("div", "heat-bars"), stamp = el("time");
+  const input = el("input");
+  Object.assign(input, { type: "range", min: 0, max: period, step: 1, ariaLabel: "Heure de comparaison" });
+  const scale = el("div", "heat-scale");
+  const card = el("ha-card", "heat-summary",
+    el("div", "heat-head", el("div", "heat-title", symbol("mdi:fire"), el("div", "", title, subtitle)), peakButton),
+    el("div", "heat-signal", bars, el("span", "needle"), el("span", "dot"), stamp, input), scale);
+  card.hidden = true;
+  let start, end, selected = null, steps = [], peak;
+  const redraw = () => drawDemand(bars, steps, start, period, rooms.size, el);
+  const observer = new ResizeObserver(redraw);
+  observer.observe(bars);
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  function when(at) {
+    if (week) return date.format(at) + " · " + clock.format(at);
+    return (date.format(at) === date.format(end) ? "" : "Hier · ") + clock.format(at);
+  }
+  function select(at, refresh = false) {
+    selected = at == null || at >= end ? null : Math.max(at, start);
+    const t = selected ?? end;
+    const x = (t - start) / period;
+    const label = when(t);
+    if (stamp.textContent !== label) {
+      stamp.textContent = label;
+      stamp.style.setProperty("--half", stamp.offsetWidth / 2 + "px");
+    }
+    view.style.setProperty("--at", x * 100 + "%");
+    view.style.setProperty("--phase", waveCentre(x));
+    view.classList.toggle("pinned", selected !== null);
+    live.disabled = selected === null;
+    let heating = 0, resting = 0;
+    for (const item of rooms.values()) {
+      const value = item.points[indexAt(item.points, t)]?.[1] ?? null;
+      if (value === 1) heating++;
+      if (value === 0) resting++;
+      const activity = value === null ? "unknown" : value ? "heating" : "resting";
+      if (!refresh && item.tile.dataset.activity === activity) continue;
+      item.tile.dataset.activity = activity;
+      item.activity = value === null ? "Sans données" : value ? "En chauffe" : "Au repos";
+      updateLabel(item);
+    }
+    const missing = rooms.size - heating - resting;
+    title.textContent = missing === rooms.size ? "Sans données"
+      : heating ? heating + (heating === 1 ? " pièce" : " pièces") + " en chauffe" : "0 pièce en chauffe";
+    subtitle.textContent = missing === rooms.size ? "Aucun relevé à cette heure"
+      : resting + " au repos" + (missing ? " · " + missing + " sans données" : "");
+    input.value = t - start;
+    input.ariaValueText = label + " · " + title.textContent + " · " + subtitle.textContent;
+  }
+  input.oninput = () => select(start + input.valueAsNumber);
+  input.onkeydown = (event) => {
+    const delta = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageUp: 60, PageDown: -60 }[event.key];
+    if (delta) {
+      event.preventDefault();
+      select((selected ?? end) + delta * 60000);
+    }
+  };
+  peakButton.onclick = () => select(peak.at);
+  live.onclick = () => select(null);
+  function paint(until) {
+    end = until;
+    start = end - period;
+    ({ steps, peak } = simultaneousHeat(rooms.values()));
+    card.hidden = false;
+    peakButton.hidden = !peak;
+    if (peak) {
+      peakText.textContent = "Pic · " + peak.heating + (peak.heating === 1 ? " pièce" : " pièces");
+      peakTime.textContent = week ? when(peak.at) : (date.format(peak.at) === date.format(end) ? "à " : "hier à ") + clock.format(peak.at);
+    }
+    liveClock.textContent = (week ? date : clock).format(end);
+    const first = el("span", "", week ? date.format(start) : when(start).replace(" · ", " "));
+    const ticks = [first];
+    const spacing = week ? DAY * 2 : period === DAY ? 6 * 3600000 : 2 * 3600000;
+    const offset = week ? 0 : panel.today().minute * 60000 % spacing;
+    for (let t = end - offset - end % 60000; t > start; t -= spacing) {
+      const x = (t - start) / period;
+      if (x < 0.25 || x > 0.8) continue;
+      const tick = el("span", "", week ? date.format(t) : clock.format(t).replace(/^0/, "").replace(":00", " h"));
+      tick.style.left = x * 100 + "%";
+      ticks.splice(1, 0, tick);
+    }
+    scale.replaceChildren(...ticks, live);
+    select(selected, true);
+    redraw();
+  }
+  return { card, paint };
+}
+
 function showHeating(panel, host, signal, ui) {
-  const { el, note, button, iconButton, comparisonRow, heatingAction } = ui;
+  const { el, note, button, icon, symbol, roomIcon, iconButton, heatingAction } = ui;
   const hours = panel.historyHours ?? 24;
   const period = hours * 3600000;
   const format = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.ha.config.time_zone,
-    ...(hours === 168 ? { day: "2-digit", month: "2-digit" } :
-      { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+    ...(hours === 168 ? { day: "2-digit", month: "2-digit" } : {}),
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   });
   const open = (i) => {
     panel.historyDate = null;
@@ -738,22 +984,29 @@ function showHeating(panel, host, signal, ui) {
     control.ariaPressed = hours === n;
     return control;
   });
-  const ticks = Array.from({ length: 5 }, () => el("span"));
   const notice = note("Chargement de l’historique…");
   const legend = ["En chauffe", "Au repos", "Sans données"];
   const classes = ["heating", "resting", "unknown"];
   const buffers = new Map();
   const total = el("strong", "", "Chargement…");
-  const summary = el("div", "learning-total", "Apprentissage ", total);
+  const summary = el("div", "learning-total", icon("mdi:check-circle-outline"), "Apprentissage ", total);
   const saved = new Map(panel.saved.rooms.map((r) => [r.id, r]));
   const rows = panel.config.rooms.map((r, i) => {
     const room = saved.get(r.id);
     const track = el("span", "heat-track");
     const duration = el("strong", "", "—"), percent = el("small", "", "—");
-    const line = comparisonRow(room || r, track, () => open(i), el("span", "totals", duration, percent));
+    percent.title = "Chauffe en % du temps connu";
+    const name = el("span", "room-name", symbol(roomIcon(panel.ha, room || r)),
+      el("span", "room-label", (room || r).name),
+      el("span", "heat-pulse", ...Array.from({ length: 4 }, () => el("i"))), icon("mdi:help-circle-outline"));
+    const line = button(el("span", "heat-content", name,
+      el("span", "totals", duration, percent), el("span", "heat-strip", track)), () => open(i));
+    line.className = "comparison-row";
+    line.variant = "neutral";
+    const tile = el("ha-card", "heat-row", line);
     if (!room) {
-      track.textContent = "À enregistrer";
-      return line;
+      line.querySelector(".totals").replaceChildren(note("À enregistrer"));
+      return tile;
     }
     // Keep the learning button outside the room button so tapping it never navigates.
     const status = iconButton("Chargement…", "history", null);
@@ -771,19 +1024,20 @@ function showHeating(panel, host, signal, ui) {
       if (event.composedPath()[0].matches(":focus-visible")) tip.open = true;
     });
     status.onblur = () => { tip.open = false; };
-    buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, room, status, tip });
-    return el("div", "heat-row", line, status, tip);
+    buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, tile, room, status, tip });
+    tile.append(status, tip);
+    return tile;
   });
-  const card = el(
-    "ha-card", "comparison heat-view",
-    el("div", "tools", panel.allRooms(open), el("div", "weekdays", ...periods), buffers.size ? summary : null),
-    el("div", "compare-grid axis", el("span", "", "Pièce"), el("div", "scale", ...ticks), el("span", "totals", "Chauffe")),
-    ...rows,
-    el("div", "legend", ...legend.map((name, i) => el("small", "", el("span", classes[i]), name)),
-      el("small", "", "Chauffe en % du temps connu")),
-    notice,
+  const view = el("div", "heat-view");
+  const wave = heatSelector(view, buffers, period, panel, signal, ui, updateLabel);
+  view.append(
+    el("div", "tools", panel.allRooms(open), el("div", "weekdays", ...periods)),
+    notice, wave.card,
+    el("div", "heat-caption", el("h3", "", "Temps de chauffe"), buffers.size ? summary : null),
+    el("div", "heat-rooms", ...rows),
+    el("div", "legend", ...legend.map((name, i) => el("small", "", el("span", classes[i]), name))),
   );
-  host.replaceChildren(el("style", "", css), card);
+  host.replaceChildren(el("style", "", css), view);
   if (!buffers.size) {
     notice.textContent = "Enregistrez les pièces pour commencer leur historique.";
     return;
@@ -795,9 +1049,10 @@ function showHeating(panel, host, signal, ui) {
       if (tip.open && !event.composedPath().includes(status)) tip.open = false;
     }
   }, { capture: true, signal });
-  function updateLabel({ line, room, learning = "Chargement…", duration, percent }) {
-    line.accessibleLabel = room.name + " · " + learning + " · " +
-      (duration.textContent === "—" ? "Sans données" : "Chauffe " + duration.textContent + " · " + percent.textContent);
+  function updateLabel({ line, room, learning = "Chargement…", duration, percent, activity }) {
+    const stats = duration.textContent === "—" ? null
+      : "Chauffe " + duration.textContent + " · " + percent.textContent + " du temps connu";
+    line.accessibleLabel = [room.name, learning, activity, stats].filter(Boolean).join(" · ");
   }
   function updateLearning(results) {
     let learned = 0, loading = false, missing = false;
@@ -820,8 +1075,8 @@ function showHeating(panel, host, signal, ui) {
       tip.replaceChildren(el("strong", "", item.learning), ...(info ? [el("span", "", info)] : []));
     }
     total.classList.toggle("ready", !missing && !loading && learned > 0);
-    total.textContent = missing ? "Indisponible" : loading ? "Chargement…"
-      : learned + "/" + buffers.size + (buffers.size === 1 ? " pièce" : " pièces");
+    total.replaceChildren(missing ? "Indisponible" : loading ? "Chargement…" : learned + "/" + buffers.size,
+      ...(!missing && !loading ? [el("span", "suffix", buffers.size === 1 ? " pièce" : " pièces")] : []));
   }
   panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
   let frame, timer;
@@ -829,7 +1084,6 @@ function showHeating(panel, host, signal, ui) {
     frame = null;
     if (signal.aborted) return;
     const end = Date.now(), start = end - period;
-    ticks.forEach((tick, i) => { tick.textContent = format.format(start + i * period / 4); });
     for (const data of buffers.values()) {
       const { samples, track, duration, percent } = data;
       if (!data.points) data.points = [...samples].sort(([a], [b]) => a - b);
@@ -839,17 +1093,30 @@ function showHeating(panel, host, signal, ui) {
         for (const [t] of data.points.splice(0, first)) samples.delete(t);
       }
       const { spans, knownMs, heatedMs } = heatWindow(data.points, start, end);
-      duration.textContent = knownMs ? durationLabel(heatedMs) : "—";
-      percent.textContent = knownMs ? Math.round(100 * heatedMs / knownMs) + " %" : "—";
-      updateLabel(data);
+      data.spans = spans;
+      const minutes = Math.round(heatedMs / 60000);
+      duration.replaceChildren("—");
+      percent.textContent = "—";
+      if (knownMs) {
+        if (minutes < 60) {
+          duration.replaceChildren(heatedMs && !minutes ? "< 1" : String(minutes), el("span", "unit", " min"));
+        } else {
+          duration.replaceChildren(Math.floor(minutes / 60), el("span", "unit", " h "),
+            String(minutes % 60).padStart(2, "0"));
+        }
+        const ratio = 100 * heatedMs / knownMs;
+        percent.textContent = ratio.toLocaleString("fr-FR", { maximumFractionDigits: ratio > 99 || ratio < 1 ? 1 : 0 }) + " %";
+      }
       track.replaceChildren(...spans.map(({ from, until, value }) => {
         const index = value === null ? 2 : 1 - value;
         const segment = el("span", classes[index]);
+        segment.style.left = (from - start) / period * 100 + "%";
         segment.style.width = (until - from) / period * 100 + "%";
         segment.title = legend[index] + " · " + format.format(from) + " – " + format.format(until);
         return segment;
       }));
     }
+    wave.paint(end);
   }
   function queue() {
     if (!frame && !signal.aborted && !document.hidden) frame = requestAnimationFrame(paint);

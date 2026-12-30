@@ -277,7 +277,9 @@ Adaptez les identifiants aux entités de votre installation. Sans défaut, `erro
 
 ### Comprendre une décision
 
-Dans **Analyse**, comparer les périodes de chauffe des pièces sur les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. L’orange indique la chauffe et le gris le repos. Les hachures signalent les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage.
+Dans **Analyse → Toutes les pièces**, choisissez les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. Plus les traits de l’onde sont hauts, plus il y a de pièces en chauffe simultanément. Faites glisser le curseur pour voir lesquelles chauffaient à cet instant. **Pic** sélectionne le premier instant où ce maximum a été atteint, même si la chauffe a été très brève. Touchez l’horloge à droite pour revenir à maintenant.
+
+Chaque tuile conserve le temps de chauffe de la période sélectionnée. Le petit repère sur la frise suit le curseur de l’onde. L’orange indique la chauffe, le gris le repos et les hachures les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage. Touchez l’icône de la pièce pour consulter l’état de l’apprentissage.
 
 Sélectionner une pièce puis toucher la date pour ouvrir le calendrier de Home Assistant. Sur écran large, les flèches permettent aussi de changer de jour.
 

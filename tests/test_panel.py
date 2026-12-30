@@ -2791,19 +2791,17 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         else:
             await page.keyboard.press("Escape")
         await expect(states.nth(1)).not_to_be_visible()
-        # A separate, finger-sized target between the name and the timeline.
+        # The badge covers the icon, leaving the name and duration clickable.
         name, status, track, totals = await rooms_list.last.evaluate(
             """row => ['.room-label', '.learning-status', '.heat-track', '.totals']
                 .map(s => row.querySelector(s).getBoundingClientRect().toJSON())"""
         )
         assert status["width"] >= 44 and status["height"] >= 44
-        assert name["right"] <= status["left"] < status["right"] <= totals["left"]
-        assert status["top"] <= name["top"] < name["bottom"] <= status["bottom"]
+        assert status["right"] <= name["left"]
+        assert status["top"] < name["bottom"] and status["bottom"] > name["top"]
+        assert status["bottom"] <= totals["top"]
         assert track["width"] > 100
-        if width < 600:
-            assert track["top"] >= status["bottom"]
-        else:
-            assert status["right"] <= track["left"] < track["right"] <= totals["left"]
+        assert track["top"] >= totals["bottom"]
         await rooms_list.nth(1).locator(".room-name").click()
         row = card.locator(".thermal-room")
         status = card.locator(".thermal-header .learning-status")

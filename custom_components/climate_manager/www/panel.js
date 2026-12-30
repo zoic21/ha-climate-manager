@@ -1636,7 +1636,6 @@ class ClimateManagerPanel extends HTMLElement {
         .then(({ showAnalysis }) => {
           if (!signal.aborted)
             showAnalysis(this, this.focusRoom ? current : null, host, signal, {
-              comparisonRow: (r, ...items) => this.comparisonRow(r, ...items),
               heatingAction: ({ s, a }) => heatingAction(s, a?.hvac_action),
               el,
               icon,
@@ -3250,11 +3249,11 @@ class ClimateManagerPanel extends HTMLElement {
       },
     );
   }
-  comparisonRow(room, content, action, trailing = null) {
+  comparisonRow(room, content, action) {
     const name = el("span", "room-name", symbol(roomIcon(this.ha, room)), el("span", "room-label", room.name));
     const arrow = icon("mdi:chevron-right");
     arrow.className = "chevron";
-    const line = button(el("span", "compare-grid", name, content, trailing, arrow), action);
+    const line = button(el("span", "compare-grid", name, content, arrow), action);
     line.className = "comparison-row";
     line.variant = "neutral";
     return line;

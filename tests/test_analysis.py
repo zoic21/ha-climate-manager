@@ -292,6 +292,9 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
     record("climate.room_3", "unavailable", {}, 600.25)
     record("climate.room_4", "heat", {"hvac_action": "idle"}, 600)
     record("climate.room_4", "unavailable", {}, 601)
+    # Ends as the other two start. The peak must never include all three.
+    record("climate.room_5", "heat", {"hvac_action": "heating"}, 599.75)
+    record("climate.room_5", "unavailable", {}, 600)
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
 
@@ -388,10 +391,37 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(rows.nth(2).locator(".totals small")).to_have_text("—")
         await expect(rows.nth(3).locator(".totals strong")).to_have_text("< 1 min")
         await expect(rows.nth(3).locator(".totals small")).to_have_text("100 %")
-        await expect(rows.nth(4).locator(".totals strong")).to_have_text("0 h 00")
-        await expect(panel.locator(".heat-view .legend")).to_contain_text(
-            "% du temps connu"
+        await expect(rows.nth(4).locator(".totals strong")).to_have_text("0 min")
+        await expect(rows.nth(1).locator(".totals small")).to_have_attribute(
+            "title", "Chauffe en % du temps connu"
         )
+        # A fifteen-second overlap must be selectable even on a week-long wave.
+        summary = panel.locator(".heat-summary")
+        await summary.get_by_role("button", name=re.compile("Pic · 2 pièces")).click()
+        await expect(summary.locator("time")).to_have_text(
+            (start + timedelta(minutes=600)).strftime("%d/%m · %H:%M")
+        )
+        await expect(summary.locator("h2")).to_have_text("2 pièces en chauffe")
+        hot = panel.locator('.heat-row[data-activity="heating"] .room-label')
+        await expect(hot).to_have_text([rooms[1]["name"], rooms[3]["name"]])
+        slider = summary.get_by_role("slider")
+        await slider.press("ArrowRight")
+        await expect(hot).to_have_text([rooms[1]["name"]])
+        await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
+        if width < 600:
+            await page.set_viewport_size({"width": 820, "height": 1180})
+            await expect(hot).to_have_text([rooms[1]["name"]])
+            await fits(panel, editing=False)
+            await slider.tap()
+            await page.set_viewport_size({"width": width, "height": 920})
+        else:
+            await slider.click()
+        await expect(summary.locator("h2")).to_have_text("Sans données")
+        await expect(hot).to_have_count(0)
+        await expect(rows.nth(1).locator(".totals small")).to_have_text("50 %")
+        await summary.get_by_role("button", name="Revenir à maintenant").click()
+        await expect(panel.locator(".heat-view.pinned")).to_have_count(0)
+        await fits(panel, editing=False)
         await rows.first.locator(".heat-track").click()
         await panel.locator("ha-chart-base").wait_for()
         await expect(panel.locator(".thermal")).to_be_visible()
