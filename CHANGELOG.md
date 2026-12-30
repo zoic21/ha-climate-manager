@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.3.0-dev.26
+
+**Régler les consignes par pièce ou par groupe**
+
+- Dans **Pièces → Profils**, touchez une température pour la modifier ou le nom de la pièce pour ouvrir sa fiche. **Tous** affiche les tuiles avec les icônes et les couleurs personnalisées.
+- Sélectionnez **Nuit** ou un autre profil pour regrouper les pièces par consigne. Le crayon ouvre un volet où vous pouvez exclure des pièces et vérifier chaque changement. **Appliquer** met à jour le brouillon. **Enregistrer** confirme les modifications.
+- **Pièces** s’ouvre sur les plannings. La fiche de la pièce affiche directement ses règles. Les raccourcis en double ont été retirés.
+- Le volet du thermostat regroupe les réglages et le planning et affiche l’état des ouvrants configurés.
+- Dans **Analyse**, déplacez le curseur sur l’onde de chauffe pour retrouver les pièces qui chauffaient ensemble. La fiche d’une pièce présente les détails de l’apprentissage sous les trois indicateurs et l’heure d’arrivée à la consigne quand elle peut être estimée.
+
 ## 1.3.0-dev.25
 
 **Les profils et le planning dans la même fiche**

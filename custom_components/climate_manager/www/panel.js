@@ -39,6 +39,7 @@ const learningKey = (room) => JSON.stringify([
 ]);
 const resetWarning = "L’apprentissage de cette pièce repartira de zéro à l’enregistrement.";
 const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0 });
+const roomCount = (n) => n + (n === 1 ? " pièce" : " pièces");
 const climateRange = { min: 10, max: 25, step: 0.5 };
 const profile = (room, key) =>
   room.profiles?.[key]?.name ?? (key === "fixed" ? "Fixe" : key === "off" ? "Arrêt" : key || "—");
@@ -879,21 +880,29 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 /* Room comparisons */
 .comparison{container-type:inline-size;gap:0;padding:12px 18px;font-variant-numeric:tabular-nums}
 .comparison .tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:0 0 8px;--mdc-icon-size:18px}
+.comparison .tools>ha-button{margin-inline-start:auto}
 .comparison .tools ha-dropdown ha-button::part(base){color:var(--primary-text-color)}
 @container(max-width:680px){
  .comparison .tools>ha-button::part(base){min-width:44px;min-height:44px;padding:8px;gap:0;--mdc-icon-size:24px}
  .comparison .tools>ha-button>span{display:none}
-}
-@container(max-width:550px){
- .comparison .modes{order:1;width:100%}
- .comparison .modes ha-button{flex:1}
- .comparison .modes ha-button::part(base){width:100%}
 }
 ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .schedules-view>.weekdays{width:min(360px,100%);align-self:flex-end}
 .modes{display:flex;gap:2px;background:color-mix(in srgb,var(--secondary-text-color) 8%,transparent);border-radius:14px;padding:3px}
 .modes ha-button::part(base){border-radius:11px;padding:5px 12px;min-height:38px;gap:5px}
 .modes ha-button.active::part(base){color:var(--primary-color);background:var(--card-background-color);box-shadow:0 1px 5px #0001}
+@container(max-width:550px){
+ .comparison .tools{gap:4px;padding-bottom:5px}
+ .comparison .tools>ha-button{order:1;margin:0}
+ .comparison .modes{margin-inline-start:auto}
+ .comparison .tools .modes ha-button::part(base){padding:5px 8px;gap:0}
+ .comparison .tools ha-dropdown ha-button::part(base){padding-inline:1px;gap:3px}
+ .comparison .tools .modes ha-button::part(start),.comparison .tools ha-dropdown ha-button::part(start){display:none}
+}
+@container(max-width:332px){
+ .comparison .tools ha-dropdown ha-button::part(label){display:none}
+ .comparison .tools ha-dropdown ha-button::part(start){display:flex}
+}
 .comparison .comparison-row{width:100%;display:block;--ha-button-height:auto;border-top:1px solid var(--divider-color)}
 .comparison-row::part(base){color:var(--primary-text-color);width:100%;padding:0;height:auto;border-radius:8px}
 .comparison-row::part(label){display:block;flex:1;min-width:0}
@@ -905,29 +914,11 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .compare-grid.axis{font-size:13px;font-weight:500;min-height:44px;color:var(--secondary-text-color);padding-block:8px}
 .compare-grid .scale{font-weight:400;font-size:13px}
 .comparison .legend{border-top:1px solid var(--divider-color);margin:0;justify-content:end;padding:14px 6px 3px}
-.profile-values{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:8px;text-align:center;align-items:stretch}
-.profile-values>span{display:flex;justify-content:center;align-items:center;gap:5px;color:color-mix(in srgb,var(--accent) 53%,var(--primary-text-color))}
-.axis .profile-values>span{padding:7px 3px;border-radius:10px;background:color-mix(in srgb,var(--accent) 14%,transparent);--mdc-icon-size:16px;flex-wrap:wrap}
-.axis .profile-values ha-icon{flex:none}
-.profile-values .caption{display:none}
-.profile-values .missing{color:var(--secondary-text-color)}
 .comparison .track{height:32px}
 .schedules-view:not(.live) .timeline::after{display:none}
 .schedules-view.live .timeline::after{top:-3px;height:38px;pointer-events:none}
 .schedules-view.live .scale{position:relative}
 .schedules-view.live .scale>time{position:absolute;left:clamp(23px,var(--now),100% - 23px);transform:translateX(-50%);background:var(--card-background-color);box-shadow:0 0 0 4px var(--card-background-color);border-radius:8px;color:var(--primary-text-color);font-weight:600;min-width:46px;text-align:center}
-@container(max-width:820px){
- .profiles-view .axis{display:none}
- .profiles-view .compare-grid{grid-template-columns:minmax(0,1fr) 18px;gap:8px}
- .profiles-view .chevron{grid-column:2;grid-row:1}
- .profiles-view .profile-values{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:5px}
- .profiles-view .profile-values>span{font-size:14px;gap:1px;flex-direction:column;justify-content:start;padding:5px 2px;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:8px}
- .profiles-view .caption{display:block;font-size:12px}
-}
-.comparison.many .axis{display:none}
-.many .profile-values{grid-template-columns:repeat(auto-fit,minmax(86px,1fr))}
-.many .caption{display:block;font-size:12px}
-.many .profile-values>span{flex-direction:column}
 @container(max-width:665px){
  .compare-grid{grid-template-columns:minmax(0,1fr) 18px;gap:6px;padding:12px 8px}
  .compare-grid>.room-name{gap:7px}
@@ -940,9 +931,104 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
  .comparison .legend{justify-content:start;padding-inline:0}
  .comparison .track{height:27px}
  .schedules-view.live .timeline::after{height:33px}
- .profiles-view .profile-values{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:550px){ha-card.comparison{padding:10px 12px}}
+/* Profile palette, room tiles and groups of equal setpoints */
+main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
+.profiles-view{padding:0;container-name:profiles}
+.profile-filters,.profile-cards,.group-list{display:grid;gap:12px}
+.profile-filters{grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px;margin:6px 0 14px}
+.profile-filters button,.profile-values button,.group-level,.profile-adjust{
+ display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:5px;border-radius:12px;
+ background:color-mix(in srgb,var(--accent) 11%,var(--card-background-color));
+ color:color-mix(in srgb,var(--accent) 57%,var(--primary-text-color));--mdc-icon-size:18px}
+.profile-filters button{background:var(--card-background-color);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary-text-color) 7%,transparent);
+ font-size:14px;overflow-wrap:anywhere;text-align:center}
+.profile-filters ha-icon,.profile-values ha-icon{flex:none}
+.profile-filters button span,.profile-values.named button span,.profile-room .room-name>span:not(.room-symbol){
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.profile-filters button:first-child{color:var(--primary-color)}
+.profile-filters [aria-pressed=true]{background:color-mix(in srgb,var(--accent) 13%,var(--card-background-color));box-shadow:inset 0 0 0 1.5px var(--accent);font-weight:600}
+.profile-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.profile-cards>ha-card{padding:12px;gap:6px;border-radius:var(--signature-card-border-radius,20px);
+ border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));
+ box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009))}
+.profile-room{container:profile-room / inline-size}
+.profile-cards .room-name{display:flex;align-items:center;min-height:44px;gap:9px;font-size:15px;font-weight:600;
+ overflow-wrap:anywhere;--mdc-icon-size:18px}
+.profile-cards .room-name>ha-icon{margin-inline-start:auto;flex:none;color:var(--secondary-text-color)}
+.profile-cards .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
+.profile-values{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.profile-values button{flex:1 0 calc(20% - 5px);font-size:16px;--mdc-icon-size:16px;gap:4px;padding:3px 1px}
+.profile-values.named button{flex-basis:100px;flex-direction:column;gap:2px;overflow-wrap:anywhere;text-align:center}
+.profile-values button span{font-size:12px}
+.group-level{padding:10px 14px;gap:10px;font-size:14px}
+.group-level .room-symbol{background:var(--card-background-color);width:38px;height:38px;border-radius:12px}
+.group-level strong{font-size:26px}
+.group-level>ha-icon{margin-inline-start:auto}
+.profile-group.large,.profile-group:last-child:nth-child(odd of .profile-group:not(.large)){grid-column:1/-1}
+.group-list{gap:0 20px}
+.group-list .room-name{padding:9px 4px;font-weight:400;border-radius:0}
+.group-list .room-name:not(:first-child){border-top:1px solid var(--divider-color)}
+@container profiles (min-width:500px){
+ .profile-group.large .group-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .profile-group.large .room-name:nth-child(2){border-top:0}
+}
+@media (hover:hover){
+ .profile-filters button:hover,.profile-values button:hover,.group-level:hover{background:color-mix(in srgb,var(--accent) 18%,var(--card-background-color))}
+ .profile-cards .room-name:hover{color:var(--primary-color)}
+}
+@container profiles (max-width:825px){
+ .profile-filters{grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:5px}
+ .profile-filters button{flex-direction:column;font-size:13px;gap:3px}
+ .group-level{padding:10px;gap:7px}
+ .group-level>span:last-child{display:none}
+}
+@container profiles (max-width:650px){
+ .profile-cards{gap:8px}
+ .profile-cards>ha-card{padding:3px 8px 7px;gap:1px;border-radius:17px}
+ .profile-cards>.profile-group{padding-top:7px}
+ .profile-cards .room-name{font-size:14px;gap:6px}
+ .profile-cards .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
+ .profile-filters{grid-template-columns:repeat(auto-fit,minmax(62px,1fr));margin:1px 0 9px}
+ .profile-filters.long{grid-template-columns:repeat(auto-fit,minmax(95px,1fr))}
+ .profile-filters button{font-size:12px;padding:6px 1px}
+ .group-level strong{font-size:22px}
+}
+@container profiles (max-width:499px){
+ .profile-group{grid-column:1/-1}
+ .group-level{font-size:13px}
+ .profile-filters:not(.long){display:flex;flex-wrap:wrap;gap:4px}
+ .profile-filters:not(.long) button{flex:1 0 auto;min-width:40px;max-width:100%;padding-inline:3px}
+}
+@container profiles (max-width:355px){
+ .profile-filters:not(.long) button{font-size:11px;padding-inline:1px}
+ .profile-cards{gap:6px}
+ .profile-cards>ha-card{padding-inline:5px}
+ .profile-cards .room-name{font-size:13px}
+}
+@container profile-room (max-width:352px){
+ .profile-values button{font-size:14px;gap:2px;--mdc-icon-size:15px}
+}
+@container profile-room (max-width:294px){
+ .profile-values{gap:4px}
+ .profile-values button{flex-basis:calc(33.333% - 3px);flex-direction:column;gap:1px;border-radius:10px}
+ .profile-values:not(.named) button:nth-child(4):nth-last-child(2),.profile-values:not(.named) button:nth-child(5):last-child{flex-direction:row;gap:4px}
+ .profile-room .room-name>ha-icon{display:none}
+}
+@container profile-room (max-width:205px){
+ .profile-values.named button{flex-basis:calc(50% - 2px)}
+}
+.setpoint-summary,.setpoint-rooms label{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.setpoint-summary>.muted{flex:none}
+.profile-adjust{padding:10px;justify-content:space-between;border-radius:18px;--ha-icon-button-size:44px}
+.profile-adjust strong{font-size:30px}
+.profile-adjust ha-icon-button{background:var(--card-background-color);color:inherit;border-radius:13px}
+.setpoint-rooms label{cursor:pointer;min-height:50px;padding:8px 0}
+.setpoint-rooms label+label{border-top:1px solid var(--divider-color)}
+.setpoint-rooms input{flex:none;width:19px;height:19px;accent-color:var(--primary-color);cursor:pointer;margin:0}
+.setpoint-rooms strong{margin-inline-start:auto;flex:none;color:var(--secondary-text-color);font-variant-numeric:tabular-nums;font-weight:500;font-size:13px}
+.setpoint-rooms .updated strong{color:var(--primary-text-color)}
 /* Room settings */
 .sheet-top,.sheet-title{display:flex;align-items:center;gap:10px}
 .sheet-top{padding:10px 12px 10px 18px;gap:6px;flex-flow:row wrap;--ha-icon-button-size:44px}
@@ -1718,7 +1804,9 @@ class ClimateManagerPanel extends HTMLElement {
     const index = this.config.rooms.findIndex((r) => r.id === id);
     this.main.append(alertBox(el("div", "notice-action",
       el("span", "", "Modifications en attente dans " + tabs[tab].name + ". " + text),
-      button("Reprendre", () => this.navigate(tab, index < 0 ? null : index), "mdi:arrow-right"),
+      tab === 1 && tab === this.tab && index < 0
+        ? button("Annuler les modifications", () => this.reload(), "mdi:undo")
+        : button("Reprendre", () => this.navigate(tab, index < 0 ? null : index), "mdi:arrow-right"),
     ), "info"));
   }
   overview() {
@@ -2340,6 +2428,7 @@ class ClimateManagerPanel extends HTMLElement {
   openDetail(title, fields, apply, options = {}) {
     if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, options));
     const opener = this.shadowRoot.activeElement;
+    this.validateButton.lastChild.textContent = "Valider";
     this.detail = { title, fields, apply, scroll: this.page.scrollTop, opener, ...options };
     this.render();
   }
@@ -2360,7 +2449,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (!detail) return;
     if (accept && detail.beforeAccept && (!await detail.beforeAccept() || detail !== this.detail)) return;
     const { scroll, opener } = this.detail;
-    const controls = "ha-list-item-button,ha-button,ha-icon-button";
+    const controls = "ha-list-item-button,ha-button,ha-icon-button,button.reading";
     const position = [...this.main.querySelectorAll(controls)].indexOf(opener);
     if (accept && this.detail.apply && (!this.valid() || !this.applyDetail())) return;
     this.detail = null;
@@ -3260,18 +3349,21 @@ class ClimateManagerPanel extends HTMLElement {
   }
   allRooms(open) {
     const trigger = button("Toutes les pièces", null, "mdi:home-outline");
+    trigger.accessibleLabel = "Toutes les pièces";
     trigger.append(icon("mdi:chevron-down", "end"));
     return dropdown(trigger, this.config.rooms.map((r, i) => [
       r.name, () => open(i), roomIcon(this.ha, r),
     ]));
   }
   comparisonTools(open) {
-    const modes = ["Plannings", "Profils"].map((label, i) => {
-      const schedules = i === 0;
+    const modes = ["Profils", "Plannings"].map((label, i) => {
+      const schedules = i === 1;
       const item = button(label, () => {
         if (this.showSchedules === schedules) return;
-        this.showSchedules = schedules;
-        this.render();
+        this.leaveDrawer(() => {
+          this.showSchedules = schedules;
+          this.render();
+        });
       }, schedules ? "mdi:calendar-month" : "mdi:thermometer");
       item.variant = "neutral";
       const active = this.showSchedules === schedules;
@@ -3281,52 +3373,160 @@ class ClimateManagerPanel extends HTMLElement {
     });
     const add = button(el("span", "", "Ajouter une pièce"), () => this.addRoom(), "mdi:plus");
     add.title = add.accessibleLabel = "Ajouter une pièce";
-    return el("div", "tools", this.allRooms(open), el("div", "modes", ...modes), add);
+    return el("div", "tools", this.allRooms(open), add, el("div", "modes", ...modes));
   }
   profilesOverview() {
     this.draftNotice("Les profils affichés sont ceux du brouillon.");
     const rooms = this.config.rooms;
-    // Profile IDs are local to each room and can survive a rename.
-    const columns = new Map();
-    const profiles = rooms.map((room) => {
-      const byName = new Map();
+    // IDs are local to each room. Keep the actual profile objects so an edit
+    // only touches the selected temperatures, including after a rename.
+    const profiles = new Map();
+    for (const room of rooms) {
       for (const p of Object.values(room.profiles)) {
         const key = profileKey(p.name);
-        if (!columns.has(key)) columns.set(key, p);
-        byName.set(key, p);
+        if (!profiles.has(key)) profiles.set(key, []);
+        profiles.get(key).push({ room, p });
       }
-      return byName;
+    }
+    const selected = profiles.get(this.profileFilter);
+    if (!selected) this.profileFilter = null;
+    const filters = el("div", "profile-filters");
+    filters.classList.toggle("long", [...profiles.keys()].some((key) => key.length > 8));
+    filters.role = "group";
+    filters.ariaLabel = "Afficher les consignes par profil";
+    const filter = (key, p) => {
+      const [glyph, color] = p ? profileTheme(p.name, p) : ["mdi:view-grid-outline", "var(--primary-color)"];
+      const b = el("button", "reading", icon(glyph), el("span", "", p?.name ?? "Tous"));
+      if (p) b.title = p.name;
+      b.style.setProperty("--accent", color);
+      b.ariaPressed = this.profileFilter === key;
+      b.onclick = () => this.leaveDrawer(() => {
+        this.profileFilter = this.profileFilter === key ? null : key;
+        this.render();
+        this.main.querySelector('.profile-filters [aria-pressed="true"]').focus({ preventScroll: true });
+      });
+      filters.append(b);
+    };
+    filter(null);
+    for (const [key, members] of profiles) filter(key, members[0].p);
+    const cards = el("div", "profile-cards");
+    if (selected) {
+      const groups = new Map();
+      for (const member of selected) {
+        const t = member.p.temperature;
+        if (!groups.has(t)) groups.set(t, []);
+        groups.get(t).push(member);
+      }
+      const sorted = [...groups].sort(([a, first], [b, second]) => second.length - first.length || a - b);
+      for (const [, members] of sorted) cards.append(this.temperatureGroup(members));
+    } else {
+      // Keep tiles in palette order even if profiles were created in a different order.
+      const byRoom = new Map(rooms.map((room) => [room, []]));
+      for (const members of profiles.values()) {
+        for (const { room, p } of members) byRoom.get(room).push(p);
+      }
+      rooms.forEach((room, i) => cards.append(this.profileRoom(room, i, byRoom.get(room))));
+    }
+    this.main.append(el("div", "comparison profiles-view",
+      this.comparisonTools((i) => this.navigate(1, i)), filters, cards));
+  }
+  profileRoomLink(room, action) {
+    const link = el("button", "reading room-name", symbol(roomIcon(this.ha, room)),
+      el("span", "", room.name), icon("mdi:chevron-right"));
+    link.title = room.name;
+    link.onclick = action;
+    return link;
+  }
+  profileRoom(room, index, profiles) {
+    const values = el("div", "profile-values");
+    const themes = profiles.map((p) => profileTheme(p.name, p));
+    // Two custom profiles can use exactly the same symbol. Keep them distinguishable.
+    const named = new Set(themes.map(([glyph]) => glyph)).size !== profiles.length;
+    values.classList.toggle("named", named);
+    profiles.forEach((p, i) => {
+      const [glyph, color] = themes[i];
+      const b = el("button", "reading", icon(glyph), named ? el("span", "", p.name) : null,
+        el("strong", "", temp(p.temperature).replace(" °C", "°")));
+      b.style.setProperty("--accent", color);
+      b.title = p.name;
+      b.ariaLabel = [room.name, p.name, temp(p.temperature)].join(" · ");
+      b.onclick = () => this.editSetpoints([{ room, p }]);
+      values.append(b);
     });
-    const headings = [...columns];
-    const values = (room, i) => el("span", "profile-values", ...headings.map(([key, first]) => {
-      const name = first.name;
-      const item = profiles[i]?.get(key);
-      if (room && headings.length > 6 && !item) return null;
-      const [mark, color] = profileTheme(key, item || first);
-      const value = el("span", "", temp(item?.temperature).replace(" °C", "°"));
-      const cell = room
-        ? el("span", item ? "" : "missing", el("span", "caption", name), value)
-        : el("span", "", icon(mark), name);
-      cell.style.setProperty("--accent", color);
-      cell.title = name;
-      return cell;
-    }));
-    const view = el(
-      "ha-card", "comparison profiles-view",
-      this.comparisonTools((i) => this.navigate(1, i)),
-      el("div", "compare-grid axis", el("span", "", "Pièce"), values()),
-      ...rooms.map((r, i) => {
-        const cells = values(r, i);
-        const line = this.comparisonRow(r, cells, () => this.navigate(1, i));
-        line.accessibleLabel = [r.name, ...[...cells.children].map((cell) =>
-          cell.firstChild.textContent + " " + cell.lastChild.textContent,
-        )].join(" · ");
-        return line;
-      }),
-    );
-    view.classList.toggle("many", headings.length > 6);
-    view.style.setProperty("--columns", headings.length);
-    this.main.append(view);
+    return el("ha-card", "profile-room", this.profileRoomLink(room, () => this.navigate(1, index)), values);
+  }
+  temperatureGroup(members) {
+    const { p } = members[0];
+    const [glyph, color] = profileTheme(p.name, p);
+    const count = roomCount(members.length);
+    const header = el("button", "reading group-level",
+      symbol(glyph, color), el("strong", "", temp(p.temperature)), el("span", "", count),
+      icon("mdi:pencil-outline"), el("span", "", "Modifier"));
+    header.style.setProperty("--accent", color);
+    header.ariaLabel = "Modifier la consigne " + p.name + " de " + temp(p.temperature) + " pour " + count;
+    header.onclick = () => this.editSetpoints(members);
+    const list = el("div", "group-list", ...members.map((entry) =>
+      this.profileRoomLink(entry.room, () => this.editSetpoints([entry]))));
+    return el("ha-card", members.length > 2 ? "profile-group large" : "profile-group", header, list);
+  }
+  editSetpoints(members) {
+    const { room, p } = members[0];
+    const many = members.length > 1;
+    const chosen = new Set(members);
+    const initial = p.temperature;
+    let value = initial;
+    const fields = () => {
+      const theme = profileTheme(p.name, p);
+      const heading = el("div", "setpoint-summary", profileLabel(p.name, theme),
+        el("span", "muted", "Actuellement " + temp(initial)));
+      const display = el("strong");
+      display.ariaLive = "polite";
+      const move = (step) => {
+        value = Math.min(climateRange.max, Math.max(climateRange.min, value + step));
+        refresh();
+        this.changed();
+      };
+      const minus = iconButton("Baisser de 0,5 °C", "minus", () => move(-climateRange.step));
+      const plus = iconButton("Augmenter de 0,5 °C", "plus", () => move(climateRange.step));
+      const adjust = el("div", "profile-adjust", minus, display, plus);
+      adjust.style.setProperty("--accent", theme[1]);
+      const count = el("span", "muted");
+      const summary = el("div", "setpoint-summary", el("strong", "", "Pièces concernées"), count);
+      const rows = many ? members.map((member) => {
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = chosen.has(member);
+        box.ariaLabel = member.room.name;
+        box.onchange = () => {
+          if (box.checked) chosen.add(member);
+          else chosen.delete(member);
+          refresh();
+        };
+        return el("label", "", box, el("span", "", member.room.name), el("strong"));
+      }) : [];
+      const refresh = () => {
+        display.textContent = temp(value);
+        minus.disabled = value <= climateRange.min;
+        plus.disabled = value >= climateRange.max;
+        if (!many) return;
+        this.validateButton.lastChild.textContent = "Appliquer à " + roomCount(chosen.size);
+        count.textContent = chosen.size + " / " + members.length;
+        rows.forEach((row, i) => {
+          const change = chosen.has(members[i]) && value !== initial;
+          row.lastChild.textContent = temp(initial) + (change ? " → " + temp(value) : "");
+          row.classList.toggle("updated", change);
+        });
+      };
+      refresh();
+      return many ? [heading, adjust, summary, el("div", "setpoint-rooms", ...rows)] : [heading, adjust];
+    };
+    this.openDetail(many ? "Modifier le groupe" : room.name, fields, () => {
+      for (const { p } of chosen) p.temperature = value;
+    }, {
+      expanded: many,
+      subject: () => members.map(({ p }) => p.temperature),
+      blocked: () => !chosen.size || initial === value,
+    });
   }
   schedulesOverview() {
     this.draftNotice("Brouillon · semaine standard. Les variantes actives ne sont pas affichées.");

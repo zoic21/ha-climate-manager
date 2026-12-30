@@ -66,7 +66,14 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-**Pièces** s’ouvre sur **Plannings** pour comparer les journées. Choisir **Profils** pour comparer les consignes. Pour ajouter une pièce, utiliser **+** en haut de l’une de ces deux vues. Les colonnes de température regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Les deux vues ouvrent la même fiche, avec les profils en haut, la semaine et les réglages de la pièce. La flèche de retour conserve la vue choisie. Depuis l’accueil, toucher le nom de la pièce puis la roue dentée **Réglages et planning**.
+**Pièces** s’ouvre sur **Plannings** pour comparer les journées. Choisir **Profils** pour comparer les consignes. Pour ajouter une pièce, utiliser **+** en haut de l’une de ces deux vues. Depuis l’accueil, toucher le nom de la pièce puis la roue dentée **Réglages et planning**.
+
+Dans **Pièces → Profils**, le bandeau permet de passer des tuiles aux réglages groupés.
+
+- **Tous** affiche une tuile par pièce. Toucher le nom pour ouvrir la fiche complète ou une température pour régler uniquement cette consigne. Après modification, toucher **Valider**.
+- Choisir un profil, par exemple **Nuit**, pour regrouper les pièces par température. Seules les pièces ayant un profil de ce nom apparaissent. Toucher une pièce pour modifier sa consigne seule, ou le crayon du groupe pour en modifier plusieurs. Décocher les pièces à exclure, vérifier les températures avant et après, puis toucher **Appliquer**.
+
+Les consignes modifiées restent dans le brouillon jusqu’au clic sur **Enregistrer**. Les autres profils, les icônes, les couleurs et les horaires sont conservés.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
@@ -82,7 +89,7 @@ Toucher la tuile du profil pour modifier la consigne par pas de 0,5 °C ou renom
 
 Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence de règle applicable ou de forçage, Climate Manager laisse le thermostat en l’état. La tuile reste en Auto et affiche **Consigne inchangée** avec la valeur relevée sur la vanne.
 
-Dans **Pièces → Profils**, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi. Le volet en donne un aperçu avant validation. Les profils existants restent utilisables sans intervention. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
+Dans la fiche de la pièce, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi. Le volet en donne un aperçu avant validation. Les profils existants restent utilisables sans intervention. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
 
 Si huit pièces ont un profil « Éco », toucher **Appliquer aux 7 autres pièces**, puis **Valider** et **Enregistrer**. La copie concerne uniquement l’icône et la couleur. Chaque pièce garde sa consigne. Les majuscules sont ignorées et les accents comptent. La copie est ponctuelle et ne crée aucun profil manquant.
 

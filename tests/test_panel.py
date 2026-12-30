@@ -401,6 +401,129 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("webkit", 390), ("chromium", 1280)])
+async def test_profile_setpoints(climate_server, monkeypatch, tmp_path, engine, width):
+    """Match by name and temperature, then stage only checked rooms until Save."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass) + [make_room(7)]
+    for room in rooms:
+        room["profiles"]["night"]["temperature"] = 18
+        room["profiles"]["holidays"] = {
+            "name": "Vacances",
+            "temperature": 16,
+            "tolerance": 0,
+        }
+    rooms[0]["profiles"]["night"]["temperature"] = 20
+    rooms[1]["profiles"]["night"]["temperature"] = 19.5
+    rooms[2]["name"] = "Chambre principale"
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    original = deepcopy(manager.config)
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 874},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+            locale="fr-FR",
+        )
+        page.set_default_timeout(10000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url, path="/rooms")
+        await panel.locator(".modes").get_by_role("button", name="Profils").click()
+        view = panel.locator(".profiles-view")
+        palette = view.locator(".profile-filters")
+        tiles = view.locator(".profile-room")
+        drawer = panel.locator(".drawer")
+        lower = drawer.get_by_role("button", name="Baisser de 0,5 °C")
+        validate = drawer.get_by_role("button", name="Valider", exact=True)
+        save = panel.get_by_role("button", name="Enregistrer", exact=True)
+        await expect(tiles).to_have_count(8)
+        await expect(tiles.first.locator(".profile-values button")).to_have_count(5)
+        await fits(panel, editing=False)
+        await page.screenshot(path=tmp_path / "profiles.png")
+        await palette.get_by_role("button", name="Nuit").click()
+        groups = view.locator(".profile-group")
+        await expect(groups).to_have_count(3)
+        await expect(groups.first.locator(".room-name")).to_have_count(6)
+        await expect(groups.first).to_contain_text("18 °C")
+        await page.screenshot(path=tmp_path / "groups.png")
+        await groups.first.locator(".group-level").click()
+        await expect(drawer.locator("input:checked")).to_have_count(6)
+        apply = drawer.locator(".drawer-actions ha-button")
+        await expect(apply.get_by_role("button")).to_be_disabled()
+        await lower.click()
+        await expect(apply).to_have_text("Appliquer à 6 pièces")
+        await drawer.get_by_role("checkbox", name="Bureau 7").uncheck()
+        await expect(apply).to_have_text("Appliquer à 5 pièces")
+        await expect(drawer.locator("label.updated")).to_have_count(5)
+        await fits(panel)
+        await page.screenshot(path=tmp_path / "batch.png")
+        await apply.click()
+        await expect(groups).to_have_count(4)
+        await expect(groups.first).to_contain_text("17,5 °C")
+        await expect(save).to_be_visible()
+        assert manager.config == original
+        expected = deepcopy(original)
+        for room in expected["rooms"][2:7]:
+            room["profiles"]["night"]["temperature"] = 17.5
+        assert await panel.evaluate("el => el.config") == expected
+
+        # A room link in a group edits just that member. Closing discards its changes.
+        await groups.first.locator(".room-name").first.click()
+        await lower.click()
+        await expect(validate).to_be_enabled()
+        await drawer.get_by_role("button", name="Fermer").click()
+        await palette.get_by_role("button", name="Tous").click()
+        await tiles.first.get_by_role("button", name=re.compile("Nuit")).click()
+        await lower.click()
+        await validate.click()
+        expected["rooms"][0]["profiles"]["night"]["temperature"] = 19.5
+        assert manager.config == original
+        await save.click()
+        await expect(save).to_be_hidden()
+        assert manager.config == expected
+
+        # Reopened configuration with different local IDs, a missing profile,
+        # an unrelated name using the old ID and two identical custom icons.
+        changed = deepcopy(expected)
+        other = changed["rooms"][3]["profiles"]
+        other["evening"] = dict(
+            other.pop("night"), name="NUIT", icon="mdi:book", color="#8822bb"
+        )
+        other["night"] = dict(other["evening"], name="Lecture du soir")
+        del changed["rooms"][4]["profiles"]["night"]
+        await manager.replace(manager.revision, changed)
+        await expect(panel).to_have_js_property("revision", manager.revision)
+        await expect(tiles.nth(3)).to_contain_text("Lecture du soir")
+        await palette.get_by_role("button", name="Nuit").click()
+        await expect(view.locator(".group-list .room-name")).to_have_count(7)
+        await expect(groups.first.locator(".room-name")).to_have_count(4)
+        await groups.first.locator(".group-level").click()
+        await lower.click()
+        boxes = drawer.get_by_role("checkbox")
+        for box in await boxes.all():
+            await box.uncheck()
+        await expect(apply.get_by_role("button")).to_be_disabled()
+        await boxes.nth(1).check()
+        await expect(apply).to_have_text("Appliquer à 1 pièce")
+        await apply.click()
+        await save.click()
+        await expect(save).to_be_hidden()
+        other["evening"]["temperature"] = 17
+        assert manager.config == changed
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("webkit", 320), ("chromium", 1280)])
 async def test_copy_profile_style(climate_server, monkeypatch, tmp_path, engine, width):
     """Only copy the style of same-name profiles, even if the source hasn't changed."""
@@ -1603,12 +1726,12 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width, tmp_
         await panel.locator(".modes").get_by_role("button", name="Profils").click()
         profiles = panel.locator(".profiles-view")
         await expect(profiles.locator(".advance")).to_have_count(0)
-        await expect(profiles.locator(".comparison-row").nth(2)).to_contain_text("16°")
+        await expect(profiles.locator(".profile-room").nth(2)).to_contain_text("16°")
         await expect(profiles.get_by_text("Avance", exact=True)).to_have_count(0)
         await expect(panel.get_by_text("Profils par pièce")).to_have_count(0)
         await fits(panel, editing=False)
         # A save in another session can reorder or remove the selected room.
-        await profiles.locator(".comparison-row").first.click()
+        await profiles.locator(".profile-room .room-name").first.click()
         await expect(page).to_have_url(url + "/climate-manager/rooms/room_0")
         await manager.replace(
             manager.revision, {**manager.config, "rooms": rooms[::-1]}
@@ -1978,7 +2101,11 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                         el.parentElement.getBoundingClientRect().right + 1;
                 }""")
             index = 3 if tab == "rooms" else 2
-            await panel.locator(".comparison-row .room-name").nth(index).click()
+            await (
+                panel.locator(".comparison-row .room-name, .profile-room .room-name")
+                .nth(index)
+                .click()
+            )
             picker = panel.locator(".sheet-picker ha-button")
             await expect(picker).to_have_text(rooms[index]["name"])
             for width in (402, 390, 320):
