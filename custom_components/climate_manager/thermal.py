@@ -688,6 +688,16 @@ class RoomModel:
             "lag": _median(peaks, "lag"),
             "overshoot": _median(peaks, "overshoot"),
             "current": current,
+            "reading": (
+                {
+                    "air": point.air,
+                    "target": point.target,
+                    "heating": point.heating,
+                    "time": point.observed,
+                }
+                if point
+                else None
+            ),
             "holding": holding,
             "started": heating.start.time if heating else None,
             "live_heat": heating.live(point) if rising else None,

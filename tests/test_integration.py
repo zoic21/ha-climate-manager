@@ -134,6 +134,7 @@ async def test_household_analysis_permissions(climate_server):
     )
     result = await request(hass, "get", user=user)
     assert result["rooms"][0]["decision_sensor"] == source
+    assert result["rooms"][0]["contacts"] == office["contacts"]
     assert "config" not in result and "analysis" not in result
     events = {}
     connection = SimpleNamespace(
@@ -163,10 +164,9 @@ async def test_household_analysis_permissions(climate_server):
             await hass.async_block_till_done()
             assert events == {1: {}, 2: {}, 3: {}}
             if entity == "binary_sensor.window":
-                assert (
-                    "decision_sensor"
-                    not in (await request(hass, "get", user=user))["rooms"][0]
-                )
+                filtered = (await request(hass, "get", user=user))["rooms"][0]
+                assert "decision_sensor" not in filtered
+                assert "contacts" not in filtered
             readable.add(entity)
             manager.learning.changed()
             await hass.async_block_till_done()

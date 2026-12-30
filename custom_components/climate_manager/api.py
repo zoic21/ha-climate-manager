@@ -98,6 +98,9 @@ def _panel_state(manager, user, *, live=False):
             allowed(entity, POLICY_READ) for entity in room["contacts"]
         )
         if contacts_visible:
+            # A partial list could incorrectly report that all openings are closed.
+            if room["contacts"]:
+                card["contacts"] = room["contacts"]
             sensor = registry.async_get_entity_id(
                 "sensor", DOMAIN, f"{device_key(manager.entry_id, key)}:source"
             )

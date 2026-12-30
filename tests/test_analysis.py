@@ -32,6 +32,9 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
     rooms = setup_rooms(hass)
     room = dict(rooms[0], name="Chambre principale", rules=[])
     living = dict(rooms[1], name="Séjour", rules=[])
+    living["contacts"] = [f"binary_sensor.window_{i}" for i in range(4)]
+    for i, entity in enumerate(living["contacts"]):
+        hass.states.async_set(entity, "off", {"friendly_name": f"Baie vitrée {i}"})
     living["profiles"]["home"]["temperature"] = 20.5
     hass.states.async_set(
         living["climate"],
@@ -166,12 +169,21 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
         await expect(info).to_contain_text("20 °C")
         await expect(info).to_contain_text("Consigne relevée")
         await page.screenshot(path=tmp_path / "living.png")
+        openings = detail.get_by_role("button", name=re.compile("Ouvrants"))
+        await expect(openings).to_have_text("4 fermés")
+        await openings.click()
+        await expect(detail.locator(".contact-list .row")).to_have_count(4)
+        await expect(detail.locator(".contact-list")).to_contain_text("Baie vitrée 3")
+        await openings.click()
+        await expect(detail.locator(".contact-list")).to_be_hidden()
         if width < 600:
             # Keep the room, selection and permissions when rotating a tablet.
             await page.set_viewport_size({"width": 1180, "height": 820})
             await expect(panel.locator("ha-card.drawer.room-detail")).to_be_visible()
             await expect(info).to_contain_text("00:00 – 08:48")
-            await expect(detail.locator(".room-actions ha-button")).to_have_text(
+            await expect(openings).to_have_text("4 fermés")
+            await expect(detail.locator(".room-tools ha-icon-button")).to_have_count(0)
+            await expect(detail.locator(".day-tools ha-button")).to_have_text(
                 ["Analyse"]
             )
             await page.screenshot(path=tmp_path / "tablet.png")
@@ -646,6 +658,13 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
             ),
             timestamp=(start + timedelta(minutes=minute)).timestamp(),
         )
+        if 600 <= minute < 630:
+            # A burst of changes shorter than a pixel used to paint a solid block.
+            heating = hass.states.get(climate).attributes
+            for second in range(1, 600, 30):
+                stamp = (start + timedelta(minutes=minute, seconds=second)).timestamp()
+                hass.states.async_set(climate, "unavailable", timestamp=stamp)
+                hass.states.async_set(climate, "heat", heating, timestamp=stamp + 0.72)
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
     model = manager.learning.models[room["id"]]
@@ -681,6 +700,11 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
             "00:00 – 08:48 · Nuit · 19,5 °C"
         )
         await expect(panel.locator(".change")).to_have_text("08:48 · +1 °C")
+        # 310 minutes minus 60 interruptions of 720 ms, rounded only for display.
+        await expect(
+            panel.get_by_role("button", name="Chauffe · 5 h 09")
+        ).to_be_visible()
+        await expect(panel.locator(".wave .unknown")).to_have_count(60)
         await chart.locator("canvas").first.wait_for()
         for width, height in sizes:
             await page.set_viewport_size({"width": width, "height": height})
@@ -695,6 +719,11 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
             await page.screenshot(path=tmp_path / f"analysis-{width}.png")
             await fits(panel, editing=False)
             await expect(panel.locator(".wave .heating").first).to_be_visible()
+            assert await panel.locator(".wave i").evaluate_all("""strokes => {
+                const boxes = strokes.map(s => s.getBoundingClientRect());
+                return boxes.length > 10 && boxes.every((box, i) =>
+                    i === 0 || box.left > boxes[i - 1].right + 0.5);
+            }""")
             assert await panel.locator(".keys").evaluate(
                 "el => [...el.children].every(n => n.scrollWidth <= n.clientWidth + 1)"
             )

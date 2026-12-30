@@ -8,7 +8,7 @@ Dans **Pièces → Plannings**, sélectionner un jour pour comparer toutes les p
 
 Les plages affichent le nom du profil et sa température, par exemple **Confort · 20,5°**. Quand la place manque, seule la température apparaît. Les plages les plus courtes gardent leur couleur. Sur ordinateur, survoler une plage pour lire ses horaires, son profil et sa température.
 
-Sélectionner une ligne pour ouvrir la fiche de la pièce. La flèche de retour ramène à la comparaison sur le jour affiché. Depuis l’accueil, le bouton **Planning** du thermostat ouvre directement la journée en cours.
+Sélectionner une ligne pour ouvrir la fiche de la pièce. La flèche de retour ramène à la comparaison sur le jour affiché. Depuis l’accueil, la roue dentée du thermostat ouvre cette même fiche sur le planning actif. Sélectionner la journée à modifier.
 
 Dans la fiche, toucher un profil pour régler sa consigne. Après **Valider**, la semaine reflète le changement. Toucher une ligne de la semaine pour ouvrir le volet des créneaux. Un créneau qui couvre toute la journée s’ouvre directement.
 

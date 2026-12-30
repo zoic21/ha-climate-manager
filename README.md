@@ -66,7 +66,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 ### Modifier une pièce
 
-**Pièces** s’ouvre sur **Plannings** pour comparer les journées. Choisir **Profils** pour comparer les consignes. Pour ajouter une pièce, utiliser **+** en haut de l’une de ces deux vues. Les colonnes de température regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Les deux vues ouvrent la même fiche, avec les profils en haut, la semaine et les réglages de la pièce. La flèche de retour conserve la vue choisie. Depuis l’accueil, toucher le nom de la pièce puis **Réglages**.
+**Pièces** s’ouvre sur **Plannings** pour comparer les journées. Choisir **Profils** pour comparer les consignes. Pour ajouter une pièce, utiliser **+** en haut de l’une de ces deux vues. Les colonnes de température regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Les deux vues ouvrent la même fiche, avec les profils en haut, la semaine et les réglages de la pièce. La flèche de retour conserve la vue choisie. Depuis l’accueil, toucher le nom de la pièce puis la roue dentée **Réglages et planning**.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
@@ -161,7 +161,9 @@ Dans le **Planning** d’une pièce, **Diviser** permet de choisir tout de suite
 
 Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. Toucher le nom d’une pièce ou le bas de sa tuile ouvre sa fiche. Sur grand écran, elle s’ouvre dans le même volet redimensionnable à droite que les réglages. Sur écran étroit, la fiche native de Home Assistant s’ouvre en bas de l’écran et se ferme en glissant vers le bas.
 
-Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. Le bouton en haut à droite permet de passer d’**Auto** à **Manuel**. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne. **Analyse** ouvre les courbes de cette pièce. Les administrateurs peuvent aussi ouvrir **Réglages** et **Planning**.
+Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. L’interrupteur permet de passer d’**Auto** à **Manuel**. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne. **Analyse** ouvre les courbes de cette pièce, même sans frise. Pour les administrateurs, la roue dentée ouvre la fiche réunissant réglages et planning.
+
+À côté des mesures, toucher le bilan des ouvrants pour consulter chaque contact. Il indique le dernier état reçu de Home Assistant, même en mode manuel ou pendant le délai avant la suspension du chauffage. Un contact indisponible est signalé séparément. Le bilan apparaît si des contacts sont configurés et si le compte peut tous les lire.
 
 Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
@@ -287,7 +289,7 @@ Les administrateurs peuvent ouvrir **Voir les règles** et déplier une règle p
 
 Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel**, sur une plage libre sans consigne ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
 
-Les traits orange et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Les points gris indiquent le repos et les hachures une période sans données. La hauteur des traits est décorative. Toucher **Humidité** pour afficher sa courbe sous la température, avec sa propre échelle en pourcentage.
+Les traits orange et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Les points gris indiquent le repos et les hachures une période sans données. La hauteur des traits est décorative. Leur espacement dépend de la largeur du graphique. Le cumul conserve les durées exactes, même pour les interruptions trop courtes pour être visibles. Toucher **Humidité** pour afficher sa courbe sous la température, avec sa propre échelle en pourcentage.
 
 Les graphiques utilisent en priorité les capteurs choisis dans **Mesures** ou détectés sur le même appareil. Sans capteur dédié, la température provient du thermostat et l’humidité de l’unique sonde d’humidité liée aux conditions de la pièce ou de `current_humidity`. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
@@ -297,7 +299,7 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Aucun cycle de test n’est lancé.
 
-Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Les sections **Chauffe**, **Refroidissement** et **Inertie** sont repliées par défaut et s’ouvrent indépendamment. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
+Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Lorsque le thermostat signale encore une chauffe au-dessus de la consigne, la carte indique le dépassement. La prévision de retour peut apparaître une fois le thermostat au repos. Touchez **Chauffe**, **Refroidissement** ou **Inertie** pour afficher le détail sous les trois boutons. Touchez le même bouton pour refermer le détail. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
 
 La pièce passe de **En attente** à **En apprentissage** dès le premier cycle mesuré. Pour afficher **Apprentissage terminé**, il faut au moins cinq cycles distincts avec une hausse dans les derniers 0,5 °C sous la consigne. La vitesse médiane de cette tranche et celle de l’ensemble des cycles doivent être positives. Les stagnations et les baisses restent visibles et entrent dans le calcul des médianes. Le compteur d’**Analyse** suit les mêmes critères. Une baisse de confiance seule ne remet pas en cause l’apprentissage.
 
