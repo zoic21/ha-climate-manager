@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.3.0-dev.25
+
+**Les profils et le planning dans la même fiche**
+
+- Dans **Pièces**, choisissez **Profils** ou **Plannings** pour comparer les pièces. Les deux vues ouvrent la même fiche. Les anciens liens vers les plannings restent utilisables.
+- Touchez un profil pour modifier sa consigne, son icône ou sa couleur dans le volet. Après validation, les créneaux concernés affichent la nouvelle valeur. **Enregistrer** applique le brouillon de la pièce et du planning en une fois.
+- Touchez une journée pour modifier ses créneaux. Les variantes et les copies de journée ou de semaine utilisent aussi le volet.
+- Sur écran étroit, les jours consécutifs identiques sont regroupés. Le volet précise les jours que vous modifiez ensemble. Utilisez **Voir les 7 jours** pour modifier un seul jour.
+
 ## 1.3.0-dev.24
 
 **Une chronologie pour comprendre le chauffage de chaque pièce**

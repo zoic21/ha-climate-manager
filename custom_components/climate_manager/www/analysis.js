@@ -680,7 +680,7 @@ function showHeating(panel, host, signal, ui) {
   });
   const open = (i) => {
     panel.historyDate = null;
-    panel.navigate(3, i);
+    panel.navigate(2, i);
   };
   const periods = [6, 24, 168].map((n) => {
     const control = button(n === 168 ? "7 j" : n + " h", () => {
@@ -1137,7 +1137,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   next.disabled = live;
   const rooms = panel.saved.rooms.flatMap((r) => {
     const i = panel.config.rooms.findIndex((item) => item.id === r.id);
-    return i < 0 ? [] : [[r.name, () => panel.navigate(3, i), roomIcon(panel.ha, r)]];
+    return i < 0 ? [] : [[r.name, () => panel.navigate(2, i), roomIcon(panel.ha, r)]];
   });
   const dayLabel = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.zone, day: "numeric", month: "short", year: "numeric",

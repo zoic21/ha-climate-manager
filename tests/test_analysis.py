@@ -336,7 +336,7 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(panel.locator(".sheet-picker ha-button")).to_have_text("Bureau 1")
         await panel.get_by_role("button", name="Toutes les pièces", exact=True).click()
         await expect(profiles).to_have_count(len(rooms))
-        await nav.locator('a[href="/climate-manager/schedules"]').click()
+        await panel.locator(".modes").get_by_role("button", name="Plannings").click()
         await panel.get_by_role("button", name="Lundi", exact=True).click()
         schedules = panel.locator(".schedules-view .comparison-row")
         await expect(schedules).to_have_count(len(rooms))
@@ -344,9 +344,10 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await fits(panel, editing=False)
         await schedules.nth(2).click()
         await expect(panel.locator(".sheet-picker ha-button")).to_have_text("Bureau 2")
-        await expect(panel.locator(".schedule .sheet-title h2").last).to_have_text(
-            "Lundi"
-        )
+        await expect(
+            panel.locator(".week .selected").get_by_role("button")
+        ).to_have_accessible_name(re.compile("^Lundi"))
+        await expect(panel.locator(".profile").first).to_be_visible()
         await panel.get_by_role("button", name="Toutes les pièces", exact=True).click()
         await expect(panel.locator(".schedules-view .selected")).to_have_text("Lun")
         assert not streams()

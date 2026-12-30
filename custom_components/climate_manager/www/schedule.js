@@ -3,6 +3,19 @@ export const clock = (n) => [Math.floor(n / 60), n % 60].map((v) => String(v).pa
 export const intervalLabel = (s) => clock(s.start) + " – " + clock(s.end);
 export const profileKey = (name) => name.toLocaleLowerCase("fr");
 
+// Equal temperatures can still refer to different profiles or fixed targets.
+export function dayGroups(week, grouped) {
+  const groups = [];
+  week.forEach((slots, day) => {
+    const previous = week[day - 1];
+    if (grouped && previous?.length === slots.length && slots.every((s, i) =>
+      s.start === previous[i].start && s.end === previous[i].end && s.target === previous[i].target))
+      groups.at(-1).push(day);
+    else groups.push([day]);
+  });
+  return groups;
+}
+
 // Visual gaps must never become explicit slots for schedule.internal.
 export function dayIntervals(slots) {
   const result = [];

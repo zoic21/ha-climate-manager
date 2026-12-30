@@ -52,7 +52,7 @@ Tous les comptes, y compris ceux en lecture seule, ont accès à **Analyse** pou
 
 Pour les comptes non administrateurs, la flèche en haut à gauche de **Vue d’ensemble** et d’**Analyse** permet de revenir à la page précédente de Home Assistant. Les administrateurs conservent le menu habituel.
 
-Les onglets **Pièces**, **Plannings** et **Configuration**, le détail des conditions des règles, les opérations sur le fichier YAML et les boutons **Recalculer** et **Réinitialiser** restent réservés aux administrateurs.
+Les onglets **Pièces** et **Configuration**, le détail des conditions des règles, les opérations sur le fichier YAML et les boutons **Recalculer** et **Réinitialiser** restent réservés aux administrateurs.
 
 ## Configurer une première pièce
 
@@ -60,13 +60,13 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 1. Choisir les profils et les horaires souhaités pour la première pièce. Aucune entité de mode maison n’est nécessaire.
 2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
-3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et valider. Faire de même pour **Éco** à 18 °C. Ouvrir **Planning** avec l’icône du calendrier, choisir un jour puis **Ajouter un créneau**. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
+3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et valider. Faire de même pour **Éco** à 18 °C. Juste en dessous, dans **Planning**, choisir un jour puis **Ajouter un créneau**. Si les jours sont regroupés, toucher **Voir les 7 jours** pour ne modifier qu’un jour. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
 4. Dans **Vue d’ensemble**, sans règle active et fenêtres fermées, vérifier la consigne calculée. À 7 h, le thermostat reçoit 20,5 °C. À 9 h, il conserve cette consigne si la plage suivante est libre. Pour passer à 18 °C à 9 h, créer un créneau **Éco** à partir de cette heure.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat.
 
 ### Modifier une pièce
 
-Dans **Pièces**, les colonnes regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Sélectionner la ligne d’une pièce pour ouvrir sa fiche. Depuis l’accueil, toucher le nom de la pièce puis **Réglages**.
+Dans **Pièces**, choisir **Profils** pour comparer les consignes ou **Plannings** pour comparer les journées. Les colonnes de température regroupent les profils de même nom. Un tiret indique un profil absent de la pièce. Les deux vues ouvrent la même fiche, avec les profils en haut, la semaine et les réglages de la pièce. La flèche de retour conserve la vue choisie. Depuis l’accueil, toucher le nom de la pièce puis **Réglages**.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
@@ -74,11 +74,11 @@ Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse
 
 Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire glisser pour ajuster la largeur ou le sélectionner avec **Tab** et utiliser les flèches **←** et **→**. Un double-clic rétablit la largeur initiale. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
-Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Le bouton **+** de chaque rubrique crée un profil ou une règle. Dans **Règles**, sélectionner une ligne pour modifier les conditions. Déplier **Consigne** pour choisir un profil ou une température fixe. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
+Dans la fiche, sélectionner le nom de la pièce pour en changer. Le menu **⋮** permet d’ajouter, de modifier ou de supprimer une pièce. Utiliser **+** à côté de **Profils** pour créer un profil. Déplier **Règles** pour ajouter une règle ou sélectionner une ligne et modifier les conditions. Déplier **Consigne** pour choisir un profil ou une température fixe. Le menu **⋮** à côté de **Conditions** donne accès au planning de la pièce et à l’éditeur JSON.
 
-Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Sous chaque nom, la fiche indique les créneaux, règles locales et règles communes qui utilisent ce profil.
+Chaque nouvelle pièce propose **Confort** et **Éco**. Créez librement d’autres profils. Le volet de chaque profil indique les créneaux, règles locales et règles communes qui l’utilisent.
 
-Toucher la ligne pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans les plannings et les règles communes ou locales, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
+Toucher la tuile du profil pour modifier la consigne par pas de 0,5 °C ou renommer le profil. Un renommage conserve les créneaux, les règles, le forçage et l’identifiant de l’entité de température. Pour retirer un profil, remplacer ses références dans les plannings et les règles communes ou locales, puis toucher **Supprimer** en bas du volet. Cliquer sur **Enregistrer** dans la fiche pour appliquer la suppression.
 
 Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence de règle applicable ou de forçage, Climate Manager laisse le thermostat en l’état. La tuile reste en Auto et affiche **Consigne inchangée** avec la valeur relevée sur la vanne.
 
@@ -155,7 +155,7 @@ Une règle de minimum à 19 °C relève une cible à 18 °C et laisse inchangée
 
 Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, créer deux créneaux séparés à minuit. Choisir un profil pour propager ensuite les changements de sa température à tous les créneaux qui le référencent. Une température fixe reste indépendante. Consulter les [exemples de variantes et de règles](docs/plannings.md) pour gérer le télétravail, une absence ou un seuil d’humidité.
 
-Dans **Plannings**, **Diviser** permet de choisir tout de suite la consigne de la seconde plage. Pour décaler la limite entre deux créneaux qui se touchent, ajuster la fin du premier et activer **Ajuster aussi le début du créneau suivant**. Avant une copie de semaine, la liste des profils à créer dans la pièce de destination apparaît si nécessaire.
+Dans le **Planning** d’une pièce, **Diviser** permet de choisir tout de suite la consigne de la seconde plage. Pour décaler la limite entre deux créneaux qui se touchent, ajuster la fin du premier et activer **Ajuster aussi le début du créneau suivant**. Avant une copie de semaine, la liste des profils à créer dans la pièce de destination apparaît si nécessaire.
 
 ### Après la mise en service
 

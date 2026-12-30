@@ -4,19 +4,23 @@ Le planning indique le profil ou la température à appliquer chaque jour. Une *
 
 ## Construire la semaine
 
-Dans **Plannings**, sélectionner un jour pour comparer toutes les pièces sur le même axe de 0 à 24 h. Aujourd’hui, le repère suit l’heure de Home Assistant et chaque ligne reprend le planning actif de la pièce. Pour les autres jours ou en présence d’un brouillon, la vue affiche le planning standard. Les conditions des variantes sont évaluées en temps réel.
+Dans **Pièces → Plannings**, sélectionner un jour pour comparer toutes les pièces sur le même axe de 0 à 24 h. Aujourd’hui, le repère suit l’heure de Home Assistant et chaque ligne reprend le planning actif de la pièce. Pour les autres jours ou en présence d’un brouillon, la vue affiche le planning standard. Les conditions des variantes sont évaluées en temps réel.
 
 Les plages affichent le nom du profil et sa température, par exemple **Confort · 20,5°**. Quand la place manque, seule la température apparaît. Les plages les plus courtes gardent leur couleur. Sur ordinateur, survoler une plage pour lire ses horaires, son profil et sa température.
 
-Sélectionner une ligne pour ouvrir le planning de cette pièce sur le jour affiché. La flèche de retour ramène à la comparaison. Depuis l’accueil, le bouton **Planning** de la pièce ouvre directement sa journée. Sur ordinateur, sélectionner une ligne de la semaine pour afficher les créneaux à droite. Sur mobile, toucher un jour ou ouvrir **Voir la semaine**.
+Sélectionner une ligne pour ouvrir la fiche de la pièce. La flèche de retour ramène à la comparaison sur le jour affiché. Depuis l’accueil, le bouton **Planning** du thermostat ouvre directement la journée en cours.
+
+Dans la fiche, toucher un profil pour régler sa consigne. Après **Valider**, la semaine reflète le changement. Toucher une ligne de la semaine pour ouvrir le volet des créneaux. Un créneau qui couvre toute la journée s’ouvre directement.
+
+**Regrouper les jours** réunit les jours consécutifs qui ont les mêmes horaires et les mêmes profils ou températures fixes. Sur écran étroit, ce regroupement est actif par défaut. Le volet indique les jours concernés. Une modification s’applique à tout le groupe. Pour modifier un seul jour, choisir **Voir les 7 jours** avant d’ouvrir le volet. Sur mobile, la commande s’affiche sous la forme **7 jours** ou d’une double flèche.
 
 Les plages hachurées sont libres. Si aucune règle ni aucun profil forcé ne donne de consigne, Climate Manager laisse la vanne en l’état. Pour passer de Confort à Éco à 9 h, prévoir un créneau Éco dès 9 h. La protection des ouvrants reste active en Auto.
 
-- Toucher une plage libre ou utiliser **+** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
-- Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation et le profil ou la température fixe de la seconde plage. Celle-ci reprend par défaut la consigne du créneau initial. Si la journée est complète, **+** propose directement de diviser un créneau.
+- Toucher une plage libre ou utiliser **Ajouter un créneau** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et **Valider**. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
+- Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation et le profil ou la température fixe de la seconde plage. Celle-ci reprend par défaut la consigne du créneau initial.
 - Pour décaler la limite commune de deux créneaux, ouvrir le premier, modifier **Fin** et activer **Ajuster aussi le début du créneau suivant**. On peut aussi modifier **Début** depuis le second et ajuster la fin du précédent. Vérifier les deux plages avant de valider. Cette option est disponible uniquement si les créneaux se touchent.
-- **Copier** remplace les créneaux des jours sélectionnés. Choisir les jours un par un ou utiliser **Lun. – ven.** ou **Week-end**, puis confirmer.
-- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. La copie retrouve les profils par leur nom dans la pièce de destination et conserve leurs températures locales. Les créneaux à température fixe reprennent la valeur de la semaine source, même si la destination avait une autre température. Si des profils manquent, la fenêtre les liste et bloque la copie. Créer ces profils dans la pièce de destination ou choisir une autre source.
+- **Copier la journée** remplace les créneaux des jours sélectionnés. Choisir les jours un par un ou utiliser **Lun. – ven.** ou **Week-end**, puis confirmer.
+- Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. La copie retrouve les profils par leur nom dans la pièce de destination et conserve leurs températures locales. Les créneaux à température fixe reprennent la valeur de la semaine source, même si la destination avait une autre température. Si des profils manquent, le volet les liste et bloque la copie. Créer ces profils dans la pièce de destination ou choisir une autre source.
 
 Les copies sont indépendantes. **Valider** met à jour le brouillon. **Enregistrer** applique les modifications. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
 
@@ -76,7 +80,7 @@ Une condition peut dépendre d’un état maintenu pendant une durée fixe, du s
 
 ## Exemple de variante pour le télétravail
 
-1. Dans **Plannings**, sélectionner la semaine à utiliser comme point de départ. Dans le menu du planning, choisir **Ajouter une variante** et lui donner le nom « Télétravail ».
+1. Dans la fiche de la pièce, sous **Planning**, sélectionner la semaine à utiliser comme point de départ. Dans le menu du planning, choisir **Ajouter une variante** et lui donner le nom « Télétravail ».
 2. Cliquer sur **Éditeur JSON**, puis coller la liste suivante en adaptant l’identifiant du sélecteur.
 3. Cliquer sur **Valider** pour créer la variante. Ajouter ou modifier un créneau Confort aux heures de travail, puis valider et enregistrer. Vérifier le changement de planning dans **Analyse**.
 
@@ -91,7 +95,7 @@ La première variante dont toutes les conditions sont réunies remplace la semai
 
 ## Exemple de minimum pendant le séchage
 
-Dans **Pièces**, utiliser le bouton **+** de **Règles** et nommer la règle « Séchage ». Dans **Conditions → ⋮ → Éditeur JSON**, saisir la liste suivante.
+Dans la fiche de la pièce, ouvrir **Règles → Ajouter une règle** et nommer la règle « Séchage ». Dans **Conditions → ⋮ → Éditeur JSON**, saisir la liste suivante.
 
 ```json
 [
