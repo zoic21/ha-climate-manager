@@ -1,5 +1,12 @@
 # Climate Manager
 
+## 1.3.0-dev.23
+
+**Copie de l’apparence des profils et retour dans Home Assistant**
+
+- Dans **Pièces → Profils**, choisissez une icône et une couleur, puis touchez **Appliquer aux autres pièces**. Le bouton indique combien de pièces ont un profil du même nom. Chaque pièce garde sa consigne. Vous pouvez annuler la copie avant de toucher **Valider**, puis **Enregistrer**.
+- Pour les comptes non administrateurs, la flèche de retour de Home Assistant est de nouveau disponible en haut à gauche de **Vue d’ensemble** et d’**Analyse**, y compris sur tablette.
+
 ## 1.3.0-dev.22
 
 **La consigne relevée et le planning sur une même frise**
