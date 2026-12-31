@@ -1,5 +1,26 @@
 # Climate Manager
 
+## 1.3.0
+
+**Avant la mise à jour**
+
+- **Depuis la 1.2.x**, faites une sauvegarde complète de Home Assistant. Installez d’abord la [1.3.0-dev.2](https://github.com/zoic21/ha-climate-manager/releases/tag/1.3.0-dev.2), puis redémarrez Home Assistant pour convertir les modes maison en règles communes. Vérifiez les règles dans **Configuration** avant d’installer la 1.3.0. La 1.3.0 ne lit pas directement le stockage de la 1.2 ni ses fichiers YAML v3.
+- **Depuis une préversion 1.3.0**, passez directement à la version stable.
+- Après installation, redémarrez Home Assistant, actualisez le panneau et conservez un nouvel export YAML. L’export utilise le format v7. L’import accepte les versions 4 à 7.
+
+**Planning, règles et vacances**
+
+- Créez des profils personnalisés et des règles communes à plusieurs pièces avec des exceptions. Les règles propres à chaque pièce restent prioritaires sur les règles communes.
+- Les règles démarrent immédiatement et peuvent rester actives pendant une durée minimale. Vérifiez celles qui utilisaient un délai de déclenchement. Hors créneau, sans règle ni dérogation, Climate Manager laisse la vanne en l’état au lieu d’appliquer un profil de repli.
+- Le mode vacances peut anticiper le retour automatiquement ou avec une avance fixe. Il permet de reprendre le planning même si la maison est encore en mode Absent.
+
+**Utilisation quotidienne**
+
+- L’accueil affiche la température mesurée en bas à droite. Touchez le nom d’une pièce pour retrouver l’humidité, les commandes et la frise du jour.
+- Dans **Pièces**, comparez les plannings et ajustez les consignes par pièce ou par groupe. Dans **Analyse**, sélectionnez une heure sur le graphique pour comprendre la consigne appliquée.
+- Les onglets, les cartes et les volets suivent le thème clair ou sombre de Home Assistant et les réglages du thème Signature. Les modifications conservent la position de défilement.
+- Les envois aux vannes sont échelonnés. Une vanne qui se reconnecte en mode Auto retrouve la consigne du moment. L’attribut `error_code` signale une commande non confirmée avec la valeur `command_unconfirmed`.
+
 ## 1.3.0-dev.31
 
 **L’orange de Climate Manager en thème clair et sombre**

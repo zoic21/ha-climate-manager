@@ -24,9 +24,13 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. L’adresse des scripts du panneau change avec la version de l’intégration ou le contenu de l’un des scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
-### Mise à jour de la branche dev
+### Passer à la version 1.3.0
 
-Si vous utilisez encore la 1.2, installez d’abord la **1.3.0-dev.2** et redémarrez Home Assistant pour convertir les modes maison en règles communes. Le stockage de la 1.2 n’est plus pris en charge directement.
+**Depuis la 1.2.x, la mise à jour nécessite une étape intermédiaire.** Faites une sauvegarde complète de Home Assistant, installez la [1.3.0-dev.2](https://github.com/zoic21/ha-climate-manager/releases/tag/1.3.0-dev.2) et redémarrez Home Assistant. Vérifiez les règles créées dans **Configuration → Règles communes** avant d’installer la 1.3.0. La version stable ne lit pas directement le stockage de la 1.2 ni ses exports YAML v3.
+
+**Depuis une préversion 1.3.0**, installez directement la 1.3.0. Après l’installation, redémarrez Home Assistant, actualisez le panneau et faites un nouvel export YAML.
+
+### Changements selon la préversion installée
 
 Au premier redémarrage depuis la 1.3.0-dev.2, Climate Manager conserve une copie du fichier de pilotage dans `.storage/climate_manager.<identifiant>.v5.bak`. Le réglage de reprise Auto des règles communes disparaît. Chaque pièce suit par défaut le prochain changement de consigne automatique. Une pièce déjà en Manuel garde sa dérogation et prend comme référence la première consigne automatique connue.
 
