@@ -629,6 +629,9 @@ const style = `
 :host{
  display:block;height:100dvh;color:var(--primary-text-color);background:var(--primary-background-color);font:inherit;
  /* Scope the accent to Climate Manager. Keep white labels readable on filled buttons. */
+ --climate-card-radius:var(--signature-card-border-radius,22px);
+ --climate-icon-radius:var(--signature-icon-border-radius,11px);
+ --climate-heat:var(--orange-color,#ff9800);
  --climate-fill:#b74900;
  --primary-color:var(--climate-fill);
  --rgb-primary-color:183,73,0;
@@ -672,6 +675,13 @@ const style = `
 .keep-scroll{position:relative}
 .keep-scroll::after{content:"";position:absolute;inset:100% 0 auto;height:var(--scroll-offset);pointer-events:none}
 main{width:min(1080px,100%);margin:auto;padding:16px 16px 24px}
+/* Shared surfaces. Dialogs and drawers keep HA's own geometry. */
+main :where(ha-card){
+ --ha-card-border-radius:var(--climate-card-radius);
+ border-radius:var(--climate-card-radius);
+ border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));
+ box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009))
+}
 main.connection{padding-top:calc(16px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)))}
 h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -687,6 +697,8 @@ main>ha-alert{display:block}
 .notice-action ha-button{flex:none}
 .notice-action ha-button::part(label){white-space:nowrap}
 .learning-form{display:grid;gap:10px}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
+ha-button:not([slot=fab]){--ha-button-border-radius:12px}
 ha-button{max-width:100%;align-self:center;--mdc-icon-size:18px}
 ha-button::part(base){height:auto;min-height:44px;padding:8px 14px;box-sizing:border-box;gap:7px}
 ha-button::part(label){min-width:0;white-space:normal;line-height:1.3;overflow-wrap:anywhere}
@@ -700,9 +712,7 @@ ha-code-editor{--code-editor-max-height:50vh}
 /* Overview. The panel can be much narrower than the window with HA's sidebar open. */
 main:has(>.room-grid){container:overview / inline-size;padding:clamp(7px,2.4vw,16px)}
 .grid.room-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(7px,2.2vw,16px);margin-bottom:0}
-ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:100%;grid-template-rows:44px 53px 32px;gap:2px;padding:2px 5px 3px;
- border-radius:var(--signature-card-border-radius,22px);border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));
- box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009));line-height:1.2}
+ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:100%;grid-template-rows:44px 53px 32px;gap:2px;padding:2px 5px 3px;line-height:1.2}
 @container overview (min-width:500px){
  ha-card.compact{grid-template-rows:54px 68px 40px;gap:6px;padding:8px 12px 6px}
 }
@@ -712,13 +722,12 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-top{gap:7px;padding-inline-end:3px}
 .room-top .room-symbol{--room-color:var(--secondary-text-color);position:relative}
 .room-top .room-symbol[data-activity=idle]{--room-color:#81909b}
-.room-top .room-symbol[data-activity=heating]{--room-color:var(--orange-color,#ff9800)}
+.room-top .room-symbol[data-activity=heating]{--room-color:var(--climate-heat)}
 .reading{appearance:none;background:none;border:0;border-radius:6px;padding:0;color:inherit;font:inherit;font-variant-numeric:inherit;text-align:start;white-space:inherit;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 .reading:enabled{cursor:pointer;touch-action:manipulation}
 .reading:disabled{opacity:1;-webkit-text-fill-color:currentColor}
-.reading:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
 .mode{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:14px}
-.mode .room-symbol{width:36px;height:36px;--mdc-icon-size:22px;border-radius:var(--signature-icon-border-radius,12px)}
+.mode .room-symbol{width:36px;height:36px;--mdc-icon-size:22px;border-radius:var(--climate-icon-radius)}
 .mode-badge{position:absolute;bottom:-4px;left:-4px;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;
  box-shadow:0 0 0 1.5px var(--card-background-color);--mdc-icon-size:13px;color:#07331f;background:#77cb90}
 .mode[aria-checked=false] .mode-badge{color:#412903;background:#ffc35c;--mdc-icon-size:12px}
@@ -738,21 +747,21 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .adjustable .reading:enabled{touch-action:pan-y pinch-zoom;-webkit-touch-callout:none}
 .setpoint strong{display:inline-block;font-size:25px;font-weight:600;letter-spacing:-.8px}
 .compact .setpoint .unit{font-size:14px;font-weight:400;color:var(--secondary-text-color);letter-spacing:-.35px}
-.setpoint ha-icon-button{position:relative;--ha-icon-button-size:44px;--mdc-icon-size:19px;flex:none;touch-action:manipulation;color:var(--secondary-text-color)}
+.setpoint ha-icon-button{position:relative;--ha-icon-button-size:44px;--ha-icon-button-border-radius:var(--climate-icon-radius);--mdc-icon-size:19px;flex:none;touch-action:manipulation;color:var(--primary-color)}
 .compact .setpoint ha-icon-button{transform:translateY(-2px)}
-.setpoint ha-icon-button::before{content:"";position:absolute;inset:6px 5px;pointer-events:none;border-radius:11px;background:color-mix(in srgb,var(--primary-text-color) 5%,transparent)}
+.setpoint ha-icon-button::before{content:"";position:absolute;inset:5px;pointer-events:none;border-radius:var(--climate-icon-radius);background:color-mix(in srgb,currentColor 10%,transparent)}
 .compact .setpoint:has(.sliding) ha-icon-button{transform:translateY(-9px)}
 .setpoint.offline{color:var(--secondary-text-color)}
 .setpoint ha-icon-button[disabled]{color:var(--secondary-text-color)}
 .temperature-wave{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);width:min(78px,100% - 88px);height:14px;
- display:flex;align-items:center;justify-content:space-between;pointer-events:none;direction:ltr;--ink:var(--teal-color,#229d87);--position:50%}
+ display:flex;align-items:center;justify-content:space-between;pointer-events:none;direction:ltr;--position:50%}
 .temperature-wave i{width:2px;height:5px;border-radius:4px;background:color-mix(in srgb,var(--secondary-text-color) 27%,transparent);opacity:var(--opacity)}
 .compact .temperature-wave:not(.sliding) i:nth-child(even){opacity:0}
 .temperature-wave i:nth-child(4n+1){height:4px}
 .temperature-wave i:nth-child(11){height:7px}
-.temperature-wave.heating{--ink:var(--orange-color,#ff9800);background:radial-gradient(ellipse,color-mix(in srgb,var(--ink) 18%,transparent),transparent 72%)}
+.temperature-wave.heating{--ink:var(--climate-heat);background:radial-gradient(ellipse,color-mix(in srgb,var(--ink) 18%,transparent),transparent 72%)}
 .temperature-wave.heating i{height:var(--height);transform:translateY(var(--offset));background:var(--ink)}
-.temperature-wave.sliding{width:calc(100% - 20px)}
+.temperature-wave.sliding{--ink:var(--primary-color);width:calc(100% - 20px)}
 .temperature-wave.sliding i{opacity:1;height:8px;transform:none;background:color-mix(in srgb,var(--secondary-text-color) 44%,transparent)}
 .temperature-wave.sliding i.filled{background:var(--ink)}
 .temperature-wave.sliding i:nth-child(even){height:5px}
@@ -793,25 +802,22 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 }
 @container tile (max-width:158px){
  .room-top{gap:4px}
- .compact .setpoint ha-icon-button{--ha-icon-button-size:39px}
+ /* Use the side padding for the touch targets without covering the value. */
+ .compact .setpoint{margin-inline:-5px}
  .compact .setpoint .unit{font-size:12px}
  .setpoint strong{font-size:22px}
  .setpoint strong.precise{font-size:17px}
- .temperature-wave:not(.sliding){width:calc(100% - 78px)}
 }
 @container tile (max-width:136px){
- .room-title span{font-size:13px}
+ .room-title span{font-size:var(--signature-name-font-size,13px)}
  .room-footer{padding:0}
  .reason{font-size:11.5px;--mdc-icon-size:12px}
- .compact .setpoint ha-icon-button{--ha-icon-button-size:34px}
- .compact .setpoint ha-icon-button::before{inset:2px}
- .temperature-wave:not(.sliding){width:calc(100% - 68px)}
  .setpoint strong{font-size:20px}
 }
 @container overview (min-width:500px){
  .room-top{gap:10px}
- .room-title span{font-size:18px;line-height:21px}
- .compact .room-top>ha-icon-button{display:block;color:var(--secondary-text-color);flex:none}
+ .room-title span{font-size:var(--signature-name-font-size,18px);line-height:21px}
+ .compact .room-top>ha-icon-button{display:block;color:var(--secondary-text-color);flex:none;--ha-icon-button-size:44px}
  .mode{width:52px;height:52px}
  .mode .room-symbol{width:44px;height:44px;--mdc-icon-size:24px}
  .mode-badge{width:22px;height:22px;--mdc-icon-size:17px}
@@ -820,7 +826,6 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
  .setpoint strong{font-size:32px}
  .compact .setpoint .unit{font-size:18px}
  .compact .setpoint ha-icon-button{--ha-icon-button-size:54px;--mdc-icon-size:24px}
- .compact .setpoint ha-icon-button::before{border-radius:14px}
  .temperature-wave{width:100px;bottom:4px}
  .temperature-wave i{width:3px}
  .reason{font-size:14px;--mdc-icon-size:17px}
@@ -832,8 +837,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 }
 @container tile (min-width:190px) and (max-width:245px){
  .room-top{gap:6px}
- .room-title span{font-size:16px;line-height:20px}
- .compact .room-top>ha-icon-button{--ha-icon-button-size:36px}
+ .room-title span{font-size:var(--signature-name-font-size,16px);line-height:20px}
  .room-footer{padding:0;gap:6px}
  .reason{font-size:13px}
 }
@@ -875,7 +879,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-control .setpoint .precise{font-size:clamp(32px,12cqi,48px)}
 .room-control .setpoint .unit{font-size:.46em;letter-spacing:-.02em;font-weight:400;color:var(--secondary-text-color)}
 .room-control ha-icon-button{--ha-icon-button-size:46px;--mdc-icon-size:24px;margin-bottom:40px}
-.room-control ha-icon-button::before{inset:0;border-radius:15px}
+.room-control ha-icon-button::before{inset:0}
 .room-control .temperature-wave:not(.sliding){height:32px;width:152px;bottom:4px}
 .room-control .temperature-wave i{width:3px}
 .room-control .temperature-wave.heating:not(.sliding) i{transform:translateY(calc(1.9 * var(--offset)));height:calc(1.9 * var(--height))}
@@ -953,7 +957,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .schedules-view>.weekdays{width:min(360px,100%);align-self:flex-end}
 .modes{display:flex;gap:2px;background:color-mix(in srgb,var(--secondary-text-color) 8%,transparent);border-radius:14px;padding:3px}
-.modes ha-button::part(base){border-radius:11px;padding:5px 12px;min-height:38px;gap:5px}
+.modes ha-button::part(base){border-radius:11px;padding:5px 12px;gap:5px}
 .modes ha-button.active::part(base){color:var(--primary-color);background:var(--card-background-color);box-shadow:0 1px 5px #0001}
 @container(max-width:550px){
  .comparison .tools{gap:4px;padding-bottom:5px}
@@ -971,9 +975,9 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 .comparison-row::part(base){color:var(--primary-text-color);width:100%;padding:0;height:auto;border-radius:8px}
 .comparison-row::part(label){display:block;flex:1;min-width:0}
 .compare-grid{display:grid;grid-template-columns:24% minmax(0,1fr) 18px;gap:12px;align-items:center;padding:12px;min-height:64px;font-size:15px;line-height:1.35;text-align:left}
-.compare-grid>.room-name{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
+.compare-grid>.room-name{font-size:var(--signature-name-font-size,15px);display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
 .room-name small{display:block}
-.room-name .room-symbol{width:34px;height:34px;--mdc-icon-size:20px;background:var(--secondary-background-color);color:var(--secondary-text-color);border-radius:11px}
+.room-name .room-symbol{width:34px;height:34px;--mdc-icon-size:20px;background:var(--secondary-background-color);color:var(--secondary-text-color);border-radius:var(--climate-icon-radius)}
 .compare-grid>.chevron{--mdc-icon-size:18px;color:var(--secondary-text-color)}
 .compare-grid.axis{font-size:13px;font-weight:500;min-height:44px;color:var(--secondary-text-color);padding-block:8px}
 .compare-grid .scale{font-weight:400;font-size:13px}
@@ -986,7 +990,7 @@ ha-dropdown>ha-button[slot=trigger]::part(base){padding:8px 12px}
 @container(max-width:665px){
  .compare-grid{grid-template-columns:minmax(0,1fr) 18px;gap:6px;padding:12px 8px}
  .compare-grid>.room-name{gap:7px}
- .room-name .room-symbol{width:26px;height:26px;--mdc-icon-size:17px;border-radius:8px}
+ .room-name .room-symbol{width:26px;height:26px;--mdc-icon-size:17px}
  .compare-grid>.chevron{grid-row:1;grid-column:-2}
  .compare-grid>.timeline,.compare-grid>.scale{grid-column:1/-1;grid-row:2}
  .compare-grid.axis{min-height:32px;gap:0}
@@ -1014,11 +1018,9 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .profile-filters button:first-child{color:var(--primary-color)}
 .profile-filters [aria-pressed=true]{background:color-mix(in srgb,var(--accent) 13%,var(--card-background-color));box-shadow:inset 0 0 0 1.5px var(--accent);font-weight:600}
 .profile-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
-.profile-cards>ha-card{padding:12px;gap:6px;border-radius:var(--signature-card-border-radius,20px);
- border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));
- box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009))}
+.profile-cards>ha-card{padding:12px;gap:6px}
 .profile-room{container:profile-room / inline-size}
-.profile-cards .room-name{display:flex;align-items:center;min-height:44px;gap:9px;font-size:15px;font-weight:600;
+.profile-cards .room-name{display:flex;align-items:center;min-height:44px;gap:9px;font-size:var(--signature-name-font-size,15px);font-weight:600;
  overflow-wrap:anywhere;--mdc-icon-size:18px}
 .profile-cards .room-name>ha-icon{margin-inline-start:auto;flex:none;color:var(--secondary-text-color)}
 .profile-cards .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
@@ -1027,7 +1029,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .profile-values.named button{flex-basis:100px;flex-direction:column;gap:2px;overflow-wrap:anywhere;text-align:center}
 .profile-values button span{font-size:12px}
 .group-level{padding:10px 14px;gap:10px;font-size:14px}
-.group-level .room-symbol{background:var(--card-background-color);width:38px;height:38px;border-radius:12px}
+.group-level .room-symbol{background:var(--card-background-color);width:38px;height:38px;border-radius:var(--climate-icon-radius)}
 .group-level strong{font-size:26px}
 .group-level>ha-icon{margin-inline-start:auto}
 .profile-group.large,.profile-group:last-child:nth-child(odd of .profile-group:not(.large)){grid-column:1/-1}
@@ -1050,9 +1052,9 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 }
 @container profiles (max-width:650px){
  .profile-cards{gap:8px}
- .profile-cards>ha-card{padding:3px 8px 7px;gap:1px;border-radius:17px}
+ .profile-cards>ha-card{padding:3px 8px 7px;gap:1px}
  .profile-cards>.profile-group{padding-top:7px}
- .profile-cards .room-name{font-size:14px;gap:6px}
+ .profile-cards .room-name{font-size:var(--signature-name-font-size,14px);gap:6px}
  .profile-cards .room-symbol{width:29px;height:29px;--mdc-icon-size:17px}
  .profile-filters{grid-template-columns:repeat(auto-fit,minmax(62px,1fr));margin:1px 0 9px}
  .profile-filters.long{grid-template-columns:repeat(auto-fit,minmax(95px,1fr))}
@@ -1069,7 +1071,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
  .profile-filters:not(.long) button{font-size:11px;padding-inline:1px}
  .profile-cards{gap:6px}
  .profile-cards>ha-card{padding-inline:5px}
- .profile-cards .room-name{font-size:13px}
+ .profile-cards .room-name{font-size:var(--signature-name-font-size,13px)}
 }
 @container profile-room (max-width:352px){
  .profile-values button{font-size:14px;gap:2px;--mdc-icon-size:15px}
@@ -1077,6 +1079,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 @container profile-room (max-width:294px){
  .profile-values{gap:4px}
  .profile-values button{flex-basis:calc(33.333% - 3px);flex-direction:column;gap:1px;border-radius:10px}
+ .profile-values:not(.named):has(>button:nth-child(4):last-child) button{flex-basis:calc(50% - 2px)}
  .profile-values:not(.named) button:nth-child(4):nth-last-child(2),.profile-values:not(.named) button:nth-child(5):last-child{flex-direction:row;gap:4px}
  .profile-room .room-name>ha-icon{display:none}
 }
@@ -1087,7 +1090,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .setpoint-summary>.muted{flex:none}
 .profile-adjust{padding:10px;justify-content:space-between;border-radius:18px;--ha-icon-button-size:44px}
 .profile-adjust strong{font-size:30px}
-.profile-adjust ha-icon-button{background:var(--card-background-color);color:inherit;border-radius:13px}
+.profile-adjust ha-icon-button{background:var(--card-background-color);color:inherit;--ha-icon-button-border-radius:var(--climate-icon-radius)}
 .setpoint-rooms label{cursor:pointer;min-height:50px;padding:8px 0}
 .setpoint-rooms label+label{border-top:1px solid var(--divider-color)}
 .setpoint-rooms input{flex:none;width:19px;height:19px;accent-color:var(--primary-color);cursor:pointer;margin:0}
@@ -1102,7 +1105,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .room-settings .room-heading{flex-basis:min-content}
 .sheet-actions{display:flex;align-items:center;margin-inline-start:auto;max-width:100%}
 .sheet-top ha-icon-button,.sheet-actions>ha-dropdown:last-child{flex:none}
-.sheet-top .room-symbol{width:34px;height:34px;--mdc-icon-size:20px}
+.sheet-top .room-symbol{border-radius:var(--climate-icon-radius);width:34px;height:34px;--mdc-icon-size:20px}
 .sheet-picker{flex:1 1 auto}
 .sheet-picker ha-dropdown{display:block;width:fit-content;max-width:100%}
 .sheet-picker ha-button{display:block;--mdc-icon-size:18px}
@@ -1136,12 +1139,12 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .sheet .room-symbol{width:34px;height:34px;--mdc-icon-size:19px}
 .sheet-title{padding:4px 8px 0 16px;justify-content:space-between}
 .sheet-title h2{font-size:18px}
-.sheet-title ha-icon-button{--ha-icon-button-size:44px;color:var(--primary-color)}
+.sheet-title ha-icon-button,.common-rules>.row>ha-icon-button{--ha-icon-button-size:44px;color:var(--primary-color)}
 .sheet .muted{margin:6px 16px 12px}
 .profile-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:10px;padding:6px 16px 16px}
 .profile-tiles .profile{display:block;align-self:stretch}
 .profile-tiles .profile::part(base){border-radius:14px;padding:12px 10px;width:100%;height:100%;align-items:flex-start;justify-content:flex-start;background:color-mix(in srgb,var(--accent) 13%,transparent);color:color-mix(in srgb,var(--accent) 54%,var(--primary-text-color));gap:5px}
-.profile-tiles .profile:is(:hover,:focus-within)::part(base){background:color-mix(in srgb,var(--accent) 22%,transparent)}
+@media(hover:hover){.profile-tiles .profile:hover::part(base){background:color-mix(in srgb,var(--accent) 22%,transparent)}}
 .profile-tiles .profile::part(label){text-align:start;font-size:13px;overflow:visible}
 .profile-tiles .profile .room-symbol{width:17px;height:17px;--mdc-icon-size:16px;background:none;color:inherit}
 .profile-content{display:grid;gap:5px}
@@ -1155,7 +1158,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
  .profile .setpoint-value{font-size:14px;letter-spacing:-.3px}
 }
 .stepper{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
-.stepper ha-control-number-buttons{width:148px;height:44px;flex:none;font-size:16px;--control-number-buttons-background-color:var(--primary-color);--control-number-buttons-background-opacity:.09;--control-number-buttons-border-radius:22px}
+.stepper ha-control-number-buttons{width:148px;height:44px;flex:none;font-size:16px;--control-number-buttons-background-color:var(--primary-color);--control-number-buttons-background-opacity:.09;--control-number-buttons-border-radius:var(--climate-icon-radius)}
 .priority{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:10px;background:var(--secondary-background-color);color:var(--secondary-text-color);font-weight:500;--mdc-icon-size:17px}
 .rule-handle{position:relative;z-index:1;pointer-events:auto;cursor:grab;min-height:40px;touch-action:none;user-select:none;-webkit-user-select:none;--mdc-icon-size:20px}
 .rule-handle:active{cursor:grabbing}
@@ -1292,7 +1295,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .weekdays ha-button{min-width:0;--mdc-icon-size:16px}
 .weekdays ha-button::part(base){width:100%;padding:6px 3px;border-radius:9px;font-size:13px;flex-direction:column;gap:3px}
 .week ha-button,.weekdays ha-button{color:var(--primary-text-color)}
-.weekdays ha-button.selected::part(base){color:var(--primary-text-color);font-weight:600;background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
+.weekdays ha-button.selected::part(base){color:var(--primary-color);font-weight:600;background:var(--climate-soft)}
 .legend{display:flex;gap:7px 13px;flex-wrap:wrap;margin:12px 8px 2px}
 .legend small{overflow-wrap:anywhere;display:flex;align-items:center;gap:5px}
 .legend span{width:11px;height:11px;flex:none;border-radius:3px}
@@ -1399,7 +1402,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.analysis?.abort();
     this.removeRoomPanel();
     this.closeDay();
-    clearTimeout(this.clockTimer);
+    this.stopClock();
     for (const id of this.adjustments.keys()) this.clearAdjustment(id);
     this.session = null;
     this.unsubscribe?.();
@@ -1671,7 +1674,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   render(push = false) {
     this.analysis?.abort();
-    clearTimeout(this.clockTimer);
+    this.stopClock();
     this.readings.clear();
     const rooms = this.config.rooms;
     if (!rooms.length) this.focusRoom = false;
@@ -1851,6 +1854,11 @@ class ClimateManagerPanel extends HTMLElement {
       });
     }
     return localTime(this.formatter, new Date());
+  }
+  stopClock() {
+    clearTimeout(this.clockTimer);
+    this.rulerObserver?.disconnect();
+    this.rulerObserver = null;
   }
   startClock(today, update) {
     // Share one local clock. Only tick every second while a hold is visible.
@@ -3639,16 +3647,6 @@ class ClimateManagerPanel extends HTMLElement {
       this.dayButton(i, name.slice(0, 3), () => this.navigate(1, null, { day: i }), i === day),
     );
     const ruler = scale();
-    const time = el("time");
-    if (live) {
-      ruler.append(time);
-      this.startClock(today, (now) => {
-        time.textContent = clock(now.minute);
-        [...ruler.querySelectorAll("span")].forEach((tick, i) => {
-          tick.style.visibility = Math.abs(i * 360 - now.minute) < 135 ? "hidden" : "";
-        });
-      });
-    }
     const lines = rooms.map((r, i) => {
       const plan = r.plans[plans[i]];
       const track = dayTrack(r, dayIntervals(plan.week[day]));
@@ -3666,6 +3664,27 @@ class ClimateManagerPanel extends HTMLElement {
     );
     view.classList.toggle("live", live);
     this.main.append(view);
+    if (!live) return;
+    const time = el("time");
+    ruler.append(time);
+    const ticks = ruler.querySelectorAll("span");
+    // Tick anchors have zero width. Measure the text, including the end labels.
+    const range = document.createRange();
+    const fitLabels = () => {
+      const current = time.getBoundingClientRect();
+      for (const tick of ticks) {
+        range.selectNodeContents(tick);
+        const label = range.getBoundingClientRect();
+        const overlaps = label.right > current.left - 4 && label.left < current.right + 4;
+        tick.style.visibility = overlaps ? "hidden" : "";
+      }
+    };
+    this.rulerObserver = new ResizeObserver(fitLabels);
+    this.rulerObserver.observe(ruler);
+    this.startClock(today, (now) => {
+      time.textContent = clock(now.minute);
+      fitLabels();
+    });
   }
   roomChoices() {
     return this.config.rooms.map((other, i) => [

@@ -46,6 +46,10 @@ L’ancienne avance fixe par pièce disparaît. Depuis la **1.3.0-dev.15**, le [
 
 ## Accès au panneau
 
+Climate Manager suit le thème clair ou sombre de Home Assistant. Les commandes et les sélections utilisent l’orange du panneau. Les profils, les courbes et les alertes gardent leurs couleurs pour rester identifiables.
+
+Avec le thème Signature, le panneau reprend les angles, la bordure et l’ombre des cartes (`--signature-card-border-radius`, `--signature-card-border-color`, `--signature-card-box-shadow`), les angles des icônes et des boutons **−** et **+** (`--signature-icon-border-radius`) et la taille des noms de pièces dans les listes et les tuiles (`--signature-name-font-size`). Ces réglages sont facultatifs.
+
 Les autres utilisateurs de Home Assistant ouvrent directement la **Vue d’ensemble**. Ils voient les pièces dont ils peuvent lire le thermostat, les mesures disponibles, la frise du jour et le prochain changement. Les boutons **−** et **+** et l’interrupteur **Auto / Manuel** restent disponibles si le compte peut piloter le thermostat et l’interrupteur de suivi de la pièce. Un compte en lecture seule peut consulter les valeurs.
 
 Tous les comptes, y compris ceux en lecture seule, ont accès à **Analyse** pour les pièces autorisées. Les courbes et les explications des décisions utilisent les entités lisibles dans Home Assistant. La consultation de l’apprentissage nécessite aussi l’accès aux sondes et aux contacts utilisés par le modèle.

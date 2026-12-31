@@ -349,6 +349,83 @@ async def open_settings(panel):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("webkit", 320), ("chromium", 1280)])
+async def test_panel_theme(climate_server, monkeypatch, engine, width):
+    """Keep Signature overrides across views, including the compact mobile layout."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    room = dict(setup_rooms(hass)[0], rules=[])
+    await entry.runtime_data.replace(0, {"rooms": [room], "common_rules": []})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 800},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        panel = await open_panel(page, hass, url)
+        await expect(panel.locator(".compact")).to_have_css("border-radius", "22px")
+        await panel.evaluate("""p => {
+            p.style.setProperty("--signature-card-border-radius", "24px");
+            p.style.setProperty("--signature-card-border-color", "rgb(80, 72, 92)");
+            p.style.setProperty("--signature-card-box-shadow", "none");
+            p.style.setProperty("--signature-icon-border-radius", "9px");
+            p.style.setProperty("--signature-name-font-size", "15px");
+        }""")
+
+        async def themed_cards(selector):
+            await expect(panel.locator(selector).first).to_be_visible()
+            cards = panel.locator("main ha-card:not(.room-settings)")
+            await expect(cards.first).to_be_visible()
+            for card in await cards.all():
+                await expect(card).to_have_css("border-radius", "24px")
+                await expect(card).to_have_css("border-color", "rgb(80, 72, 92)")
+                await expect(card).to_have_css("box-shadow", "none")
+            await fits(panel, editing=False)
+
+        await themed_cards(".compact")
+        await expect(panel.locator(".room-title span")).to_have_css("font-size", "15px")
+        steps = panel.locator(".setpoint ha-icon-button")
+        assert await steps.evaluate_all("""buttons => buttons.length === 2 &&
+            buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44 &&
+                getComputedStyle(b).borderRadius === "9px" &&
+                getComputedStyle(b, "::before").borderRadius === "9px")""")
+        for scheme, accent in [
+            ("dark", "rgb(255, 159, 60)"),
+            ("light", "rgb(183, 73, 0)"),
+        ]:
+            await page.emulate_media(color_scheme=scheme)
+            await expect(steps.first).to_have_css("color", accent)
+            await expect(steps.last).to_have_css("color", accent)
+
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await themed_cards(".schedules-view")
+        await panel.locator(".modes").get_by_role("button", name="Profils").click()
+        await themed_cards(".profile-room")
+        await panel.locator(".profile-room .room-name").click()
+        await themed_cards(".room-controls")
+        await expect(panel.locator(".room-settings")).to_have_css("border-width", "0px")
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await themed_cards(".heat-row")
+        await expect(panel.locator(".heat-row .room-symbol")).to_have_css(
+            "border-radius", "9px"
+        )
+        await panel.locator(".heat-row .room-name").click()
+        await themed_cards(".thermal")
+        await panel.locator('nav a[href="/climate-manager/config"]').click()
+        await themed_cards(".common-rules")
+        await expect(panel.locator(".common-rules ha-icon-button").first).to_have_css(
+            "color", "rgb(183, 73, 0)"
+        )
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("webkit", 320), ("chromium", 1280)])
 async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, width):
     hass, entry, url = climate_server
     monkeypatch.setattr(
@@ -2209,6 +2286,8 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
             service_workers="block",
         )
         panel = await open_panel(page, hass, url)
+        # 09:00 in HA. The clock would partly cover the noon label at 320 px.
+        await page.clock.set_fixed_time("2026-12-20T08:00:00Z")
         # A label can fit the card yet split a word across several lines.
         intact = r"""el => {
             const text = [...el.childNodes].find(n => n.nodeType === Node.TEXT_NODE);
@@ -2243,6 +2322,13 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                 await expect(long.locator("span")).not_to_be_in_viewport(ratio=0.1)
                 await expect(short.nth(1)).to_be_hidden()
                 tick = panel.locator(".live .scale span").last
+                midday = view.locator(".scale span").nth(2)
+                await expect(view.locator(".scale time")).to_have_text("09:00")
+                await expect(midday).to_have_css("visibility", "visible")
+                await page.set_viewport_size({"width": 320, "height": 874})
+                await expect(midday).to_have_css("visibility", "hidden")
+                await page.set_viewport_size({"width": 402, "height": 874})
+                await expect(midday).to_have_css("visibility", "visible")
                 assert await tick.evaluate("""el => {
                     const range = document.createRange();
                     range.selectNodeContents(el);

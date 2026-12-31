@@ -80,28 +80,26 @@ function sharpenChart(element) {
 
 const css = `
 @media(max-width:550px){main:has(.heat-view){padding-block:4px 8px}}
-.heat-view{--heat:#f48817;--rest:color-mix(in srgb,var(--primary-text-color) 9%,var(--card-background-color));--warm:color-mix(in srgb,var(--heat) 14%,var(--card-background-color));--amber:color-mix(in srgb,var(--heat) 59%,var(--primary-text-color));font-variant-numeric:tabular-nums}
+.heat-view{--rest:color-mix(in srgb,var(--primary-text-color) 9%,var(--card-background-color));--warm:color-mix(in srgb,var(--climate-heat) 14%,var(--card-background-color));--amber:color-mix(in srgb,var(--climate-heat) 59%,var(--primary-text-color));font-variant-numeric:tabular-nums}
 .heat-view .tools,.heat-head,.heat-caption,.heat-title,.heat-view .totals,.heat-view .room-name,.learning-total{display:flex;align-items:center}
 .heat-view .tools,.heat-head,.heat-caption,.heat-view .totals{justify-content:space-between}
 .heat-view .tools{gap:4px;padding:0 2px 9px}
 .heat-view .tools ha-dropdown{display:block;max-width:100%}
 .heat-view .tools ha-dropdown ha-button{display:block}
-.heat-view .tools ha-dropdown ha-button::part(base){font-size:20px;font-weight:600;letter-spacing:-.4px;padding-inline:0;color:var(--primary-text-color);gap:4px}
+.heat-view .tools ha-dropdown ha-button::part(base){font-size:var(--ha-font-size-xl,20px);font-weight:600;letter-spacing:-.4px;padding-inline:0;color:var(--primary-text-color);gap:4px}
 .heat-view .tools .weekdays{flex:none;grid-template-columns:repeat(3,60px);background:var(--rest);border-radius:14px;padding:3px}
-.heat-view .weekdays ha-button::part(base){font-size:14px;min-height:36px;color:var(--secondary-text-color);border-radius:11px}
+.heat-view .weekdays ha-button::part(base){font-size:14px;color:var(--secondary-text-color);border-radius:11px}
 .heat-view .weekdays ha-button.selected::part(base){color:var(--primary-color);background:var(--card-background-color);box-shadow:0 1px 5px #0001}
 .heat-view .tools ha-button::part(start){display:none}
-.heat-view ha-card{border-radius:var(--signature-card-border-radius,21px);border:1px solid var(--signature-card-border-color,color-mix(in srgb,var(--primary-text-color) 5%,transparent));box-shadow:var(--signature-card-box-shadow,var(--ha-card-box-shadow,0 2px 10px #00000009))}
-.heat-view .heat-summary{gap:0;padding:19px 24px 12px;background:radial-gradient(ellipse at 86% 30%,color-mix(in srgb,var(--heat) 7%,transparent),transparent 63%),var(--card-background-color)}
+.heat-view .heat-summary{gap:0;padding:19px 24px 12px;background:radial-gradient(ellipse at 86% 30%,color-mix(in srgb,var(--climate-heat) 7%,transparent),transparent 63%),var(--card-background-color)}
 .heat-head{gap:4px}
 .heat-title{gap:13px}
-.heat-title .room-symbol{width:50px;height:50px;border-radius:16px;background:var(--warm);color:var(--amber)}
+.heat-title .room-symbol{width:50px;height:50px;border-radius:var(--signature-icon-border-radius,16px);background:var(--warm);color:var(--amber)}
 .heat-title h2{font-size:23px;font-weight:600;letter-spacing:-.5px}
 .heat-title small{display:block;margin-top:3px;font-size:14px}
 .heat-view .peak,.heat-view .live-time{position:relative;display:flex;align-items:center;gap:6px;cursor:pointer;font:inherit;color:var(--primary-color);border:0;background:none;padding:0;white-space:nowrap;--mdc-icon-size:16px}
 .heat-view .peak{padding:10px 15px;border-radius:24px;color:var(--amber);background:var(--warm);font-size:14px;font-weight:500;flex:none}
 .heat-view .peak:after,.heat-view .live-time:after{content:"";position:absolute;inset:50% 0 auto;transform:translateY(-50%);height:44px}
-.heat-view .peak:hover{box-shadow:inset 0 0 0 1px var(--heat)}
 .heat-view .peak small{font-size:inherit;color:inherit;font-weight:400}
 .heat-signal{--height:130px;position:relative;height:calc(var(--height) + 32px);margin:10px 3px 4px;direction:ltr}
 .heat-signal input{appearance:none;position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:crosshair;touch-action:pan-y}
@@ -109,11 +107,11 @@ const css = `
 .heat-signal input::-moz-range-thumb{width:1px}
 .heat-signal:has(input:focus-visible){outline:2px solid var(--primary-color);outline-offset:3px;border-radius:6px}
 .heat-bars{position:absolute;inset:32px 0 0;display:flex;justify-content:space-around;align-items:center}
-.heat-bars i{position:relative;width:min(5px,calc(57% / var(--bars)));border-radius:6px;background:linear-gradient(#ffb648,#ff8207);box-shadow:0 0 12px #ffae3566}
+.heat-bars i{position:relative;width:min(5px,calc(57% / var(--bars)));border-radius:6px;background:linear-gradient(color-mix(in srgb,var(--climate-heat) 72%,white),var(--climate-heat));box-shadow:0 0 12px color-mix(in srgb,var(--climate-heat) 40%,transparent)}
 .heat-view .heat-bars .resting{height:5px;background:var(--secondary-text-color);opacity:.35;box-shadow:none}
 .heat-bars .unknown{height:18%;box-shadow:none}
 .heat-signal .needle{position:absolute;inset:23px auto 0 var(--at);width:1.5px;background:var(--primary-text-color);opacity:.78;transform:translateX(-50%)}
-.heat-signal .dot{position:absolute;top:calc(32px + var(--height) * var(--phase));left:var(--at);transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:var(--heat);border:3px solid var(--card-background-color);box-shadow:0 0 0 5px #ffb03145,0 2px 9px #8f4e1660}
+.heat-signal .dot{position:absolute;top:calc(32px + var(--height) * var(--phase));left:var(--at);transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:var(--climate-heat);border:3px solid var(--card-background-color);box-shadow:0 0 0 5px color-mix(in srgb,var(--climate-heat) 27%,transparent),0 2px 9px #8f4e1660}
 .heat-signal time{position:absolute;top:0;left:clamp(var(--half),var(--at),100% - var(--half));transform:translateX(-50%);background:var(--primary-text-color);color:var(--card-background-color);white-space:nowrap;padding:5px 9px;font-size:13px;line-height:16px;border-radius:9px;font-weight:600}
 .heat-scale{position:relative;display:flex;align-items:center;justify-content:space-between;height:22px;font-size:13px;color:var(--secondary-text-color)}
 .heat-scale>span:not(:first-child){position:absolute;transform:translateX(-50%)}
@@ -123,10 +121,10 @@ const css = `
 .heat-caption h3{font-size:18px;font-weight:600;letter-spacing:-.3px}
 .learning-total{gap:5px;font:inherit;font-size:13px;color:var(--secondary-text-color);--mdc-icon-size:16px;background:none;border:0;padding:0;min-height:44px;margin-block:-8px;cursor:pointer}
 .learning-total[hidden],.heat-view .learning-status[hidden]{display:none}
-.learning-total:hover{color:var(--primary-color)}
 .learning-list button{display:flex;align-items:center;text-align:start;padding:13px 6px;gap:12px;width:100%;border:0;background:none;color:inherit;font:inherit;font-weight:500;cursor:pointer;overflow-wrap:anywhere}
+.learning-list .spacer{font-size:var(--signature-name-font-size,1em)}
+.learning-list .room-symbol{border-radius:var(--climate-icon-radius)}
 .learning-list button+button{border-top:1px solid var(--divider-color)}
-.learning-list button:hover{background:var(--secondary-background-color)}
 .learning-list .learning-state{display:flex;align-items:center;gap:5px;font-size:13px;margin-top:3px;--mdc-icon-size:16px;color:var(--secondary-text-color)}
 .learning-list .learning-state strong{font-weight:500}
 .learning-list .learning-state.ready{color:var(--success-color)}
@@ -135,16 +133,16 @@ const css = `
 .learning-total strong{font-weight:500;white-space:nowrap}
 .heat-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .heat-view .heat-row{--pad:16px;--size:38px;position:relative;display:grid;gap:0;padding:0}
-.heat-view .heat-row[data-activity=heating]{background:radial-gradient(ellipse 75% 100% at top left,color-mix(in srgb,var(--heat) 8%,transparent),transparent),var(--card-background-color)}
-.heat-view .comparison-row{display:block;align-self:stretch;width:100%}
-.heat-view .comparison-row::part(base){border:0;height:100%;border-radius:var(--signature-card-border-radius,21px)}
+.heat-view .heat-row[data-activity=heating]{background:radial-gradient(ellipse 75% 100% at top left,color-mix(in srgb,var(--climate-heat) 8%,transparent),transparent),var(--card-background-color)}
+.heat-view .comparison-row{--ha-button-border-radius:var(--climate-card-radius);display:block;align-self:stretch;width:100%}
+.heat-view .comparison-row::part(base){border:0;height:100%;border-radius:var(--climate-card-radius)}
 .heat-view .comparison-row::part(label){padding:0;text-align:left;white-space:normal;height:100%}
 .heat-content{display:flex;flex-direction:column;justify-content:space-between;gap:16px;height:100%;padding:var(--pad)}
-.heat-view .room-name{display:grid;grid-template-columns:var(--size) 1fr 18px;gap:8px;overflow-wrap:anywhere;line-height:1.2;font-size:16px;font-weight:600;letter-spacing:-.25px}
-.heat-view .room-name .room-symbol{align-self:start;width:var(--size);height:var(--size);background:color-mix(in srgb,#81909b 16%,transparent);color:color-mix(in srgb,#81909b 75%,var(--primary-text-color));border-radius:var(--signature-icon-border-radius,12px)}
+.heat-view .room-name{display:grid;grid-template-columns:var(--size) 1fr 18px;gap:8px;overflow-wrap:anywhere;line-height:1.2;font-size:var(--signature-name-font-size,16px);font-weight:600;letter-spacing:-.25px}
+.heat-view .room-name .room-symbol{align-self:start;width:var(--size);height:var(--size);background:color-mix(in srgb,#81909b 16%,transparent);color:color-mix(in srgb,#81909b 75%,var(--primary-text-color))}
 .heat-view [data-activity=heating] .room-symbol{background:var(--warm);color:var(--amber)}
 .heat-pulse{display:flex;align-items:center;gap:2px;flex:none;margin-left:auto}
-.heat-pulse i{height:5px;width:3px;background:var(--heat);border-radius:3px;opacity:.7}
+.heat-pulse i{height:5px;width:3px;background:var(--climate-heat);border-radius:3px;opacity:.7}
 .heat-pulse i:nth-child(2){height:13px;margin-top:-3px;opacity:1}
 .heat-pulse i:nth-child(3){height:10px;margin-top:3px;opacity:1}
 .heat-view .room-name>ha-icon{justify-self:end;--mdc-icon-size:15px}
@@ -161,7 +159,7 @@ const css = `
 .heat-view.pinned .heat-strip:before{content:"";position:absolute;bottom:calc(100% + 1px);left:var(--at);transform:translateX(-50%);border:4px solid transparent;border-top-color:var(--primary-text-color);border-bottom:0}
 .heat-view .heat-track{display:block;position:relative;overflow:hidden;border-radius:6px;height:9px}
 .heat-view .heat-track>span{position:absolute;inset-block:0;min-width:1px}
-.heat-view .heating{background:var(--heat);z-index:1}
+.heat-view .heating{background:var(--climate-heat);z-index:1}
 .heat-view .resting{background:var(--rest)}
 .heat-view .unknown{background:repeating-linear-gradient(120deg,transparent 0 3px,color-mix(in srgb,var(--secondary-text-color) 64%,transparent) 3px 4px)}
 .heat-view .legend{justify-content:center;gap:6px 16px;margin:14px 0 0}
@@ -176,7 +174,7 @@ const css = `
  .heat-rooms{gap:9px}
  .heat-view .heat-row{--pad:11px;--size:32px}
  .heat-content{gap:13px}
- .heat-view .room-name{gap:7px;grid-template-columns:var(--size) 1fr 15px;font-size:14px}
+ .heat-view .room-name{gap:7px;grid-template-columns:var(--size) 1fr 15px;font-size:var(--signature-name-font-size,14px)}
  .heat-view .totals strong{font-size:25px}
  .heat-view .totals small{font-size:12px}
  .heat-pulse{gap:1.5px}
@@ -188,7 +186,7 @@ const css = `
  .heat-view .heat-summary{padding:11px 14px 8px}
  .heat-view .tools ha-dropdown ha-button::part(base){font-size:16px;gap:1px}
  .heat-view .tools .weekdays{grid-template-columns:repeat(3,44px);gap:0}
- .heat-view .weekdays ha-button::part(base){min-height:33px;font-size:12px}
+ .heat-view .weekdays ha-button::part(base){font-size:12px}
  .heat-title .room-symbol{display:none}
  .heat-title h2{font-size:17px}
  .heat-title small{font-size:12px}
@@ -216,14 +214,13 @@ const css = `
  .heat-rooms{gap:7px}
  .heat-view .heat-row{--pad:9px;--size:30px}
  .heat-view .totals strong{font-size:22px}
- .heat-view .room-name{font-size:13px;column-gap:5px}
+ .heat-view .room-name{font-size:var(--signature-name-font-size,13px);column-gap:5px}
  .heat-view .learning-status{left:0}
 }
 .thermal-pause{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:14px;line-height:1.4;overflow-wrap:anywhere;text-wrap:balance}
 .thermal-pause ha-icon{flex:none;--mdc-icon-size:18px}
 .inspection{container-type:inline-size}
 .room-analysis{display:grid;align-items:start;gap:12px;container:analysis / inline-size}
-.room-analysis ha-card{--ha-card-border-radius:var(--signature-card-border-radius,20px)}
 .room-analysis .analysis-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:12px}
 .room-analysis .analysis-body>ha-card{container-type:inline-size;padding:16px 18px 5px;gap:10px;font-size:14px}
 .analysis-body .thermal-room{display:flex;flex-direction:column;flex:1}
@@ -252,7 +249,7 @@ const css = `
 .thermal-speeds{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
 .thermal-section{position:relative;display:grid;justify-items:center;align-content:center;gap:4px;
  border:0;border-radius:14px;padding:10px 3px;color:inherit;font:inherit;cursor:pointer;background:var(--surface)}
-.thermal-section:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.thermal-section[aria-expanded=true]{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .thermal-section>span{font-size:12px;color:var(--secondary-text-color)}
 .thermal-section[aria-expanded=true]>span{color:color-mix(in srgb,var(--accent) 60%,var(--primary-text-color));font-weight:600}
 .thermal-section[aria-expanded=true]::after{content:"";position:absolute;bottom:0;width:30px;height:3px;border-radius:4px;background:var(--accent)}
@@ -283,7 +280,7 @@ const css = `
  .thermal-speeds{gap:4px}
  .analysis-body footer ha-button::part(base){font-size:11px}
 }
-.thermal-heating{--accent:var(--orange-color,#ff9800)}
+.thermal-heating{--accent:var(--climate-heat)}
 .thermal-cooling{--accent:var(--blue-color,#2196f3)}
 .thermal-inertia{--accent:var(--deep-purple-color,#673ab7)}
 .thermal-detail{padding:6px 2px;margin-bottom:12px;font-size:13px}
@@ -312,12 +309,11 @@ const css = `
 .inspection .date-button ha-selector{position:absolute;inset:50% 0 auto;transform:translateY(-50%);height:56px;opacity:0}
 .inspection .date-button:focus-within{outline:2px solid var(--primary-color);border-radius:11px}
 .inspection .sheet-picker ha-button::part(base){padding:0 5px;font-weight:600}
-.inspection .sheet-top .room-symbol{border-radius:12px}
 .inspection .keys{display:flex;margin-bottom:16px}
 .inspection .keys ha-button{flex:1}
 .inspection .keys ha-button+ha-button{border-left:1px solid var(--divider-color)}
 .inspection .keys ha-button::part(base){width:100%;padding:4px 10px;justify-content:start;color:var(--primary-text-color);gap:10px}
-.inspection .keys .room-symbol{width:36px;height:36px;border-radius:12px;color:var(--series);--mdc-icon-size:19px;background:color-mix(in srgb,var(--series) 11%,transparent)}
+.inspection .keys .room-symbol{width:36px;height:36px;border-radius:var(--climate-icon-radius);color:var(--series);--mdc-icon-size:19px;background:color-mix(in srgb,var(--series) 11%,transparent)}
 .inspection .keys .muted-series .room-symbol{color:var(--secondary-text-color);background:var(--secondary-background-color)}
 .metric{display:grid;gap:2px;text-align:left;white-space:nowrap}
 .metric-name{display:flex;gap:4px;align-items:center;color:var(--secondary-text-color);font-size:13px;font-weight:400;--mdc-icon-size:15px}
@@ -345,9 +341,9 @@ const css = `
 .incident ha-icon{display:inline-grid;place-items:center;background:var(--card-background-color);border-radius:50%;width:22px;height:22px;box-shadow:0 0 0 1px currentColor}
 .reading-pin{left:var(--marker);width:7px;height:7px;background:currentColor;border:2px solid var(--card-background-color);box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
 .wave{display:flex;align-items:center;height:32px;position:relative}
-.wave ha-icon{position:absolute;right:calc(100% + 13px);--mdc-icon-size:16px;color:#ff9000}
+.wave ha-icon{position:absolute;right:calc(100% + 13px);--mdc-icon-size:16px;color:var(--climate-heat)}
 .wave .heating{height:100%}
-.wave i{position:absolute;top:50%;transform:translate(-50%,-50%);pointer-events:none;width:3px;border-radius:4px;background:#ff9000}
+.wave i{position:absolute;top:50%;transform:translate(-50%,-50%);pointer-events:none;width:3px;border-radius:4px;background:var(--climate-heat)}
 .wave .idle{height:5px;background:radial-gradient(ellipse 1.6px 2.5px at center,color-mix(in srgb,var(--secondary-text-color) 29%,transparent) 85%,transparent) repeat-x 0 50% / 5.3px 5px}
 .tracks .unknown{height:10px;background:repeating-linear-gradient(120deg,var(--divider-color) 0 2px,transparent 2px 5px)}
 .ticks{position:relative;height:28px;font-size:12px;color:var(--secondary-text-color)}
@@ -356,7 +352,7 @@ const css = `
 .profiles>*{position:absolute;top:0;bottom:0}
 .profiles .unknown{height:100%}
 .period{container-type:inline-size;display:flex;align-items:center;justify-content:center;gap:5px;padding:0;overflow:hidden;cursor:pointer;border:0;border-radius:8px;border-inline:1px solid var(--card-background-color);font:inherit;font-size:13px;font-weight:600;background:color-mix(in srgb,var(--accent) 15%,transparent);color:color-mix(in srgb,var(--accent) 70%,var(--primary-text-color))}
-.period:is([aria-pressed=true],:hover){box-shadow:inset 0 0 0 1px currentColor}
+.period[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor}
 .period ha-icon{--mdc-icon-size:16px;flex:none}
 .period span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:65%}
 .period small{font-size:12px;font-weight:400;white-space:nowrap;margin-left:4px}
@@ -365,7 +361,7 @@ const css = `
 @container(max-width:19px){.period ha-icon{display:none}}
 .inspection .analysis-body .basis{padding:2px 0}
 .inspection .analysis-body .basis strong{color:color-mix(in srgb,var(--accent) 68%,var(--primary-text-color))}
-.inspection .analysis-body .basis .room-symbol{width:37px;height:37px;border-radius:12px}
+.inspection .analysis-body .basis .room-symbol{width:37px;height:37px;border-radius:var(--climate-icon-radius)}
 .inspection .analysis-body .proof{padding:0 0 6px;gap:6px;border:0;color:var(--secondary-text-color);--mdc-icon-size:16px}
 .inspection .detail-at{display:flex;align-items:center;gap:4px;--mdc-icon-size:14px;font-size:12px}
 .inspection .explanation>.basis{margin-block:auto}
@@ -388,7 +384,8 @@ const css = `
 .decision-nav{display:flex;align-items:center;text-align:center;gap:6px;padding:10px 0 15px}
 .decision-nav strong{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .decision-nav .muted,.decision-result .muted{font-size:12px;margin:3px 0 0}
-.decision-nav ha-icon-button{background:var(--secondary-background-color);border-radius:14px;--ha-icon-button-size:44px}
+.decision-nav ha-icon-button{--ha-icon-button-border-radius:var(--climate-icon-radius);--ha-icon-button-size:44px;background:var(--secondary-background-color)}
+.decision-nav ha-icon-button:not([disabled]){background:var(--climate-soft);color:var(--primary-color)}
 .decision-strip{display:none}
 :host([narrow]) .decision-strip:not([hidden]){display:flex;justify-content:space-between;position:relative;margin:0 3px 14px;padding-top:12px;color:var(--secondary-text-color);font-size:11px}
 .decision-strip i{position:absolute;top:0;height:7px;box-shadow:inset -1px 0 var(--card-background-color);border-radius:3px;background:color-mix(in srgb,var(--accent,var(--divider-color)) 78%,var(--card-background-color))}
@@ -401,7 +398,14 @@ const css = `
 .inspection .other-rules summary{display:flex;align-items:center;justify-content:space-between;list-style:none;--mdc-icon-size:18px;cursor:pointer;padding:15px 10px;color:var(--secondary-text-color)}
 .inspection .other-rules summary::-webkit-details-marker{display:none}
 .inspection .other-rules[open] summary ha-icon{transform:rotate(180deg)}
-.inspection .other-rules summary:hover{color:var(--primary-color)}
+@media(hover:hover){
+ .heat-view .peak:hover{box-shadow:inset 0 0 0 1px var(--climate-heat)}
+ .learning-total:hover{color:var(--primary-color)}
+ .learning-list button:hover{background:var(--secondary-background-color)}
+ .thermal-section[aria-expanded=false]:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+ .period:hover{box-shadow:inset 0 0 0 1px currentColor}
+ .inspection .other-rules summary:hover{color:var(--primary-color)}
+}
 .inspection .detail-heading{justify-content:space-between;flex-wrap:wrap}
 .inspection .basis{padding:12px 10px;gap:10px;overflow-wrap:anywhere}
 .inspection .basis .room-symbol{width:32px;height:32px;--mdc-icon-size:18px}
@@ -1201,7 +1205,7 @@ function projectSeries(history, { room, sensors, humidity, inputs, target, start
     ["temp", "Température", "#098ce0", air, "mdi:thermometer"],
     ["target", "Consigne", "#f28512", target, "mdi:target"],
     ["humidity", "Humidité", "#11988d", wet, "mdi:water-outline"],
-    ["heat", "Chauffe", "#ff920b", activity, "mdi:fire"],
+    ["heat", "Chauffe", "var(--climate-heat)", activity, "mdi:fire"],
   ]
     .filter(([, , , points]) => points.some(([, v]) => v !== null))
     .map(([id, name, color, points, glyph]) => ({
