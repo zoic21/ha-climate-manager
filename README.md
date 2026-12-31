@@ -97,7 +97,7 @@ La vue d’ensemble, la fiche et le planning utilisent la couleur du profil. Les
 
 Dans un volet, **Valider** met à jour le brouillon. Fermer le volet sans valider abandonne la saisie en cours. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon. Les commandes de l’accueil sont alors désactivées. **Reprendre** permet de retrouver les modifications. En cas de conflit avec une autre modification, **Recharger** propose d’abandonner le brouillon pour récupérer la configuration à jour.
 
-Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Lui seul applique les changements de configuration en attente, y compris ceux des autres onglets. Depuis **Pièces**, la fiche reste ouverte après l’enregistrement. Pour abandonner tout le brouillon, choisir **⋮ → Annuler les modifications** dans la fiche.
+Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Lui seul applique les changements de configuration en attente, y compris ceux des autres onglets. Après l’enregistrement, **Pièces** et **Configuration** restent ouverts à la même position. Pour abandonner tout le brouillon, choisir **⋮ → Annuler les modifications** dans la fiche.
 
 Après l’enregistrement, vérifier que l’interrupteur **Auto** est activé et contrôler la consigne relevée sur le thermostat.
 

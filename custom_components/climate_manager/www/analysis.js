@@ -54,7 +54,6 @@ function inspector(panel, ui, signal, title, content) {
       drawer.body.append(content);
     }
     const drawer = panel.inspectionDrawer;
-    drawer.body.scrollTop = 0;
     drawer.close.focus({ preventScroll: true });
   };
 }
@@ -1091,6 +1090,8 @@ function showHeating(panel, host, signal, ui) {
     total.textContent = missing ? "Indisponible" : loading ? "Chargement…" : learned + "/" + buffers.size;
   }
   panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
+  // The heating wave only occupies its final height after the first history paint.
+  const ready = Promise.withResolvers();
   let frame, timer;
   function paint() {
     frame = null;
@@ -1129,6 +1130,7 @@ function showHeating(panel, host, signal, ui) {
       }));
     }
     wave.paint(end);
+    ready.resolve();
   }
   function queue() {
     if (!frame && !signal.aborted && !document.hidden) frame = requestAnimationFrame(paint);
@@ -1136,6 +1138,7 @@ function showHeating(panel, host, signal, ui) {
   document.addEventListener("visibilitychange", queue, { signal });
   timer = setInterval(queue, 60000);
   signal.addEventListener("abort", () => {
+    ready.resolve();
     clearInterval(timer);
     cancelAnimationFrame(frame);
   }, { once: true });
@@ -1154,6 +1157,7 @@ function showHeating(panel, host, signal, ui) {
     notice.textContent = "Historique Home Assistant indisponible.";
     queue();
   });
+  return ready.promise;
 }
 
 const pointsFor = (history, id, map) =>
@@ -1575,6 +1579,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     }
   });
   observer.observe(graph);
+  const ready = Promise.withResolvers();
   function update() {
     if (signal.aborted) return;
     until = Math.max(start + 1, Math.min(end, Date.now()));
@@ -1594,6 +1599,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       graph.replaceChildren(note("Aucune mesure enregistrée pour cette journée."));
     else if (!chart.isConnected) graph.replaceChildren(keys, plot, tracks);
     renderPlot();
+    ready.resolve();
   }
 
   function identity(s) {
@@ -1827,7 +1833,6 @@ export function showAnalysis(panel, room, host, signal, ui) {
     const row = snapshots[indexAt(snapshots, selected ?? until) + (direction < 0 && !lastDecision ? 0 : direction)];
     if (!row) return;
     onSelect(row[0]);
-    panel.inspectionDrawer.body.scrollTop = 0;
   }
   function chip(label, theme, value) {
     const node = el("span", "decision-chip", icon(theme[0]), el("span", "", label),
@@ -1997,6 +2002,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     "abort",
     () => {
       observer.disconnect();
+      ready.resolve();
       chart.chart?.off("rendered", positionStep);
       cancelAnimationFrame(redraw);
       clearTimeout(timer);
@@ -2030,4 +2036,5 @@ export function showAnalysis(panel, room, host, signal, ui) {
     notice.replaceChildren(note("Historique Home Assistant indisponible."));
     update();
   });
+  return ready.promise;
 }

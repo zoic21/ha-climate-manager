@@ -629,10 +629,10 @@ const style = `
 :host{
  display:block;height:100dvh;color:var(--primary-text-color);background:var(--primary-background-color);font:inherit;
  /* Scope the accent to Climate Manager. Keep white labels readable on filled buttons. */
- --primary-color:#b74900;
+ --climate-fill:#b74900;
+ --primary-color:var(--climate-fill);
  --rgb-primary-color:183,73,0;
  --text-primary-color:#fff;
- --climate-fill:#c04c00;
  --climate-soft:color-mix(in srgb,var(--primary-color) 9%,var(--card-background-color));
  --climate-hover:color-mix(in srgb,var(--primary-color) 16%,var(--card-background-color));
  accent-color:var(--primary-color);
@@ -668,6 +668,9 @@ const style = `
 :host([dark]){--primary-color:#ff9f3c;--rgb-primary-color:255,159,60}
 *{box-sizing:border-box;min-width:0}
 .page{height:100%;overflow:auto;scroll-padding-bottom:85px}
+.page,.drawer .detail{overflow-anchor:none}
+.keep-scroll{position:relative}
+.keep-scroll::after{content:"";position:absolute;inset:100% 0 auto;height:var(--scroll-offset);pointer-events:none}
 main{width:min(1080px,100%);margin:auto;padding:16px 16px 24px}
 main.connection{padding-top:calc(16px + var(--safe-area-inset-top,env(safe-area-inset-top,0px)))}
 h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{font-size:var(--ha-font-size-m,15px)}
@@ -677,6 +680,7 @@ h2,h3,p{margin:0}h2{font-size:var(--ha-font-size-xl,20px);font-weight:500}h3{fon
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;align-items:start}
 ha-card,article,.conditions{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
 ha-card.vacation{padding:6px}ha-card{padding:20px}article{padding:14px;border:1px solid var(--divider-color);border-radius:var(--ha-border-radius-lg,12px)}
+.vacation .room-symbol{color:var(--primary-color)}
 main>ha-card,main>.row,main>.grid,main>ha-alert{margin-bottom:16px}
 main>ha-alert{display:block}
 .notice-action{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
@@ -1302,6 +1306,29 @@ ${drawerStyle}
 @media(max-width:550px){main{padding:10px 10px 12px}ha-card{padding:14px}article{padding:12px 14px}.row{gap:8px}}
 `;
 
+// Keep the scroll range while HA fields and lazy views are being rebuilt.
+// Removing the spacer lets the browser clamp a shorter result without a late scroll.
+const redraws = new WeakMap();
+function redraw(scroller, draw, top = scroller.scrollTop) {
+  redraws.delete(scroller);
+  scroller.classList.toggle("keep-scroll", top > 0);
+  scroller.style.setProperty("--scroll-offset", top > 0 ? top + "px" : "");
+  if (scroller.scrollTop !== top) scroller.scrollTop = top;
+  if (top <= 0) return draw();
+  redraws.set(scroller, draw);
+  let ready;
+  try {
+    ready = draw();
+  } finally {
+    Promise.resolve(ready).finally(() => requestAnimationFrame(() => {
+      if (redraws.get(scroller) !== draw) return;
+      redraws.delete(scroller);
+      scroller.classList.remove("keep-scroll");
+      scroller.style.removeProperty("--scroll-offset");
+    }));
+  }
+}
+
 class ClimateManagerPanel extends HTMLElement {
   constructor() {
     super();
@@ -1585,13 +1612,7 @@ class ClimateManagerPanel extends HTMLElement {
   commit() {
     if (this.detail || !this.dirtyTabs.has(this.tab) || !this.valid()) return;
     if (this.conflict) return this.notice.scrollIntoView({ block: "nearest" });
-    return this.request(() => this.call("save", { revision: this.revision, config: this.config }), () => {
-      // load() retains the room by ID. Let render() keep its scroll position.
-      if (this.tab === 1) return;
-      this.tab = 0;
-      this.focusRoom = false;
-      this.page.scrollTop = 0;
-    });
+    return this.request(() => this.call("save", { revision: this.revision, config: this.config }));
   }
   canVisit(tab) {
     return this.admin || tab === 0 || tab === 2;
@@ -1641,7 +1662,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.day = day;
     // Returning from a room keeps the comparison the user opened.
     if (legacy || (tab === 1 && this.tab !== 1)) this.showSchedules = true;
-    this.page.scrollTop = 0;
     this.tab = tab;
     this.index = index ?? 0;
     this.render(push);
@@ -1662,27 +1682,39 @@ class ClimateManagerPanel extends HTMLElement {
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
     if (!this.main?.isConnected) this.layout();
-    this.nav.route = { prefix: "", path: tabs[this.tab].path };
+    let top = this.page.scrollTop;
+    const path = tabs[this.tab].path;
+    const newTab = this.nav.route?.path !== path;
+    if (newTab) this.nav.route = { prefix: "", path };
     this.syncPath(push);
     this.notice.hidden = !this.conflict;
     this.updateSave();
     if (this.detail) {
       this.drawer ??= mountDrawer(this, { el, iconButton });
       const body = this.drawer.body;
-      const scroll = body.scrollTop;
       body.oninput = (e) => { if (e.target.matches("ha-input")) this.changed(); };
       body.onchange = () => this.changed();
-      body.replaceChildren(this.notice, ...this.detail.fields());
-      body.scrollTop = scroll;
+      redraw(body, () => body.replaceChildren(this.notice, ...this.detail.fields()));
       return;
     }
     this.drawer?.remove();
     this.drawer = null;
     this.updateHeading = null;
-    const lastScroll = this.page.scrollTop;
+    const id = this.focusRoom ? room.id : null;
+    if (newTab) {
+      this.listScroll = 0;
+      top = 0;
+    } else if (id !== this.displayedRoom) {
+      if (!this.displayedRoom) this.listScroll = top;
+      top = id ? 0 : this.listScroll || 0;
+    }
+    this.displayedRoom = id;
+    redraw(this.page, () => this.renderPage(room), top);
+  }
+  renderPage(room) {
     this.main.replaceChildren(this.notice);
     if (this.dirtyTabs.has(this.tab)) {
-      const resets = rooms.filter((r) => this.resetsLearning(r));
+      const resets = this.config.rooms.filter((r) => this.resetsLearning(r));
       if (resets.length) this.main.append(alertBox(
         resets.length === 1 && this.focusRoom && resets[0] === room
           ? resetWarning
@@ -1691,14 +1723,7 @@ class ClimateManagerPanel extends HTMLElement {
       ));
     }
     this.remindSave();
-    this.content(room);
-    // HA controls render their shadow DOM asynchronously. Restore after layout.
-    cancelAnimationFrame(this.restoreScroll);
-    if (lastScroll) {
-      this.restoreScroll = requestAnimationFrame(() => {
-        this.page.scrollTop = lastScroll;
-      });
-    }
+    return this.content(room);
   }
   remindSave() {
     if (this.detail || this.dirtyTabs.size < 2 || !this.dirtyTabs.has(this.tab) ||
@@ -1714,7 +1739,7 @@ class ClimateManagerPanel extends HTMLElement {
     (this.detail ? this.save : this.validateButton).remove();
     action.disabled = this.errors.size > 0 || !!this.detail?.blocked?.();
     action.hidden = !this.detail && !this.dirtyTabs.has(this.tab);
-    this.page.classList.toggle("with-action", !action.hidden && !this.detail);
+    this.page.classList.toggle("with-action", this.dirtyTabs.has(this.tab));
     if (!this.detail && this.save.parentNode !== this.nav) this.nav.append(this.save);
   }
   layout() {
@@ -1779,10 +1804,10 @@ class ClimateManagerPanel extends HTMLElement {
       const host = el("div", "inspection", note("Chargement de l’historique…"));
       this.main.append(host);
       const { signal } = (this.analysis = new AbortController());
-      import("./analysis.js")
+      return import("./analysis.js")
         .then(({ showAnalysis }) => {
           if (!signal.aborted)
-            showAnalysis(this, this.focusRoom ? current : null, host, signal, {
+            return showAnalysis(this, this.focusRoom ? current : null, host, signal, {
               heatingAction: ({ s, a }) => heatingAction(s, a?.hvac_action),
               el,
               icon,
@@ -2374,7 +2399,7 @@ class ClimateManagerPanel extends HTMLElement {
       drawer.header.querySelector('[slot="title"]').title = r.name;
       drawer.header.querySelector(".room-tools")?.remove();
       drawer.header.append(tools);
-      drawer.body.replaceChildren(body);
+      redraw(drawer.body, () => drawer.body.replaceChildren(body));
       // Temporarily disabling the setpoint buttons can leave Escape on the page.
       if (document.activeElement === document.body) drawer.close.focus({ preventScroll: true });
     } else {
@@ -2502,7 +2527,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, options));
     const opener = this.shadowRoot.activeElement;
     this.validateButton.lastChild.textContent = "Valider";
-    this.detail = { title, fields, apply, scroll: this.page.scrollTop, opener, ...options };
+    this.detail = { title, fields, apply, opener, ...options };
     this.render();
   }
   applyDetail() {
@@ -2521,7 +2546,7 @@ class ClimateManagerPanel extends HTMLElement {
     const detail = this.detail;
     if (!detail) return;
     if (accept && detail.beforeAccept && (!await detail.beforeAccept() || detail !== this.detail)) return;
-    const { scroll, opener } = this.detail;
+    const { opener } = this.detail;
     const controls = "ha-list-item-button,ha-button,ha-icon-button,button.reading";
     const position = [...this.main.querySelectorAll(controls)].indexOf(opener);
     if (accept && this.detail.apply && (!this.valid() || !this.applyDetail())) return;
@@ -2529,8 +2554,6 @@ class ClimateManagerPanel extends HTMLElement {
     this.errors.clear();
     if (removed) this.changed();
     this.render();
-    cancelAnimationFrame(this.restoreScroll);
-    this.page.scrollTop = scroll;
     const replacement = this.main.querySelectorAll(controls)[position];
     if (replacement && replacement.localName === opener.localName)
       requestAnimationFrame(() => {
@@ -3176,7 +3199,12 @@ class ClimateManagerPanel extends HTMLElement {
           event.stopPropagation();
           const to = i + (event.key === "ArrowUp" ? -1 : 1);
           move(i, to);
-          this.main.querySelector(".rule-list")?.children[to]?.focus();
+          const moved = this.main.querySelector(".rule-list")?.children[to];
+          if (moved) requestAnimationFrame(() => {
+            if (!moved.isConnected) return;
+            moved.focus({ preventScroll: true });
+            moved.scrollIntoView({ block: "nearest" });
+          });
         };
       }
       return item;
@@ -3275,7 +3303,6 @@ class ClimateManagerPanel extends HTMLElement {
         }
         label.textContent = yaml === null ? "Modifier en YAML" : "Modifier visuellement";
         this.render();
-        body.scrollTop = 0;
         return true;
       } catch (e) {
         if (detail === this.detail) this.message(e.message || "Impossible de convertir la règle.");
@@ -3310,9 +3337,9 @@ class ClimateManagerPanel extends HTMLElement {
       details.ontoggle = () => {
         if (!details.isConnected) return;
         if (details.open) {
-          expanded = title;
-          if (details.querySelector(".rule-choices"))
+          if (expanded !== title && details.querySelector(".rule-choices"))
             details.scrollIntoView({ block: "nearest" });
+          expanded = title;
         } else {
           if (expanded === title) expanded = null;
           value.textContent = summary();
@@ -4220,7 +4247,7 @@ class ClimateManagerPanel extends HTMLElement {
       ),
       ...(c.rooms.length ? [el("ha-card", "vacation",
         el("ha-list-nav", "", listEntry(
-          symbol("mdi:palm-tree", "#008ba8"), "Configurer le mode vacances",
+          symbol("mdi:palm-tree", "var(--primary-color)"), "Configurer le mode vacances",
           c.vacation ? this.commonSummary(c.vacation) + " · " +
             (c.vacation.advance === "auto" ? "Anticipation automatique" : "Avance de " + c.vacation.advance + " min")
             : "Profils pendant l’absence et reprise du planning",

@@ -389,7 +389,7 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
             )
             if width >= 600:
                 await expect(drawer).to_have_css("border-top-color", accent)
-            await expect(validate).to_have_css("background-color", "rgb(192, 76, 0)")
+            await expect(validate).to_have_css("background-color", "rgb(183, 73, 0)")
             await expect(validate).to_have_css("color", "rgb(255, 255, 255)")
             await expect(swatch).to_have_js_property("value", "#008ba8")
             assert await panel.evaluate("""p =>
@@ -1790,6 +1790,113 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width, tmp_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("webkit", 402), ("chromium", 1280)])
+async def test_panel_scroll(climate_server, monkeypatch, engine, width):
+    """Keep independent positions through redraws, edits and list → room → list."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    rooms = setup_rooms(hass) + [make_room(i) for i in range(7, 16)]
+    common = [
+        {
+            "nom": f"Règle {i}",
+            "conditions": rooms[0]["rules"][0]["conditions"],
+            "targets": {"room_0": "home"},
+        }
+        for i in range(10)
+    ]
+    await entry.runtime_data.replace(0, {"rooms": rooms, "common_rules": common})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 610},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        page.set_default_timeout(10000)
+        panel = await open_panel(page, hass, url, path="/config")
+        scroll = panel.locator(".page")
+        drawer = panel.locator(".drawer")
+        save = panel.locator('ha-button[slot="fab"]')
+
+        async def position(element=scroll):
+            # Check after layout, not while the previous controls are still present.
+            return await element.evaluate("""async n => {
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return n.scrollTop;
+            }""")
+
+        await panel.locator(".rule-switch").last.click()
+        await expect(save).to_be_visible()
+        await scroll.evaluate("n => n.scrollTop = 320")
+        # A second refresh can arrive before the first one has painted.
+        await panel.evaluate("p => {p.render(); p.render()}")
+        assert await position() == 320
+        await panel.locator(".vacation ha-list-item-button").click()
+        await expect(drawer.locator("ha-entity-picker")).to_be_visible()
+        before = await position()
+        assert before > 0
+        await drawer.get_by_role("button", name="Fermer", exact=True).click()
+        await expect(drawer).to_have_count(0)
+        assert await position() == before
+        await save.click()
+        await expect(save).to_be_hidden()
+        await expect(page).to_have_url(url + "/climate-manager/config")
+        assert await position() == before
+
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
+        await expect(panel.locator(".room-grid")).to_be_visible()
+        await scroll.evaluate("n => n.scrollTop = 90")
+        await panel.evaluate("""p => {
+            const update = {revision: p.revision, status: p.status};
+            p.receive(p.session, update);
+            p.receive(p.session, update);
+        }""")
+        assert await position() == 90
+
+        await panel.locator('nav a[href="/climate-manager/rooms"]').click()
+        await expect(panel.locator(".schedules-view")).to_be_visible()
+        assert await position() == 0
+        await scroll.evaluate("n => n.scrollTop = 48")
+        await panel.locator(".weekdays ha-button:not(.selected)").first.click()
+        assert await position() == 48
+        await panel.locator(".schedules-view .comparison-row").first.click()
+        await expect(panel.locator(".room-settings")).to_be_visible()
+        assert await position() == 0
+        await panel.get_by_role("button", name="Pilotage").click()
+        await expect(drawer.locator("ha-switch").last).to_be_visible()
+        body = drawer.locator(".detail")
+        await body.evaluate("n => n.scrollTop = n.scrollHeight")
+        before = await position(body)
+        assert before > 0
+        await drawer.locator("ha-switch").last.click()
+        await expect(drawer).to_contain_text("30 min au maximum")
+        assert await position(body) == before
+        await drawer.get_by_role("button", name="Fermer", exact=True).click()
+        await panel.get_by_role("button", name="Toutes les pièces", exact=True).click()
+        await expect(panel.locator(".schedules-view")).to_be_visible()
+        assert await position() == 48
+
+        await panel.locator('nav a[href="/climate-manager/analysis"]').click()
+        await expect(panel.locator(".heat-summary")).to_be_visible()
+        bottom = await scroll.evaluate(
+            "n => n.scrollTop = n.scrollHeight - n.clientHeight"
+        )
+        assert bottom > 0
+        await panel.locator(".heat-row .room-name").last.click()
+        await expect(panel.locator(".room-analysis")).to_be_visible()
+        await page.go_back()
+        await expect(panel.locator(".heat-summary")).to_be_visible()
+        assert await position() == bottom
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1440), ("webkit", 390)])
 async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
     """The visible part of the room stays usable without applying the open form."""
@@ -2879,7 +2986,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(fields).to_have_js_property("value", "sensor.garden")
         await fits(panel)
         await panel.get_by_role("button", name="Enregistrer", exact=True).click()
-        await expect(panel.locator(".compact")).to_have_count(3)
+        await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
+        await expect(page).to_have_url(url + "/climate-manager/config")
+        await expect(fields).to_have_js_property("value", "sensor.garden")
         assert manager.config["outdoor_temperature_sensor"] == "sensor.garden"
         assert "water_temperature_sensor" not in manager.config
         await hass.async_block_till_done()
@@ -3249,6 +3358,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await nav.locator('a[href="/climate-manager/config"]').click()
         await fields.last.get_by_role("button", name="Effacer").click()
         await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
+        await expect(page).to_have_url(url + "/climate-manager/config")
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(panel.locator(".compact")).to_have_count(3)
         assert "outdoor_temperature_sensor" not in manager.config
         assert "water_temperature_sensor" not in manager.config
@@ -4619,6 +4731,19 @@ async def test_vacation_editor(climate_server, monkeypatch, engine, width, tmp_p
         open_settings = panel.get_by_role("button", name="Configurer le mode vacances")
         save = panel.get_by_role("button", name="Enregistrer", exact=True)
         validate = drawer.get_by_role("button", name="Valider", exact=True)
+        palm = panel.locator(".vacation .room-symbol")
+        for scheme, accent in [
+            ("dark", "rgb(255, 159, 60)"),
+            ("light", "rgb(183, 73, 0)"),
+        ]:
+            await page.emulate_media(color_scheme=scheme)
+            await expect(panel.locator("nav ha-tab[active]")).to_have_css(
+                "color", accent
+            )
+            await expect(palm).to_have_css("color", accent)
+        await expect(panel.get_by_role("button", name="Exporter YAML")).to_have_css(
+            "background-color", "rgb(183, 73, 0)"
+        )
         await open_settings.click()
         await expect(
             drawer.get_by_role("button", name="Ajouter une condition")
