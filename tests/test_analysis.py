@@ -677,6 +677,16 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await browser.close()
 
 
+async def wait_for_chart_size(chart):
+    await chart.evaluate("""async el => {
+        for (let i=0; i<120; i++) {
+            if (el.chart?.getWidth() === el.clientWidth && el.chart?.getHeight() === el.clientHeight) return;
+            await new Promise(requestAnimationFrame);
+        }
+        throw Error("Resize timeout");
+    }""")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("engine", "sizes"),
@@ -788,13 +798,7 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
         for width, height in sizes:
             await page.set_viewport_size({"width": width, "height": height})
             await expect(chart).to_be_visible()
-            await chart.evaluate("""async el => {
-                for (let i=0; i<120; i++) {
-                    if (el.chart?.getWidth() === el.clientWidth && el.chart?.getHeight() === el.clientHeight) return;
-                    await new Promise(requestAnimationFrame);
-                }
-                throw Error("Resize timeout");
-            }""")
+            await wait_for_chart_size(chart)
             await page.screenshot(path=tmp_path / f"analysis-{width}.png")
             await fits(panel, editing=False)
             await expect(panel.locator(".wave .heating").first).to_be_visible()
@@ -873,6 +877,169 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
         await page.wait_for_timeout(350)
         await page.screenshot(path=tmp_path / "wet.png")
         await fits(panel, editing=False)
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, width):
+    """Same nine hours of Recorder data, different forecast origins."""
+    from test_physics import train
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], name="Séjour", rules=[])
+    await manager.replace(
+        0,
+        {
+            **manager.config,
+            "rooms": [room],
+            "outdoor_temperature_sensor": "sensor.outside",
+        },
+    )
+    await hass.async_block_till_done()
+    source = manager.snapshot()["analysis"][room["id"]]["sensor"]
+    start = dt_util.start_of_local_day() - timedelta(days=1)
+    ms = round(start.timestamp() * 1000)
+    for minute in range(0, 541, 15):
+        ts = start.timestamp() + minute * 60
+        target = 18.5 if 150 <= minute < 420 else 21
+        if minute in (0, 150, 195, 420):
+            manual = minute == 420
+            hass.states.async_set(
+                source,
+                "manual" if manual else "schedule",
+                dict(
+                    room_id=room["id"],
+                    target=None if manual else target,
+                    actual=target,
+                    manual=manual,
+                    profile_name="Éco" if minute else "Confort",
+                    command=minute,
+                ),
+                timestamp=ts,
+            )
+        air = (
+            18.5 + minute / 60
+            if minute < 150
+            else 21 - (minute - 150) / 180
+            if minute < 420
+            else 19.5 + (minute - 420) / 80
+        )
+        hass.states.async_set(
+            room["climate"],
+            "heat",
+            dict(
+                current_temperature=round(air, 2),
+                current_humidity=51,
+                temperature=target,
+                hvac_action="heating" if air < target else "idle",
+            ),
+            timestamp=ts,
+        )
+        hass.states.async_set(
+            "sensor.outside",
+            str(4 + minute / 60),
+            {"unit_of_measurement": "°C"},
+            timestamp=ts,
+        )
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+    manager.learning.models[room["id"]] = train()
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 920},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            color_scheme="dark" if width < 600 else "light",
+            service_workers="block",
+        )
+        errors, frames = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on(
+            "websocket",
+            lambda ws: ws.on("framesent", lambda msg: frames.append(json.loads(msg))),
+        )
+        page.set_default_timeout(10000)
+        await page.clock.set_fixed_time(start + timedelta(hours=9))
+        panel = await open_panel(
+            page,
+            hass,
+            url,
+            path="/analysis/room_0",
+            group="system-users" if width < 600 else "system-admin",
+        )
+        chart = panel.locator("ha-chart-base")
+        await expect(panel.locator(".period")).to_have_count(3)
+        toggle = panel.get_by_role("button", name="Prévision", exact=True)
+        details = panel.locator(".forecast-details")
+
+        def calls():
+            return [
+                x
+                for x in frames
+                if isinstance(x, dict) and x.get("type") == "climate_manager/forecast"
+            ]
+
+        async def select(minute):
+            await chart.evaluate(
+                """(el,t)=>el.dispatchEvent(new CustomEvent('chart-select',
+                {detail:{start:t}}))""",
+                ms + minute * 60000,
+            )
+
+        await expect(details).to_be_hidden()
+        assert not calls()
+        await select(375)
+        await toggle.click()
+        # Mean absolute errors from the continuous solution, 36 comparisons
+        # per horizon. Only the starting conditions change between replays.
+        for hours, error, origins in [
+            (2, "0,32", [0, 120, 150, 270, 390, 420]),
+            (1, "0,22", [0, 60, 120, 150, 210, 270, 330, 390, 420, 480]),
+            (4, "0,49", [0, 150, 390, 420]),
+        ]:
+            if hours != 2:
+                await (
+                    panel.locator(".forecast-options")
+                    .get_by_role("button", name=f"{hours} h")
+                    .click()
+                )
+            await expect(details).to_contain_text("Écart absolu moyen " + error + " °C")
+            await expect(panel.locator(".cursor")).to_have_text("06:15")
+            assert calls()[-1]["hours"] == hours
+            points = calls()[-1]["origins"]
+            assert [(p["at"] - ms) / 60000 for p in points] == origins
+            assert [p["outdoor"] for p in points] == [4 + m / 60 for m in origins]
+            assert await chart.evaluate("""el=> {
+                const s=el.data.find(s=>s.id==='forecast');
+                return s.data.filter(p=>p.symbol==='emptyCircle').map(p=>p.value);
+            }""") == [[p["at"], p["air"]] for p in points]
+            await fits(panel, editing=False)
+            await page.wait_for_timeout(200)
+            await page.screenshot(path=tmp_path / f"forecast-{width}-{hours}.png")
+            if hours == 2:
+                # The last forecast still owes its error at the exact reset.
+                await select(120)
+                await expect(details).to_contain_text("Écart -0,5 °C")
+                await expect(details).to_contain_text("Calcul de 00:00 · +2 h")
+                await select(375)
+        if width == 390:
+            await page.set_viewport_size({"width": 320, "height": 750})
+            await wait_for_chart_size(chart)
+            await fits(panel, editing=False)
+            await page.screenshot(path=tmp_path / "forecast-320-4.png")
+        assert len(calls()) == 3
+        await toggle.click()
+        await expect(details).to_be_hidden()
+        assert not await chart.evaluate("el=>el.data.some(s=>s.id==='forecast')")
         assert not errors
         await browser.close()
 

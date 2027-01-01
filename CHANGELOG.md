@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.5.0-dev.2
+
+Préversion du 1er janvier 2027 · Comparer la prévision à la température mesurée
+
+- Dans **Analyse**, ouvrez une pièce puis touchez **Prévision** pour superposer la courbe violette à la température mesurée. Choisissez un recalcul toutes les **1 h**, **2 h** (par défaut) ou **4 h**.
+- Chaque changement de consigne relance la prévision depuis la température mesurée à cet instant. Entre deux changements, le modèle repart du dernier relevé connu à chaque échéance. Les cercles indiquent ces départs.
+- Déplacez le curseur pour lire les températures, leur écart et l’heure du calcul. L’écart absolu moyen inclut la dernière mesure de chaque période avant le nouveau départ.
+- Les prévisions passées sont reconstituées à partir de l’historique disponible au début de chaque période. La courbe peut être incomplète si des mesures manquent. Cette comparaison ne change ni l’apprentissage ni le pilotage.
+- Après installation, redémarrez Home Assistant et actualisez le panneau. Conservez l’apprentissage existant.
+
 ## 1.5.0-dev.1
 
 Préversion du 1er janvier 2027 · Apprentissage thermique et anticipation

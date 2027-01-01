@@ -4,6 +4,7 @@ from math import exp, log
 
 import pytest
 
+from custom_components.climate_manager.physics import replay_forecasts
 from custom_components.climate_manager.preheat import Comfort
 from custom_components.climate_manager.thermal import (
     DAY,
@@ -58,6 +59,55 @@ def test_identify_room_from_heat_and_rest_then_predict_other_starting_temperatur
             assert actual == pytest.approx(air + 1, abs=0.005)
     restored = RoomModel(room.history)
     assert restored.summary()["model"] == model
+
+
+@pytest.mark.parametrize("hours", [1, 2, 4])
+def test_forecast_every_minute_from_cold_and_hot_radiators(hours):
+    history = train(slope=-0.05).history
+    for outside in (-5, 5, 12):
+        power = 2.5 - 0.05 * (outside - 5)
+        for elapsed in (0, 25):
+            air = temperature(elapsed, 18, outside, power, 0.05, 10)
+            origin = dict(
+                at=13 * DAY * 1000, air=air, target=21, outdoor=outside, elapsed=elapsed
+            )
+            (curve,) = replay_forecasts(history, [origin], hours)
+            expected = [
+                min(21, temperature(t + elapsed, 18, outside, power, 0.05, 10))
+                for t in range(hours * 60 + 1)
+            ]
+            assert curve == pytest.approx(expected, abs=0.003)
+
+
+def test_forecast_starts_with_remaining_heat_then_cools_to_the_target():
+    history = train().history
+    history["peaks"] = [dict(gain=0.4, lag=20, time=i) for i in range(5)]
+    origin = dict(at=13 * DAY * 1000, air=20, target=19, outdoor=5, stopped=10)
+    (curve,) = replay_forecasts(history, [origin], 4)
+    assert curve[0] == 20
+    assert curve[10] == 20.2
+    assert curve[70] == pytest.approx(5 + 15.2 * exp(-0.05), abs=0.0001)
+    assert curve[-1] == min(curve) == 19
+
+
+def test_forecast_does_not_learn_from_later_observations():
+    history = train().history
+    at = 13 * DAY * 1000
+    origin = dict(at=at, air=18, target=21, outdoor=5)
+    (expected,) = replay_forecasts(history, [origin], 1)
+    # Only four rises at the first start. The stronger future heating must
+    # affect the last start alone, even when all are requested in one batch.
+    history["heating"] += [
+        dict(row, speed=4, time=14 * DAY) for row in history["heating"]
+    ]
+    early, now, later = replay_forecasts(
+        history,
+        [dict(origin, at=5 * DAY * 1000), origin, dict(origin, at=15 * DAY * 1000)],
+        1,
+    )
+    assert early is None
+    assert now == expected
+    assert later[-1] > now[-1]
 
 
 def test_preheat_depends_on_actual_temperature_weather_and_radiator_state():

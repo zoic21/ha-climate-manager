@@ -17,6 +17,7 @@ from .const import DOMAIN, OUTDOOR, device_key
 from .formats import API_VERSION
 from .learning import SIGNAL, learning_entities
 from .measurements import SINGLE_SENSORS, probes
+from .physics import replay_forecasts
 from .strategy import profile_style
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +57,16 @@ def _can_control(manager, user, room):
     return not switch or allowed(switch, POLICY_CONTROL)
 
 
+def _can_read_model(manager, user, room):
+    if user.is_admin:
+        return True
+    outdoor = manager.config.get(OUTDOOR)
+    allowed = user.permissions.check_entity
+    return all(allowed(entity, POLICY_READ) for entity in learning_entities(room)) and (
+        not outdoor or allowed(outdoor, POLICY_READ)
+    )
+
+
 def _today(room, plan_name, day):
     """Resolve just the visible timeline, without sending the weekly schedules."""
     for plan in room["plans"]:
@@ -90,6 +101,8 @@ def _panel_state(manager, user, *, live=False):
         key = room["id"]
         card = {field: room[field] for field in ("id", "name", "climate", "strategy")}
         card["can_control"] = _can_control(manager, user, room)
+        if manager.config.get(OUTDOOR) and _can_read_model(manager, user, room):
+            card[OUTDOOR] = manager.config[OUTDOOR]
         for field in SINGLE_SENSORS:
             if (sensor := room.get(field)) and allowed(sensor, POLICY_READ):
                 card[field] = sensor
@@ -141,8 +154,29 @@ def register(hass):
         probatio.Required("revision"): int,
     }
     yaml_input = probatio.All(str, probatio.Length(max=MAX_BYTES))
+    temperature = probatio.All(
+        probatio.Any(int, float), probatio.Range(min=-90, max=150)
+    )
+    minutes = probatio.All(probatio.Any(int, float), probatio.Range(min=0, max=1500))
+    origin = {
+        probatio.Required("at"): probatio.All(
+            int, probatio.Range(min=0, max=253402300800000)
+        ),
+        probatio.Required("air"): temperature,
+        probatio.Required("target"): temperature,
+        probatio.Optional("outdoor"): temperature,
+        probatio.Optional("elapsed"): minutes,
+        probatio.Optional("stopped"): minutes,
+    }
     for action, fields in {
         "get": {},
+        "forecast": {
+            probatio.Required("room_id"): str,
+            probatio.Required("hours"): probatio.All(int, probatio.In((1, 2, 4))),
+            probatio.Required("origins"): probatio.All(
+                probatio.Length(min=1, max=128), [origin]
+            ),
+        },
         "reset_learning": learning_fields,
         "recalculate_learning": learning_fields,
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
@@ -167,7 +201,7 @@ def register(hass):
         },
     }.items():
         handler = ws.async_response(handle)
-        if action not in ("get", "mode", "manual_temperature"):
+        if action not in ("get", "forecast", "mode", "manual_temperature"):
             handler = ws.require_admin(handler)
         ws.async_register_command(
             hass,
@@ -197,15 +231,10 @@ def subscribe_learning(hass, connection, msg):
         user = connection.user
         visible = None
         if not user.is_admin:
-            allowed = user.permissions.check_entity
-            outdoor = manager.config.get(OUTDOOR)
             visible = {
                 room["id"]
                 for room in manager.config["rooms"]
-                if all(
-                    allowed(entity, POLICY_READ) for entity in learning_entities(room)
-                )
-                and (not outdoor or allowed(outdoor, POLICY_READ))
+                if _can_read_model(manager, user, room)
             }
         connection.send_event(
             msg["id"],
@@ -259,7 +288,18 @@ async def handle(hass, connection, msg):
                     or not _can_control(manager, user, planner.room)
                 ):
                     raise Unauthorized
-            if action in ("reset_learning", "recalculate_learning"):
+            if action == "forecast":
+                key = msg["room_id"]
+                room = manager.learning.rooms.get(key)
+                if not room or not _can_read_model(manager, user, room):
+                    raise Unauthorized
+                model = manager.learning.models[key]
+                # Take a snapshot before releasing the lock to live observations.
+                history = {
+                    name: [row.copy() for row in model.history[name]]
+                    for name in ("heating", "cooling", "peaks")
+                }
+            elif action in ("reset_learning", "recalculate_learning"):
                 if msg["revision"] != manager.revision:
                     raise ValueError("Configuration modifiée. Actualisez le panneau.")
                 if action == "reset_learning":
@@ -287,7 +327,18 @@ async def handle(hass, connection, msg):
                         )
                     await manager.ctrl.async_mode(msg["room_id"], msg["manual"])
                 result = _panel_state(manager, user)
-        if action == "recalculate_learning":
+        if action == "forecast":
+            result = await hass.async_add_executor_job(
+                replay_forecasts, history, msg["origins"], msg["hours"]
+            )
+            room = manager.learning.rooms.get(key)
+            if (
+                not room
+                or manager.learning.models[key] is not model
+                or not _can_read_model(manager, user, room)
+            ):
+                raise Unauthorized
+        elif action == "recalculate_learning":
             # Keep controls available during the query, even if the panel closes.
             try:
                 results = await asyncio.shield(replay)

@@ -1462,7 +1462,7 @@ class ClimateManagerPanel extends HTMLElement {
       // thermostat updates, but rebuild it if the visible entities change.
       const keepChart = !this.admin && this.tab === 2 && update.revision === this.revision &&
         update.rooms.length === this.config.rooms.length && update.rooms.every((room, i) =>
-          ["id", "climate", "temperature_sensor", "ambient_sensor", "humidity_sensor", "decision_sensor"]
+          ["id", "climate", "temperature_sensor", "ambient_sensor", "humidity_sensor", "decision_sensor", "outdoor_temperature_sensor"]
             .every((key) => room[key] === this.config.rooms[i][key]));
       this.load(update);
       if (!keepChart) this.render();

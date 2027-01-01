@@ -168,6 +168,31 @@ class Balance:
             air = value
         return air
 
+    def projection(self, minutes, air, target, outdoor, elapsed=0, stopped=None):
+        """One fixed-setpoint forecast. Index zero is the measured air at dispatch."""
+        values = [air]
+        if air < target:
+            power, _ = self.heat(outdoor)
+            if not self.learned or (power or 0) <= 0:
+                return None
+            for value in self._trajectory(air, outdoor, elapsed, minutes):
+                values.append(min(target, value))
+                if value >= target:
+                    break
+        elif air > target or (stopped is not None and stopped < self.lag):
+            if not (self.loss and outdoor is not None or self.cooling):
+                return None
+            for minute in range(1, minutes + 1):
+                value = self.coast(air, outdoor, minute, stopped)
+                values.append(max(target, value))
+                if value <= target:
+                    break
+        elif not self.learned:
+            return None
+        # Once the target is reached the thermostat is assumed to maintain it.
+        values.extend([target] * (minutes + 1 - len(values)))
+        return [round(v, 4) for v in values]
+
     def warmup(self, air, target, outdoor, elapsed=0, limit=1440):
         """Interpolate the crossing inside the last minute."""
         if air >= target:
@@ -259,3 +284,29 @@ def fit(heating, cooling, peaks):
         net_quality=confidence(net, net_speed, rises),
         cooling_quality=confidence(losses, loss, len(losses)),
     )
+
+
+def replay_forecasts(history, origins, hours):
+    """Rebuild each curve using only the observations available at its start."""
+    curves = []
+    previous = None
+    for origin in origins:
+        stamp = origin["at"] / 1000
+        records = tuple(
+            [row for row in history[name] if row["time"] <= stamp]
+            for name in ("heating", "cooling", "peaks")
+        )
+        if records != previous:
+            model = fit(*records)
+            previous = records
+        curves.append(
+            model.projection(
+                hours * 60,
+                origin["air"],
+                origin["target"],
+                origin.get("outdoor"),
+                origin.get("elapsed", 0),
+                origin.get("stopped"),
+            )
+        )
+    return curves

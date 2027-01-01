@@ -4,7 +4,9 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 
 ## Droits d’accès
 
-Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `import_rule`, `export_rule`, `learning`, `recalculate_learning` et `reset_learning` exigent une session administrateur.
+Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `import_rule`, `export_rule`, `recalculate_learning` et `reset_learning` exigent une session administrateur.
+
+Les opérations `learning` et `forecast` exigent le droit de lecture du thermostat, des sondes de température de la pièce, des contacts et de la sonde extérieure configurée. Sous ces mêmes conditions, la carte de la pièce contient aussi `outdoor_temperature_sensor` si la sonde est configurée.
 
 Pour les autres comptes, `get`, `subscribe` et la réponse de `mode` contiennent uniquement `version`, `revision`, `startup_until`, `rooms` et `status`. Le serveur filtre les pièces selon le droit de lecture du thermostat et les sondes selon leurs propres droits. Chaque carte de `rooms` contient les informations nécessaires à l’affichage, dont `can_control` et, en Auto, la frise active `today` du jour local. Relire `get` au changement de jour. Ni `config` ni `analysis` ne sont transmis.
 
@@ -17,6 +19,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 | `climate_manager/get` | Aucun | Lire la vue d’ensemble ou, pour un administrateur, la configuration, la révision et les décisions. |
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
 | `climate_manager/learning` | `room_id` (chaîne, facultatif), `compact` (booléen, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
+| `climate_manager/forecast` | `room_id` (chaîne), `hours` (1, 2 ou 4), `origins` (1 à 128 départs) | Simuler la température minute par minute depuis chaque départ, en lecture seule. |
 | `climate_manager/recalculate_learning` | `room_id` (chaîne), `revision` (entier) | Relire jusqu’à 14 jours pour la chauffe de cette pièce. Renvoie le nombre de cycles recalculés (`recalculated`) et de maintiens seuls écartés (`maintenance`). Une seule relecture à la fois. |
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
@@ -55,6 +58,12 @@ const stop = await hass.connection.subscribeMessage(
 // À la fermeture de la vue
 await stop();
 ```
+
+### Comparer les prévisions aux relevés
+
+Le panneau détermine les départs à partir de l’historique de la journée. Chaque élément de `origins` contient `at` en **millisecondes Unix**, `air` et `target` en °C. Il peut inclure `outdoor` en °C et la durée en minutes de la chauffe déjà en cours (`elapsed`) ou du repos depuis son arrêt (`stopped`).
+
+La réponse contient une courbe par départ, dans le même ordre. Une courbe donne `60 × hours + 1` températures en °C, du relevé initial à l’échéance incluse, ou `null` si les observations antérieures ne suffisent pas. Le panneau coupe la courbe au changement de consigne, à une perte de mesure ou à la fin de la période visible. Il compare le relevé à la prévision qui se termine avant de repartir de cette mesure.
 
 ### Suivre l’apprentissage thermique
 

@@ -13,7 +13,7 @@ from homeassistant.core import Context
 from homeassistant.exceptions import Unauthorized
 from homeassistant.loader import async_get_integration
 
-from custom_components.climate_manager import _panel_name
+from custom_components.climate_manager import _SCRIPTS, _panel_name
 from custom_components.climate_manager.config_yaml import MAX_BYTES, _parse
 
 
@@ -121,11 +121,24 @@ async def test_household_analysis_permissions(climate_server):
     manager = entry.runtime_data
     office, hidden = setup_rooms(hass)[:2]
     office.update(contacts=["binary_sensor.window"], temperature_sensor="sensor.wall")
-    await manager.replace(0, {**manager.config, "rooms": [office, hidden]})
+    await manager.replace(
+        0,
+        {
+            **manager.config,
+            "rooms": [office, hidden],
+            "outdoor_temperature_sensor": "sensor.outside",
+        },
+    )
     await hass.async_block_till_done()
     source = manager.snapshot()["analysis"][office["id"]]["sensor"]
     assert source
-    readable = {office["climate"], "sensor.wall", "binary_sensor.window", source}
+    readable = {
+        office["climate"],
+        "sensor.wall",
+        "binary_sensor.window",
+        source,
+        "sensor.outside",
+    }
     user = SimpleNamespace(
         is_admin=False,
         permissions=SimpleNamespace(
@@ -134,8 +147,13 @@ async def test_household_analysis_permissions(climate_server):
     )
     result = await request(hass, "get", user=user)
     assert result["rooms"][0]["decision_sensor"] == source
+    assert result["rooms"][0]["outdoor_temperature_sensor"] == "sensor.outside"
     assert result["rooms"][0]["contacts"] == office["contacts"]
     assert "config" not in result and "analysis" not in result
+    params = dict(user=user, hours=2, origins=[dict(at=0, air=18, target=20)])
+    assert await request(hass, "forecast", room_id=office["id"], **params) == [None]
+    with pytest.raises(Unauthorized):
+        await request(hass, "forecast", room_id=hidden["id"], **params)
     events = {}
     connection = SimpleNamespace(
         user=user,
@@ -158,8 +176,18 @@ async def test_household_analysis_permissions(climate_server):
             "decision_sensor" not in (await request(hass, "get", user=user))["rooms"][0]
         )
         readable.add(source)
-        for entity in ("binary_sensor.window", "sensor.wall", office["climate"]):
+        for entity in (
+            "binary_sensor.window",
+            "sensor.wall",
+            "sensor.outside",
+            office["climate"],
+        ):
             readable.remove(entity)
+            with pytest.raises(Unauthorized):
+                await request(hass, "forecast", room_id=office["id"], **params)
+            if entity == "sensor.outside":
+                filtered = (await request(hass, "get", user=user))["rooms"][0]
+                assert "outdoor_temperature_sensor" not in filtered
             manager.learning.changed()
             await hass.async_block_till_done()
             assert events == {1: {}, 2: {}, 3: {}}
@@ -176,12 +204,10 @@ async def test_household_analysis_permissions(climate_server):
             stop()
 
 
-@pytest.mark.parametrize(
-    "script", ["panel.js", "analysis.js", "drawer.js", "schedule.js"]
-)
+@pytest.mark.parametrize("script", _SCRIPTS)
 def test_panel_identity(tmp_path, script):
     """A changed dependency invalidates the entire module graph and element."""
-    for filename in ("panel.js", "analysis.js", "drawer.js", "schedule.js"):
+    for filename in _SCRIPTS:
         (tmp_path / filename).write_text("original")
     name = _panel_name(tmp_path, "1.0.0-dev.3")
     assert name == _panel_name(tmp_path, "1.0.0-dev.3")
@@ -252,7 +278,7 @@ async def test_entry_and_yaml(climate_server):
     assert name.startswith("climate-manager-panel-")
     assert panel["module_url"] == f"/climate_manager/{version}/{name}/panel.js"
     async with aiohttp.ClientSession() as session:
-        for script in ("panel.js", "drawer.js", "analysis.js", "schedule.js"):
+        for script in _SCRIPTS:
             async with session.get(
                 urljoin(url + panel["module_url"], script)
             ) as response:
