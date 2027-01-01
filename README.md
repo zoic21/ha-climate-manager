@@ -340,7 +340,15 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Aucun cycle de test n’est lancé.
 
-Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Lorsque le thermostat signale encore une chauffe au-dessus de la consigne, la carte indique le dépassement. La prévision de retour peut apparaître une fois le thermostat au repos. Touchez **Chauffe**, **Refroidissement** ou **Inertie** pour afficher le détail sous les trois boutons. Touchez le même bouton pour refermer le détail. Les barres orange et bleues comparent les vitesses sur la même échelle en °C/h. Le nombre de cycles ou de mesures figure à côté de chaque tranche.
+Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Lorsque le thermostat signale encore une chauffe au-dessus de la consigne, la carte indique le dépassement. La prévision de retour peut apparaître une fois le thermostat au repos.
+
+Les trois tuiles de la carte **Apprentissage thermique** sont repliées par défaut. Touchez une tuile pour voir son détail. Un second appui le referme. Ouvrir une autre tuile referme la précédente. Un tiret indique une valeur encore inconnue.
+
+- **Chauffe** donne la variation nette estimée en °C/h une fois le radiateur à pleine puissance. Par exemple, avec un apport de +0,77 °C/h et des pertes de −0,30 °C/h, la pièce gagne +0,47 °C/h dans les conditions affichées. Si les pertes dépassent l’apport, la valeur est négative. Sans données suffisantes pour séparer les deux, le modèle estime directement la vitesse nette à partir des cycles de chauffe.
+- **Déperditions** indique les pertes à l’instant du relevé. À 20,5 °C dedans et 5,5 °C dehors, une perte de 0,20 °C/h pour 10 °C d’écart donne −0,30 °C/h. Si l’extérieur est plus chaud, le modèle limite ces pertes à zéro. Les baisses observées restent consultables lorsque la température extérieure manque.
+- **Inertie** indique en minutes le temps nécessaire pour atteindre environ 63 % de la puissance en partant à froid. La courbe montre la montée en puissance. Les mesures après arrêt donnent séparément la hausse résiduelle médiane, la plus forte hausse, le délai du pic en cas de hausse et le dépassement médian de la consigne.
+
+Les barres orange et bleues comparent les vitesses observées sur la même échelle en °C/h. Une chauffe qui traverse plusieurs tranches compte une seule fois dans le total. La carte précise le motif d’une confiance faible.
 
 La pièce passe de **En attente** à **En apprentissage** dès le premier cycle mesuré. **Apprentissage terminé** indique au moins cinq montées indépendantes et une vitesse médiane positive. La confiance dépend de la régularité des mesures. Les barres par tranche décrivent les observations. Une tranche manquante n’empêche plus la prévision.
 
@@ -351,7 +359,8 @@ Si l’observation est suspendue, le motif reste visible sous le statut, même l
 | Mesure | Calcul |
 | --- | --- |
 | Chauffe | Chaque mesure couvre la période depuis la précédente jusqu’à une hausse de 0,5 °C ou 15 minutes. Le temps et la variation sont répartis entre les tranches de 0,5 °C d’écart consigne–pièce, au prorata des degrés traversés. Les stagnations et les baisses comptent aussi, sauf pendant un maintien confirmé. |
-| Inertie | Hausse et délai jusqu’au pic observé dans les 30 minutes après l’arrêt. Le dépassement suppose que la consigne soit restée identique au moment de l’arrêt. |
+| Inertie au démarrage | Comparaison de la hausse sur la première fenêtre et sur le cycle entier, avec au moins trois cycles exploitables. |
+| Après l’arrêt | Hausse et délai jusqu’au pic observé dans les 30 minutes après l’arrêt. Le dépassement suppose que la consigne soit restée identique au moment de l’arrêt. |
 | Refroidissement | Après 30 minutes au repos, perte rapportée à la durée réelle sur des intervalles d’au moins une heure. Avec la sonde extérieure facultative, les mesures sont regroupées par tranche de 5 °C d’écart intérieur–extérieur positif. |
 
 Chaque cycle fournit **une vitesse par tranche**, calculée sur son temps cumulé dans la tranche. Plusieurs relevés pendant une même chauffe affinent cette valeur. À l’arrêt, le dernier relevé complète un cycle déjà validé, même si le dernier intervalle est court. Les tableaux donnent la médiane des observations, avec un poids divisé par deux tous les 30 jours. Une hausse au repos est écartée du refroidissement. Pendant la chauffe, un apport solaire occasionnel pèse peu sur la médiane, mais des apports réguliers peuvent accélérer la vitesse apprise.
@@ -362,9 +371,7 @@ Pendant le maintien, **Analyse** remplace la prévision par **Maintien en tempé
 
 **Prévision.** Le modèle de la pièce estime la puissance de chauffe en °C/h, le temps de montée en puissance des radiateurs et les pertes vers l’extérieur. Il simule la température minute par minute et réévalue le temps restant à chaque mesure. Une chauffe déjà en cours a une avance sur un radiateur froid. La température extérieure est supposée constante pendant la simulation.
 
-Dans **Analyse → Chauffe**, l’apport à la température extérieure de référence correspond à la vitesse de chauffe avant déduction des pertes. Une perte de 0,5 °C/h pour 10 °C d’écart représente environ 1 °C/h lorsque l’écart atteint 20 °C. La perte est estimée à partir d’au moins cinq mesures au repos. Si les températures extérieures observées pendant les chauffes sont assez variées, le modèle apprend aussi la variation de puissance du chauffage avec la température extérieure. Sans ces données, il utilise les montées observées dans la pièce.
-
-**Inertie** indique le temps de montée en puissance quand il a pu être estimé sur au moins trois cycles exploitables. Il correspond au temps nécessaire pour atteindre environ 63 % de la puissance. Le délai et la hausse après arrêt sont mesurés séparément.
+La perte est estimée à partir d’au moins cinq mesures au repos avec un écart intérieur–extérieur d’au moins 2 °C. Si les températures extérieures observées pendant les chauffes sont assez variées, le modèle apprend aussi la variation de puissance du chauffage avec la température extérieure.
 
 **Après une baisse de consigne**, si le thermostat est au repos et que la pièce est au-dessus de la cible, **Analyse** masque les conseils de chauffe et estime l’heure d’arrivée par refroidissement naturel. La date apparaît si l’arrivée est prévue un autre jour. Le calcul suppose une température extérieure constante et ne commande jamais la vanne.
 
@@ -398,7 +405,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - Après trois anticipations confirmées à la même température, le modèle corrige progressivement l’estimation à partir des sept derniers résultats exploitables. Il compare le temps réellement écoulé depuis l’envoi à la durée brute prévue. Une avance limitée par le réglage de la pièce ne crée donc pas de retard artificiel à compenser. La correction est bornée à 30 minutes et ne réduit jamais la durée de plus de moitié.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Une règle commune active suspend l’anticipation des créneaux. Le nom du profil n’a aucun effet particulier.
-- Dans **Analyse**, choisir une pièce et ouvrir **Chauffe** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
+- Dans **Analyse**, choisissez une pièce et ouvrez **Chauffe** pour consulter le prochain départ. Dépliez **Dernières anticipations** pour voir les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
 ## Vérifier et remplacer des entités
 

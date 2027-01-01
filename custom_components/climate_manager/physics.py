@@ -22,13 +22,21 @@ def recent(samples):
             return value
 
 
+@dataclass(frozen=True, slots=True)
+class Confidence:
+    level: str
+    reason: str | None = None
+
+
 def confidence(samples, rate, count):
-    if count < MIN_MATCHES or rate is None or rate <= 0:
-        return "low"
+    if count < MIN_MATCHES:
+        return Confidence("low", "few_samples")
+    if rate is None or rate <= 0:
+        return Confidence("low", "no_change")
     deviation = recent([(t, abs(v - rate)) for t, v in samples])
     if deviation > 0.25 * rate:
-        return "low"
-    return "high" if count >= 10 and deviation <= 0.1 * rate else "medium"
+        return Confidence("low", "variable")
+    return Confidence("high" if count >= 10 and deviation <= 0.1 * rate else "medium")
 
 
 def _loss(rows):
@@ -86,7 +94,7 @@ def _inertia(rows, loss):
             ),
         )
         samples.append((row["time"], tau))
-    return recent(samples) if len(samples) >= 3 else 0
+    return (recent(samples) if len(samples) >= 3 else 0), len(samples)
 
 
 def _weather_curve(samples):
@@ -126,14 +134,15 @@ class Balance:
     slope: float
     loss: float
     tau: float
+    inertia_samples: int
     cooling: float | None
     gain: float
     lag: float
     rises: int
     rests: int
-    quality: str
-    net_quality: str
-    cooling_quality: str
+    quality: Confidence
+    net_quality: Confidence
+    cooling_quality: Confidence
 
     @property
     def learned(self):
@@ -148,6 +157,21 @@ class Balance:
         # Limit extrapolation far from the reference temperature.
         delta = max(-10, min(10, outdoor - self.reference))
         return self.power + self.slope * delta, self.loss
+
+    def rates(self, air, outdoor):
+        """Instantaneous rates at full output. Never deduct losses from a net fit."""
+        power, _ = self.heat(outdoor)
+        coefficient = self.loss if self.rests >= MIN_MATCHES else None
+        loss = None
+        if coefficient is not None and air is not None and outdoor is not None:
+            loss = coefficient * max(0, air - outdoor)
+        separate = loss is not None and self.reference is not None
+        return {
+            "net": power - loss if separate else power,
+            "power": power if separate else None,
+            "loss": loss,
+            "loss_per_10": coefficient * 10 if coefficient is not None else None,
+        }
 
     def _trajectory(self, air, outdoor, elapsed, limit):
         """Use the same integrated balance for training and one-minute forecasts."""
@@ -234,7 +258,7 @@ def fit(heating, cooling, peaks):
     """Identify loss at rest first, then recover gross input during heating."""
     losses = _loss(cooling)
     loss = recent(losses) if len(losses) >= MIN_MATCHES else 0
-    tau = _inertia(heating, loss)
+    tau, inertia_samples = _inertia(heating, loss)
     net, gross = [], []
     rises = paired_rises = 0
     for row in heating:
@@ -273,6 +297,7 @@ def fit(heating, cooling, peaks):
         slope=slope,
         loss=loss,
         tau=tau,
+        inertia_samples=inertia_samples,
         cooling=recent([(r["time"], r["rate"]) for r in cooling]),
         gain=gain,
         lag=lag if gain > 0 else 0,

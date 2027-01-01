@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.5.0-dev.3
+
+Préversion du 1er janvier 2027 · Comprendre l’apprentissage thermique
+
+- Dans **Analyse**, les trois tuiles sont repliées par défaut. Touchez une tuile pour l’ouvrir, puis touchez-la à nouveau pour la refermer. Une seule peut être ouverte à la fois.
+- **Chauffe** indique la vitesse nette à pleine puissance. Le détail sépare l’apport du radiateur et les pertes quand le modèle le permet, puis présente les montées observées et les dernières anticipations.
+- **Déperditions** affiche la perte estimée selon les températures intérieure et extérieure. Les barres bleues permettent de la comparer aux baisses mesurées sans chauffage.
+- **Inertie** donne le temps nécessaire pour atteindre 63 % de la puissance à froid. La courbe de démarrage et les mesures après l’arrêt sont séparées.
+- Un tiret signale une valeur inconnue. La carte précise pourquoi la confiance est faible. Le pilotage et l’historique d’apprentissage sont conservés.
+- Après installation, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.5.0-dev.2
 
 Préversion du 1er janvier 2027 · Comparer la prévision à la température mesurée

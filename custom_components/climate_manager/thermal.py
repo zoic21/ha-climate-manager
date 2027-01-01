@@ -97,7 +97,7 @@ def _rates(rows, heating):
             gap=gap,
             rate=rate,
             count=len(values),
-            confidence=confidence(values, rate, matches),
+            confidence=confidence(values, rate, matches).level,
         )
         if heating:
             table[gap]["rises"] = matches
@@ -510,7 +510,7 @@ class RoomModel:
         if point.gap <= 0:
             return 0
         model = self._balance()
-        if not model.learned or model.confidence(point.outdoor) == "low":
+        if not model.learned or model.confidence(point.outdoor).level == "low":
             return None
         elapsed = self._elapsed(point)
         stopped = self._stopped(point)
@@ -571,7 +571,7 @@ class RoomModel:
         if (
             not point.heating
             or point.outdoor is None
-            or model.cooling_quality == "low"
+            or model.cooling_quality.level == "low"
             or not 0 < remaining <= min(SETTLING, model.lag * MINUTE)
         ):
             return False
@@ -598,7 +598,7 @@ class RoomModel:
             self.check = None
         if not self.check and point.gap >= 0.5 and (starting or previous.gap < 0.5):
             model = self._balance()
-            if model.learned and model.confidence(point.outdoor) != "low":
+            if model.learned and model.confidence(point.outdoor).level != "low":
                 minutes = model.warmup(
                     point.air, point.air + 0.5, point.outdoor, self._elapsed(point)
                 )
@@ -663,14 +663,13 @@ class RoomModel:
     def summary(self, *, compact=False):
         rows = self.history["heating"]
         model = self._balance()
+        quality = model.confidence(
+            self.previous.outdoor if self.previous else model.reference
+        )
         status = {
             "count": len(rows),
             "learned": model.learned,
-            "ready": model.learned
-            and model.confidence(
-                self.previous.outdoor if self.previous else model.reference
-            )
-            != "low",
+            "ready": model.learned and quality.level != "low",
             "cooling_down": not self.pause_reason and self.cooling,
             "external_gain": bool(self.rest and self.rest.external_gain),
             "pause_reason": self.pause_reason,
@@ -688,6 +687,7 @@ class RoomModel:
         holding = bool(heating and heating.holding)
         rising = heating and not holding
         current = None
+        reason = quality.reason
         if rising and point.gap > 0 and model.rises >= MIN_MATCHES:
             minutes = model.warmup(
                 point.air, point.target, point.outdoor, self._elapsed(point)
@@ -696,10 +696,15 @@ class RoomModel:
                 current = dict(
                     minutes=minutes,
                     matches=model.rises,
-                    confidence=model.confidence(point.outdoor),
+                    confidence=quality.level,
                 )
             since = heating.start.time
         elif status["cooling_down"]:
+            reason = (
+                model.cooling_quality.reason
+                if point.outdoor is not None
+                else "no_outdoor"
+            )
             minutes = model.cooldown(
                 point.air, point.target, point.outdoor, self._stopped(point)
             )
@@ -708,7 +713,7 @@ class RoomModel:
                 current = dict(
                     minutes=minutes,
                     matches=model.rests if with_loss else len(cooling),
-                    confidence=model.cooling_quality if with_loss else "low",
+                    confidence=model.cooling_quality.level if with_loss else "low",
                 )
             since = self.cooling_since
         if current:
@@ -722,6 +727,10 @@ class RoomModel:
         )
         return {
             **status,
+            "confidence_reason": reason,
+            "balance": model.rates(
+                point.air if point else None, point.outdoor if point else None
+            ),
             "speed": _median(rows, "speed"),
             "model": {
                 "power": model.power,
@@ -729,6 +738,7 @@ class RoomModel:
                 "weather_slope": model.slope,
                 "loss": model.loss,
                 "inertia": model.tau,
+                "inertia_samples": model.inertia_samples,
             },
             "heating": list(heating_table.values()),
             "cooling_by_gap": list(cooling_table.values()),
@@ -737,12 +747,14 @@ class RoomModel:
             "rests": len(cooling),
             "peaks": len(peaks),
             "gain": _median(peaks, "gain"),
+            "max_gain": max((row["gain"] for row in peaks), default=None),
             "lag": _median(peaks, "lag"),
             "overshoot": _median(peaks, "overshoot"),
             "current": current,
             "reading": (
                 {
                     "air": point.air,
+                    "outdoor": point.outdoor,
                     "target": point.target,
                     "heating": point.heating,
                     "time": point.observed,

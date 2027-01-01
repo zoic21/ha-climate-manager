@@ -81,14 +81,19 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | `holding` | Maintien confirmé après 30 minutes de chauffe à consigne fixe, avec un écart absolu à la cible de 0,2 °C au plus et une amplitude de 0,1 °C au plus. Pendant le maintien, `current` et `live_heat` valent `null`. La durée et les variations du maintien sont exclues des vitesses du cycle et des tranches. |
 | `cooling_down` | Observation active, thermostat au repos et pièce au-dessus de la cible, sans apport de chaleur détecté. Permet de masquer les indications de chauffe même si `current` vaut `null`. |
 | `current` | Durée en `minutes`, heure `arrival`, effectif `matches` et confiance `confidence` de la prévision de chauffe ou de refroidissement. |
-| `model` | `power` en °C/h à la température extérieure de référence `reference` en °C. Sans référence, vitesse nette estimée. `loss` en h⁻¹, `weather_slope` en (°C/h)/°C et constante de temps `inertia` en minutes. Les termes non identifiés valent zéro. |
+| `reading` | Dernier relevé actif avec `air`, `outdoor`, `target`, `heating` et `time`. La température extérieure vaut `null` si elle manque. Le relevé entier vaut `null` pendant une suspension. |
+| `model` | `power` en °C/h à la température extérieure de référence `reference` en °C. Sans référence, vitesse nette estimée. `loss` en h⁻¹, `weather_slope` en (°C/h)/°C et constante de temps `inertia` en minutes. `inertia_samples` compte les cycles exploitables. En dessous de trois, la valeur interne zéro signifie que l’inertie reste à déterminer. |
+| `balance` | Vitesses en °C/h. `net` est la vitesse à pleine puissance, `power` l’apport brut ajusté à la météo, `loss` la perte actuelle positive ou nulle et `loss_per_10` la perte pour 10 °C d’écart. Chaque donnée indisponible vaut `null`. |
+| `confidence_reason` | Motif d’une confiance faible pour la chauffe ou, pendant une baisse, le refroidissement. Valeurs possibles `few_samples`, `no_change`, `variable` et `no_outdoor`. Sinon `null`. |
 | `learned` | Cinq montées indépendantes ou plus et vitesse nette médiane positive. |
 | `ready` | Modèle de chauffe exploitable dans les conditions actuelles. Chaque départ vérifie aussi le délai et la possibilité d’atteindre la consigne. |
-| `peaks`, `gain`, `lag`, `overshoot` | Nombre d’arrêts mesurés, médianes de la hausse après arrêt, du délai du pic et du dépassement de consigne. |
+| `peaks`, `gain`, `max_gain`, `lag`, `overshoot` | Nombre d’arrêts mesurés, hausse médiane et maximale après arrêt, délai médian du pic et dépassement médian de consigne. |
 | `rests`, `cooling`, `cooling_now`, `cooling_by_gap` | Nombre de mesures au repos, refroidissement médian global, valeur de la tranche actuelle et tableau par écart intérieur–extérieur. Une perte de chaleur a un signe positif. |
 | `external_gain` | La dernière fenêtre au repos est en hausse et a été écartée. |
 | `slow_heating` | `slow` pendant une chauffe insuffisante, sinon `null`. Même motif sur l’entité binaire. |
 | `recent` | Les six derniers cycles mesurés au maximum, du plus ancien au plus récent. Chaque ligne donne `started`, la fin de la dernière fenêtre `time`, la durée retenue `minutes`, la variation `gain`, la vitesse `speed` et les vitesses par borne supérieure `rates`. |
+
+Le bilan utilise la température extérieure du relevé et la même correction météo que la prévision, limitée à ±10 °C autour de la référence. La perte vaut `model.loss × max(0, air − outdoor)` dès cinq mesures exploitables au repos. L’interface l’affiche avec un signe négatif. Si le modèle peut séparer les deux composantes, `net = power − loss`. Quand le modèle estime directement la vitesse nette, `power` vaut `null` et aucune perte supplémentaire n’est déduite.
 
 Chaque ligne de `heating` ou `cooling_by_gap` contient `gap` (borne supérieure incluse), `rate` (médiane pondérée), `count` et `confidence`. Le pas vaut 0,5 °C en chauffe et 5 °C au repos. Chaque cycle de chauffe fournit une observation par tranche traversée. Dans `heating`, `rises` compte les cycles avec une hausse sur cette tranche. Les stagnations et les baisses restent incluses dans `count`, la médiane et la dispersion. Une fenêtre au repos donne une observation de refroidissement. Les poids diminuent de moitié tous les 30 jours.
 

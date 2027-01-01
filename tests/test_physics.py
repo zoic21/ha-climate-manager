@@ -61,6 +61,66 @@ def test_identify_room_from_heat_and_rest_then_predict_other_starting_temperatur
     assert restored.summary()["model"] == model
 
 
+@pytest.mark.parametrize(
+    ("outdoor", "input_rate", "loss"),
+    [(5, 2.5, 0.75), (0, 2.75, 1), (-50, 3, 3.5), (22, 2, 0)],
+)
+def test_full_output_balance_uses_current_weather_and_keeps_negative_net_rates(
+    outdoor, input_rate, loss
+):
+    room = train(slope=-0.05)
+    room.observe(Reading(13 * DAY, 20, 20, False, outdoor))
+    data = room.summary()
+    assert data["reading"]["outdoor"] == outdoor
+    assert data["balance"] == pytest.approx(
+        dict(power=input_rate, loss=loss, net=input_rate - loss, loss_per_10=0.5),
+        abs=0.003,
+    )
+    assert data["model"]["inertia_samples"] == 12
+    assert data["confidence_reason"] is None
+
+
+def test_missing_context_does_not_invent_zero_losses_or_deduct_them_twice():
+    room = train(tau=0)
+    room.observe(Reading(13 * DAY, 20, 19, False))
+    data = room.summary()
+    assert data["confidence_reason"] == "no_outdoor"
+    assert data["balance"]["loss"] is data["balance"]["power"] is None
+    assert data["balance"]["loss_per_10"] == pytest.approx(0.5)
+    assert data["balance"]["net"] == pytest.approx(data["speed"], abs=0.005)
+    # Older heating observations can be net only, even when losses are known.
+    for row in room.history["heating"]:
+        row.pop("outdoor")
+    restored = RoomModel(room.history)
+    restored.observe(Reading(14 * DAY, 20, 20, False, 5))
+    balance = restored.summary()["balance"]
+    assert balance["loss"] == pytest.approx(0.75)
+    assert balance["power"] is None
+    assert balance["net"] == data["balance"]["net"]
+    restored.interrupt("Pilotage manuel")
+    assert restored.summary()["balance"]["loss"] is None
+
+
+def test_flat_observations_are_distinct_from_missing_data():
+    room = RoomModel()
+    empty = room.summary()
+    assert set(empty["balance"].values()) == {None}
+    assert empty["model"]["inertia_samples"] == 0
+    assert empty["max_gain"] is None
+    room = train(tau=0)
+    room.history["cooling"] = [
+        dict(time=i, rate=0, air=20, outdoor=5) for i in range(5)
+    ]
+    room.observe(Reading(13 * DAY, 20, 20, False, 5))
+    data = room.summary()
+    assert data["balance"]["loss"] == 0
+    assert data["balance"]["power"] == data["balance"]["net"]
+    assert data["model"]["inertia_samples"] == 12 and data["model"]["inertia"] == 0
+    room.history["cooling"].pop()
+    data = room.summary()
+    assert data["balance"]["loss"] is data["balance"]["power"] is None
+
+
 @pytest.mark.parametrize("hours", [1, 2, 4])
 def test_forecast_every_minute_from_cold_and_hot_radiators(hours):
     history = train(slope=-0.05).history
