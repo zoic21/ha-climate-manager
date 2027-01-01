@@ -67,8 +67,8 @@ Les onglets **Pièces** et **Configuration**, le détail des conditions des règ
 Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#sauvegarde-yaml). Pour démarrer, essayer une pièce simple.
 
 1. Choisir les profils et les horaires souhaités pour la première pièce. Aucune entité de mode maison n’est nécessaire.
-2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Cliquer sur **Valider**. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
-3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et valider. Faire de même pour **Éco** à 18 °C. Juste en dessous, dans **Planning**, choisir un jour puis **Ajouter un créneau**. Si les jours sont regroupés, toucher **Voir les 7 jours** pour ne modifier qu’un jour. Saisir `07:00` et `09:00`, choisir Confort, puis cliquer sur **Valider** et **Enregistrer**.
+2. Dans **Pièces**, choisir **Ajouter une pièce**, saisir son nom et sélectionner le thermostat. Fermer le volet. Dans **Ouvertures**, ajouter les éventuels contacts de fenêtre et régler le délai.
+3. Dans **Profils**, ouvrir **Confort**, régler la consigne à 20,5 °C et fermer le volet. Faire de même pour **Éco** à 18 °C. Juste en dessous, dans **Planning**, choisir un jour puis **Ajouter un créneau**. Si les jours sont regroupés, toucher **Voir les 7 jours** pour ne modifier qu’un jour. Saisir `07:00` et `09:00`, choisir Confort, fermer le volet, puis cliquer sur **Enregistrer**.
 4. Dans **Vue d’ensemble**, sans règle active et fenêtres fermées, vérifier la consigne calculée. À 7 h, le thermostat reçoit 20,5 °C. À 9 h, il conserve cette consigne si la plage suivante est libre. Pour passer à 18 °C à 9 h, créer un créneau **Éco** à partir de cette heure.
 5. Contrôler une ouverture et une fermeture après le délai configuré. Dans **Analyse**, comparer les cibles calculées et les consignes signalées par le thermostat.
 
@@ -78,14 +78,14 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 
 Dans **Pièces → Profils**, le bandeau permet de passer des tuiles aux réglages groupés.
 
-- **Tous** affiche une tuile par pièce. Toucher le nom pour ouvrir la fiche complète ou une température pour régler uniquement cette consigne. Après modification, toucher **Valider**.
-- Choisir un profil, par exemple **Nuit**, pour regrouper les pièces par température. Seules les pièces ayant un profil de ce nom apparaissent. Toucher une pièce pour modifier sa consigne seule, ou le crayon du groupe pour en modifier plusieurs. Décocher les pièces à exclure, vérifier les températures avant et après, puis toucher **Appliquer**.
+- **Tous** affiche une tuile par pièce. Toucher le nom pour ouvrir la fiche complète ou une température pour régler uniquement cette consigne. Après modification, fermer le volet.
+- Choisir un profil, par exemple **Nuit**, pour regrouper les pièces par température. Seules les pièces ayant un profil de ce nom apparaissent. Toucher une pièce pour modifier sa consigne seule, ou le crayon du groupe pour en modifier plusieurs. Décocher les pièces à exclure, vérifier les températures avant et après, puis fermer le volet.
 
 Les consignes modifiées restent dans le brouillon jusqu’au clic sur **Enregistrer**. Les autres profils, les icônes, les couleurs et les horaires sont conservés.
 
 Pour consulter l’apprentissage et les prévisions de chauffe, ouvrir **Analyse** puis choisir la pièce.
 
-**Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. Si vous changez de fiche ou d’onglet sans avoir validé vos modifications, Climate Manager demande confirmation avant de les abandonner. Le reste du brouillon est conservé.
+**Pilotage**, **Mesures**, **Ouvertures**, les profils, les règles et les créneaux de planning s’ouvrent dans un volet à droite, par-dessus la page. La partie visible de la page reste accessible. La fermeture du volet, le passage à une autre fiche et le changement d’onglet conservent les modifications dans le brouillon.
 
 Sur ordinateur, un trait apparaît au survol du bord gauche du volet. Le faire glisser pour ajuster la largeur ou le sélectionner avec **Tab** et utiliser les flèches **←** et **→**. Un double-clic rétablit la largeur initiale. Sur mobile, ajuster la hauteur du volet en faisant glisser sa poignée. Les profils et le pilotage s’ouvrent directement en grand.
 
@@ -99,11 +99,11 @@ Conservez au moins un profil par pièce. Sur une **plage libre**, en l’absence
 
 Dans la fiche de la pièce, choisir une icône et une couleur pour chaque profil. Lors de la création, Climate Manager propose une apparence en fonction du nom saisi et utilise l’orange si le nom n’a pas de couleur prédéfinie. Pour changer la couleur, utiliser la palette de Home Assistant ou saisir un code hexadécimal. Renommer un profil ou modifier sa température conserve son apparence. Ces choix sont propres à la pièce et figurent dans l’export YAML.
 
-Si huit pièces ont un profil « Éco », toucher **Appliquer aux 7 autres pièces**, puis **Valider** et **Enregistrer**. La copie concerne uniquement l’icône et la couleur. Chaque pièce garde sa consigne. Les majuscules sont ignorées et les accents comptent. La copie est ponctuelle et ne crée aucun profil manquant.
+Si huit pièces ont un profil « Éco », toucher **Appliquer aux 7 autres pièces**, fermer le volet, puis toucher **Enregistrer**. La copie concerne uniquement l’icône et la couleur. Chaque pièce garde sa consigne. Les majuscules sont ignorées et les accents comptent. La copie est ponctuelle et ne crée aucun profil manquant.
 
 La vue d’ensemble, la fiche et le planning utilisent la couleur du profil. Les consignes fixes du planning gardent une couleur liée à leur température. Les hachures repèrent les périodes hors créneau.
 
-Dans un volet, **Valider** met à jour le brouillon. Fermer le volet sans valider abandonne la saisie en cours. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon. Les commandes de l’accueil sont alors désactivées. **Reprendre** permet de retrouver les modifications. En cas de conflit avec une autre modification, **Recharger** propose d’abandonner le brouillon pour récupérer la configuration à jour.
+Fermez le volet avec la croix, la touche **Échap** ou un glissement vers le bas sur mobile. En cas d’erreur, corrigez la saisie ou choisissez **Abandonner la saisie** pour conserver le reste du brouillon. La fiche de la pièce signale les modifications non enregistrées. Changer d’onglet conserve le brouillon. Les commandes de l’accueil sont alors désactivées. **Reprendre** permet de retrouver les modifications. En cas de conflit avec une autre modification, **Recharger** propose d’abandonner le brouillon pour récupérer la configuration à jour.
 
 Le bouton flottant **Enregistrer** apparaît en bas à droite dans les onglets modifiés. Lui seul applique les changements de configuration en attente, y compris ceux des autres onglets. Après l’enregistrement, **Pièces** et **Configuration** restent ouverts à la même position. Pour abandonner tout le brouillon, choisir **⋮ → Annuler les modifications** dans la fiche.
 
@@ -119,11 +119,11 @@ Dans **Pièces et consignes**, choisissez un **Profil commun**. Chaque pièce ga
 
 Si **Vacances** et **Absent** sont deux règles communes, la seconde reprend la main dès que la première se termine et que la maison est toujours absente. Pour reprendre le planning avant l’arrivée, utilisez le mode vacances.
 
-**Valider** modifie le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
+Fermer le volet met à jour le brouillon. **Enregistrer** applique les modifications. Consultez les [exemples de règles communes](docs/plannings.md#règles-communes-à-plusieurs-pièces).
 
 ### Mode vacances
 
-Dans **Configuration → Configurer le mode vacances**, choisissez un assistant `input_datetime` avec date et heure. Ajoutez si besoin une condition Home Assistant, par exemple « Mode maison est Absent ». Sélectionnez le profil commun et les exceptions, puis cliquez sur **Valider** et **Enregistrer**. Si vous utilisiez déjà une règle commune **Vacances**, désactivez-la pour éviter un doublon. Conservez la règle **Absent**.
+Dans **Configuration → Configurer le mode vacances**, choisissez un assistant `input_datetime` avec date et heure. Ajoutez si besoin une condition Home Assistant, par exemple « Mode maison est Absent ». Sélectionnez le profil commun et les exceptions, fermez le volet, puis cliquez sur **Enregistrer**. Si vous utilisiez déjà une règle commune **Vacances**, désactivez-la pour éviter un doublon. Conservez la règle **Absent**.
 
 Le mode démarre dès que le retour est dans le futur et que toutes les conditions sont remplies. Sans condition, la date future suffit. Les pièces exclues ou sans le profil demandé conservent leurs règles habituelles.
 
@@ -139,7 +139,7 @@ Consultez [un exemple de retour à 18 h](docs/plannings.md#retour-de-vacances).
 
 Ouvrez une règle commune ou une règle de pièce, puis choisissez **⋮ → Modifier en YAML** en haut à droite du volet. Le texte reprend la règle entière, y compris les changements déjà saisis dans le formulaire. Vous pouvez aussi partir d’une nouvelle règle.
 
-Choisissez **⋮ → Modifier visuellement** pour revenir au formulaire ou **Valider** pour placer la règle dans le brouillon. En cas d’erreur, le texte reste ouvert pour correction. Seul **Enregistrer** applique le brouillon. Les commentaires et la mise en forme du YAML ne sont pas conservés.
+Choisissez **⋮ → Modifier visuellement** pour revenir au formulaire ou fermez le volet pour placer la règle dans le brouillon. En cas d’erreur, le texte reste ouvert pour correction. Seul **Enregistrer** applique le brouillon. Les commentaires et la mise en forme du YAML ne sont pas conservés.
 
 ### Activation et ordre des règles
 
@@ -184,7 +184,7 @@ Dans la fiche, la température ambiante et l’humidité figurent sous le nom de
 
 Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
-Dans **Réglages → Mesures**, choisir une ou plusieurs sondes de température et, si besoin, un capteur d’humidité. Valider puis enregistrer. Sans sélection, la carte recherche un capteur unique du même type sur l’appareil du thermostat, puis utilise la mesure du thermostat si nécessaire. L’apprentissage sans sonde sélectionnée utilise la température du thermostat.
+Dans **Réglages → Mesures**, choisir une ou plusieurs sondes de température et, si besoin, un capteur d’humidité. Fermer le volet puis enregistrer. Sans sélection, la carte recherche un capteur unique du même type sur l’appareil du thermostat, puis utilise la mesure du thermostat si nécessaire. L’apprentissage sans sonde sélectionnée utilise la température du thermostat.
 
 Avec des sondes de température sélectionnées, le capteur **Température ambiante** donne la moyenne des mesures valides, après conversion en °C. La carte, l’analyse, l’apprentissage et l’anticipation utilisent cette référence. Une sonde déjà configurée reste sélectionnée. L’ajout ou le retrait d’une sonde réinitialise l’apprentissage à l’enregistrement. Changer leur ordre ou activer la transmission conserve l’apprentissage.
 
@@ -193,7 +193,7 @@ L’**âge maximal** vaut 60 minutes par défaut. Choisir une durée supérieure
 **Partager la température entre plusieurs vannes**
 
 1. Dans l’intégration de chaque vanne, activer la source externe. Repérer l’entité `number` qui reçoit la température ambiante en °C. Pour une Sonoff TRV-ZBT sous ZHA, chercher **External temperature sensor value**. Écarter les réglages de consigne, de calibration ou de protection antigel.
-2. Dans **Réglages → Mesures**, sélectionner les sondes puis activer **Transmettre la température aux vannes**. Cette option est désactivée par défaut. Choisir l’entrée de chaque vanne, puis valider et enregistrer.
+2. Dans **Réglages → Mesures**, sélectionner les sondes puis activer **Transmettre la température aux vannes**. Cette option est désactivée par défaut. Choisir l’entrée de chaque vanne, puis fermer le volet et enregistrer.
 3. Vérifier les valeurs reçues et le capteur **Défaut de mesure**. Par exemple, trois sondes à 19, 20 et 21 °C donnent 20 °C aux deux radiateurs. Quand la première expire, la moyenne passe à 20,5 °C.
 
 Chaque vanne conserve sa régulation locale. Climate Manager arrondit la mesure au pas de chaque entrée et l’envoie à chaque changement utile, au démarrage, au retour de la vanne et toutes les 30 minutes. La transmission reste active en Manuel. Le pilotage global arrêté suspend les envois. Climate Manager ne modifie ni la source des vannes ni les consignes pour compenser la température.

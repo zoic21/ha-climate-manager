@@ -718,6 +718,7 @@ function startupCurve(el, tau, minutes) {
 
 function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const { el, note, icon, button, temp } = ui;
+  const view = panel.analysisView;
   const title = el("h2", "", "Apprentissage thermique");
   const card = el("ha-card", "thermal", title);
   host.append(card);
@@ -745,7 +746,9 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const increase = (value) => (value > 0 ? "+" : "") + gain(value);
   const feedback = el("small", "muted");
   feedback.setAttribute("role", "status");
-  const recalculate = button("Recalculer", async () => {
+  const recalculate = button("Recalculer", () => ui.refresh(runRecalculation), "mdi:calculator-variant-outline");
+  recalculate.title = "Recalculer la chauffe des 14 derniers jours avec l’historique Home Assistant";
+  async function runRecalculation() {
     recalculate.disabled = true;
     feedback.textContent = "Recalcul en cours…";
     try {
@@ -761,8 +764,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     } finally {
       recalculate.disabled = panel.dirty || panel.conflict;
     }
-  }, "mdi:calculator-variant-outline");
-  recalculate.title = "Recalculer la chauffe des 14 derniers jours avec l’historique Home Assistant";
+  }
   const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
     "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
@@ -830,7 +832,8 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
             + (item.arrival == null ? "" : " · Atteinte " + hour(item.arrival))));
       }),
     );
-    history.open = !!card.querySelector(".thermal-comfort[open]");
+    history.open = !!view.comfortOpen;
+    history.ontoggle = () => { if (history.isConnected) view.comfortOpen = history.open; };
     const fragment = document.createDocumentFragment();
     if (next) fragment.append(next);
     fragment.append(history);
@@ -856,12 +859,11 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     if (reason) message.append(el("small", "", reason));
     return message;
   }
-  let expanded = null;
   function render(data) {
     const tabs = el("div", "thermal-speeds");
     const panels = el("div", "thermal-panels");
     function select(key) {
-      expanded = key;
+      view.expanded = key;
       for (const tab of tabs.children) tab.ariaExpanded = String(tab.dataset.key === key);
       for (const panel of panels.children) panel.hidden = panel.dataset.key !== key;
     }
@@ -873,7 +875,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
       tab.type = "button";
       tab.dataset.key = details.dataset.key = key;
       tab.setAttribute("aria-controls", details.id);
-      tab.onclick = () => select(expanded === key ? null : key);
+      tab.onclick = () => select(view.expanded === key ? null : key);
       tabs.append(tab);
       panels.append(details);
     }
@@ -954,7 +956,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     const hasData = data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length;
     recalculate.disabled = panel.dirty || panel.conflict || data.loading || data.recalculating;
     clear.disabled = recalculate.disabled || !hasData;
-    select(expanded);
+    select(view.expanded);
     const focus = card.querySelector(".thermal-section:focus")?.dataset.key;
     const historyFocus = card.querySelector(".thermal-comfort summary:focus");
     card.replaceChildren(header, el("div", "thermal-room", conditions, eta, tabs, panels, message,
@@ -965,6 +967,8 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     if (focus) tabs.querySelector('[data-key="' + focus + '"]').focus({ preventScroll: true });
     if (historyFocus) panels.querySelector(".thermal-comfort summary")?.focus({ preventScroll: true });
   }
+  const ready = Promise.withResolvers();
+  signal.addEventListener("abort", () => ready.resolve(), { once: true });
   let readingHistory = false;
   const receive = (results) => {
     if (signal.aborted) return;
@@ -972,11 +976,15 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     const busy = data?.loading || data?.recalculating;
     if (readingHistory && !busy) onHistoryChange();
     readingHistory = busy;
-    if (data) render(data);
+    if (data) ui.refresh(() => render(data));
     else card.replaceChildren(title, note(panel.admin ? "En attente de données" : "Apprentissage indisponible."));
+    ready.resolve();
   };
-  panel.watchLearning(signal, room.id, receive,
-    () => card.replaceChildren(title, note("Apprentissage indisponible.")));
+  panel.watchLearning(signal, room.id, receive, () => {
+    card.replaceChildren(title, note("Apprentissage indisponible."));
+    ready.resolve();
+  });
+  return ready.promise;
 }
 
 // Count simultaneous calls for heat before grouping them into visual strokes.
@@ -1626,6 +1634,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const selectDate = (next) => {
     if (!next || next > today || signal.aborted) return false;
     panel.historyDate = next === today ? null : next;
+    panel.analysisView = {};
     panel.render();
   };
   const dateField = panel.selector(live ? "Aujourd’hui" : "Date", { date: {} }, date, selectDate);
@@ -1657,10 +1666,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const notice = el("div");
   const layout = el("div", "room-analysis", top, el("ha-card", "history", notice, graph), body);
   host.replaceChildren(el("style", "", css), layout);
-  if (live) {
-    layout.classList.add("live");
-    showLearning(panel, body, signal, ui, room, forecast.invalidate);
-  }
+  if (live) layout.classList.add("live");
+  const learning = live && showLearning(panel, body, signal, ui, room, forecast.invalidate);
   // Household sessions receive no editable plans, rules or condition inputs.
   const info = panel.analysisInfo?.[room.id];
   const common = (panel.saved.common_rules || []).filter(
@@ -1696,7 +1703,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   cursor.type = "button";
   cursor.onclick = () => {
     selected = null;
-    renderSelection();
+    ui.refresh(renderSelection);
   };
   const overlays = el("div", "overlays", cursor, change, el("span", "step-point"));
   const plot = el("div", "curves", chart, overlays);
@@ -1729,7 +1736,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const percent = (ms) => 100 * ms / (until - start) + "%";
   const onSelect = (stamp) => {
     selected = Math.max(start, Math.min(stamp, until));
-    renderSelection();
+    ui.refresh(renderSelection);
   };
   chart.addEventListener("chart-select", (e) => {
     if (Number.isFinite(e.detail?.start)) onSelect(e.detail.start);
@@ -1737,7 +1744,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   // HA defers canvas resizing. Resize in the same frame as the tracks so
   // rotating a tablet cannot leave a narrow chart above full-width periods.
   const observer = new ResizeObserver(() => {
-    if (signal.aborted || !series.length) return;
+    if (signal.aborted || !series.length || !graph.clientWidth) return;
     if (slim !== (graph.clientWidth < 560)) renderPlot();
     else {
       paintStrokes(wave);
@@ -1922,8 +1929,12 @@ export function showAnalysis(panel, room, host, signal, ui) {
   }
 
   function renderPlot() {
+    ui.refresh(drawPlot);
+  }
+
+  function drawPlot() {
     if (!series.length) return renderSelection();
-    slim = graph.clientWidth < 560;
+    if (graph.clientWidth) slim = graph.clientWidth < 560;
     const visible = series.filter((s) => !hidden.has(s.id));
     if (forecast.data?.length) visible.push({
       id: "forecast", data: forecast.data,
@@ -2008,7 +2019,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
     inspect();
     panel.inspectionDrawer.card.addEventListener("keydown", navigateDecision);
     showStrip();
-    renderDecision(lastDecision);
+    ui.refresh(() => renderDecision(lastDecision));
   }, "mdi:format-list-checks");
   action.append(icon("mdi:arrow-right", "end"));
   const actions = el("footer", "decision-actions", action);
@@ -2225,5 +2236,5 @@ export function showAnalysis(panel, room, host, signal, ui) {
     notice.replaceChildren(note("Historique Home Assistant indisponible."));
     update();
   });
-  return ready.promise;
+  return Promise.all([ready.promise, learning]);
 }

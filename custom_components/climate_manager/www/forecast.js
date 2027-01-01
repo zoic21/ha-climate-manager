@@ -81,8 +81,9 @@ export function compare(periods, curves, air) {
 }
 
 export function forecastView(panel, room, signal, { el, icon, temp }, time, refresh, repaint) {
-  let active = false, hours = 2, request, result, message;
-  const eye = icon("mdi:eye-off-outline");
+  const view = panel.analysisView;
+  let active = !!view.forecast, hours = view.hours ?? 2, request, result, message;
+  const eye = icon(active ? "mdi:eye-outline" : "mdi:eye-off-outline");
   const toggle = el("button", "forecast-toggle", el("span", "forecast-dash"), "Prévision", eye);
   const options = el("div", "forecast-options");
   options.setAttribute("role", "group");
@@ -91,14 +92,14 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
     el("span", "", "Recalcul", el("span", "", " toutes les")), options);
   const details = el("div", "forecast-details");
   toggle.type = "button";
-  toggle.ariaPressed = false;
-  controls.hidden = details.hidden = true;
+  toggle.ariaPressed = active;
+  controls.hidden = details.hidden = !active;
   function invalidate() {
     request = result = null;
     refresh();
   }
   toggle.onclick = () => {
-    active = !active;
+    view.forecast = active = !active;
     toggle.ariaPressed = active;
     eye.icon = active ? "mdi:eye-outline" : "mdi:eye-off-outline";
     controls.hidden = details.hidden = !active;
@@ -110,7 +111,7 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
     choice.ariaPressed = hours === duration;
     choice.onclick = () => {
       if (hours === duration) return;
-      hours = duration;
+      view.hours = hours = duration;
       for (const btn of options.children) btn.ariaPressed = btn === choice;
       refresh();
     };

@@ -1223,12 +1223,8 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
  .sheet .sheet-side .sheet-title{min-height:42px}
 }
 .spacer{flex:1}
-/* The native FAB floats over the scrollable page. Keep the last field reachable. */
+/* Let content scroll behind the native FAB, with clearance only after the last field. */
 .page.with-action main{padding-bottom:88px}
-@media(max-width:700px){
- .page.with-action{height:calc(100% - 88px - var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)));scroll-padding-bottom:12px}
- .page.with-action main{padding-bottom:12px}
-}
 @media(max-width:375px){
  .yaml-import ha-button::part(base){padding-inline:7px;gap:4px}
  .yaml-import ha-button::part(label){overflow-wrap:normal}
@@ -1334,6 +1330,9 @@ function redraw(scroller, draw, top = scroller.scrollTop) {
   }
 }
 
+// Leaving Climate Manager can destroy its element. Remember only the last
+// view on this HA connection, never the panel, data or draft edits.
+const lastViews = new WeakMap();
 class ClimateManagerPanel extends HTMLElement {
   constructor() {
     super();
@@ -1398,9 +1397,19 @@ class ClimateManagerPanel extends HTMLElement {
     });
   }
   connectedCallback() {
+    this.pageObserver?.observe(this.page);
     if (this.ha && !this.session) this.connect();
   }
   disconnectedCallback() {
+    if (this.page) {
+      lastViews.set(this.ha.connection, {
+        tab: this.tab, room: this.displayedRoom, top: this.pageTop, list: this.listScroll,
+        analysis: this.analysisView, date: this.historyDate, hours: this.historyHours,
+        schedules: this.showSchedules,
+      });
+    }
+    this.pageObserver?.disconnect();
+    this.restoreScroll = true;
     this.analysis?.abort();
     this.removeRoomPanel();
     this.closeDay();
@@ -1533,9 +1542,7 @@ class ClimateManagerPanel extends HTMLElement {
       if (detail !== this.detail) return;
       if (!this.detail.apply) return;
       this.editCount++;
-      this.validateButton.disabled = this.errors.size > 0 || !!detail.blocked?.();
-      this.detail.modified = true;
-      this.drawer?.protect();
+      detail.modified = true;
       return;
     }
     this.editCount++;
@@ -1654,13 +1661,12 @@ class ClimateManagerPanel extends HTMLElement {
     else history.replaceState(history.state, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !push } }));
   }
-  navigate(tab, index = null, { plan, day = this.day, acceptDetail = false, legacy = false } = {}) {
+  navigate(tab, index = null, { plan, day = this.day, legacy = false } = {}) {
     if (!this.canVisit(tab)) return this.syncPath();
-    if (this.detail && !acceptDetail) {
+    if (this.detail) {
       return this.leaveDrawer(() => this.navigate(tab, index, { plan, day, legacy }));
     }
     if (!this.valid()) return false;
-    if (acceptDetail && this.detail?.apply && !this.applyDetail()) return false;
     const push = index !== null && (!this.focusRoom || this.tab !== tab);
     this.focusRoom = index !== null;
     this.plan = plan ?? (index === this.index ? this.plan : 0);
@@ -1687,7 +1693,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.index = Math.min(this.index, Math.max(0, rooms.length - 1));
     const room = rooms[this.index];
     if (!this.main?.isConnected) this.layout();
-    let top = this.page.scrollTop;
+    let top = this.restoreScroll || !this.page.clientHeight ? this.pageTop : this.page.scrollTop;
     const path = tabs[this.tab].path;
     const newTab = this.nav.route?.path !== path;
     if (newTab) this.nav.route = { prefix: "", path };
@@ -1706,14 +1712,27 @@ class ClimateManagerPanel extends HTMLElement {
     this.drawer = null;
     this.updateHeading = null;
     const id = this.focusRoom ? room.id : null;
-    if (newTab) {
+    const previous = lastViews.get(this.ha.connection);
+    lastViews.delete(this.ha.connection);
+    if (previous?.tab === this.tab && previous.room === id) {
+      top = previous.top;
+      this.restoreScroll = !this.page.clientHeight;
+      this.listScroll = previous.list;
+      this.analysisView = previous.analysis;
+      this.historyDate = previous.date;
+      this.historyHours = previous.hours;
+      this.showSchedules = previous.schedules;
+    } else if (newTab) {
+      this.analysisView = {};
       this.listScroll = 0;
       top = 0;
     } else if (id !== this.displayedRoom) {
+      this.analysisView = {};
       if (!this.displayedRoom) this.listScroll = top;
       top = id ? 0 : this.listScroll || 0;
     }
     this.displayedRoom = id;
+    this.pageTop = top;
     redraw(this.page, () => this.renderPage(room), top);
   }
   renderPage(room) {
@@ -1739,13 +1758,10 @@ class ClimateManagerPanel extends HTMLElement {
   }
   updateSave() {
     if (!this.admin) return;
-    // Keep distinct actions. A drawer button must never become a save button.
-    const action = this.detail ? this.validateButton : this.save;
-    (this.detail ? this.save : this.validateButton).remove();
-    action.disabled = this.errors.size > 0 || !!this.detail?.blocked?.();
-    action.hidden = !this.detail && !this.dirtyTabs.has(this.tab);
+    this.save.hidden = !this.dirtyTabs.has(this.tab);
     this.page.classList.toggle("with-action", this.dirtyTabs.has(this.tab));
-    if (!this.detail && this.save.parentNode !== this.nav) this.nav.append(this.save);
+    if (this.detail) this.save.remove();
+    else if (this.save.parentNode !== this.nav) this.nav.append(this.save);
   }
   layout() {
     const nav = (this.nav = el("hass-tabs-subpage"));
@@ -1767,8 +1783,22 @@ class ClimateManagerPanel extends HTMLElement {
     this.save = button("Enregistrer", () => this.commit(), "mdi:content-save-outline", "accent");
     this.save.slot = "fab";
     this.save.size = "l";
-    this.validateButton = button("Valider", () => this.closeDetail({ accept: true }), "mdi:check", "accent");
     this.page = el("div", "page ha-scrollbar", this.main);
+    // HA can hide or detach the panel. By disconnectedCallback, scrollTop is
+    // already zero, so remember the position while the page is visible.
+    this.pageTop = 0;
+    this.page.onscroll = () => {
+      if (!this.restoreScroll && this.page.clientHeight) this.pageTop = Math.max(0, this.page.scrollTop);
+    };
+    this.pageObserver?.disconnect();
+    this.pageObserver = new ResizeObserver(() => {
+      if (!this.page.clientHeight) this.restoreScroll = true;
+      else if (this.restoreScroll) {
+        this.restoreScroll = false;
+        this.page.scrollTop = this.pageTop;
+      }
+    });
+    this.pageObserver.observe(this.page);
     nav.append(title, this.page);
     this.shadowRoot.replaceChildren(el("style", "", style), nav);
   }
@@ -1813,6 +1843,8 @@ class ClimateManagerPanel extends HTMLElement {
         .then(({ showAnalysis }) => {
           if (!signal.aborted)
             return showAnalysis(this, this.focusRoom ? current : null, host, signal, {
+              // A full redraw may already be waiting for this live update.
+              refresh: (draw) => redraws.has(this.page) ? draw() : redraw(this.page, draw),
               heatingAction: ({ s, a }) => heatingAction(s, a?.hvac_action),
               el,
               icon,
@@ -2539,34 +2571,14 @@ class ClimateManagerPanel extends HTMLElement {
     }
     return true;
   }
-  // Switching context from the page must never apply a half-edited form.
   leaveDrawer(action) {
-    if (!this.drawer) return action();
-    const leave = () => {
-      this.detail = null;
-      this.errors.clear();
-      this.drawer.remove();
-      this.drawer = null;
-      this.notice.hidden = !this.conflict;
-      this.main.prepend(this.notice);
-      this.updateSave();
-      action();
-    };
-    if (!this.detail.modified) return leave();
-    // HA may already have changed the URL for a tab click or browser Back.
-    this.syncPath();
-    this.dialog(
-      "Quitter le volet ?",
-      "Les modifications du volet seront perdues. Le reste du brouillon sera conservé.",
-      ["Abandonner", deleteIcon],
-      leave,
-    );
+    return this.detail ? this.closeDetail({ next: action }) : action();
   }
-  // The open form owns a local copy. Only validating it updates the global draft.
+  // Closing an edited form updates only the draft. Opening and closing an
+  // untouched form must not create anything or rewrite default values.
   openDetail(title, fields, apply, options = {}) {
     if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, options));
     const opener = this.shadowRoot.activeElement;
-    this.validateButton.lastChild.textContent = "Valider";
     this.detail = { title, fields, apply, opener, ...options };
     this.render();
   }
@@ -2582,18 +2594,30 @@ class ClimateManagerPanel extends HTMLElement {
     if (before !== JSON.stringify(subject())) this.changed(null);
     return true;
   }
-  async closeDetail({ accept = false, removed = false } = {}) {
+  async closeDetail({ removed = false, discard = false, next } = {}) {
     const detail = this.detail;
-    if (!detail) return;
-    if (accept && detail.beforeAccept && (!await detail.beforeAccept() || detail !== this.detail)) return;
-    const { opener } = this.detail;
+    if (!detail || detail.closing) return;
+    if (detail.modified && !removed && !discard) {
+      detail.closing = true;
+      const ready = !detail.beforeAccept || await detail.beforeAccept();
+      if (detail !== this.detail) return;
+      detail.closing = false;
+      if (!ready || !this.valid() || !this.applyDetail()) {
+        // Browser Back or a tab click may have changed the URL already.
+        this.syncPath();
+        detail.discard ??= button("Abandonner la saisie", () => this.closeDetail({ discard: true }), "mdi:undo");
+        this.drawer.actions.append(detail.discard);
+        return;
+      }
+    }
+    const { opener } = detail;
     const controls = "ha-list-item-button,ha-button,ha-icon-button,button.reading";
     const position = [...this.main.querySelectorAll(controls)].indexOf(opener);
-    if (accept && this.detail.apply && (!this.valid() || !this.applyDetail())) return;
     this.detail = null;
     this.errors.clear();
     if (removed) this.changed();
     this.render();
+    if (next) return next();
     const replacement = this.main.querySelectorAll(controls)[position];
     if (replacement && replacement.localName === opener.localName)
       requestAnimationFrame(() => {
@@ -2713,7 +2737,7 @@ class ClimateManagerPanel extends HTMLElement {
       event.stopPropagation();
       show(
         note("Une variante teste la semaine standard. Une règle teste la semaine retenue. Sur une plage libre, aucun profil n’est actif."),
-        button("Valider et ouvrir le planning", () => this.navigate(1, this.index, { acceptDetail: true }), "mdi:calendar-month"),
+        button("Ouvrir le planning", () => this.navigate(1, this.index), "mdi:calendar-month"),
       );
     });
     editor.addEventListener("context-request", (event) => {
@@ -3037,7 +3061,7 @@ class ClimateManagerPanel extends HTMLElement {
         toggle.firstChild.icon = copyStyle ? "mdi:undo" : "mdi:content-copy";
         toggle.lastChild.textContent = copyStyle ? "Annuler la copie" : "Appliquer " + scope;
         hint.textContent = copyStyle
-          ? "À la validation, l’icône et la couleur seront appliquées " + scope + "."
+          ? "À la fermeture, l’icône et la couleur seront copiées " + scope + " dans le brouillon."
           : "Seules l’icône et la couleur des profils du même nom seront copiées.";
       };
       const picker = this.selector("Icône", { icon: {} }, glyph, (next) => {
@@ -3227,7 +3251,8 @@ class ClimateManagerPanel extends HTMLElement {
       setRoomTarget(rule, id, target);
     }), fields);
   }
-  ruleSwitch(rule) {
+  ruleSwitch(rules, index) {
+    let rule = rules[index];
     const toggle = el("ha-switch", "rule-switch");
     const update = () => {
       toggle.checked = rule.enabled !== false;
@@ -3239,18 +3264,21 @@ class ClimateManagerPanel extends HTMLElement {
     toggle.onkeydown = (event) => event.stopPropagation();
     toggle.addEventListener("change", () => {
       const enabled = toggle.checked;
-      // Leaving a modified drawer can be cancelled.
+      // The open form may be invalid.
       toggle.checked = rule.enabled !== false;
       this.leaveDrawer(() => {
         if (!this.valid()) return;
+        // Closing the editor can replace this rule and the switch itself.
+        if (!rules.includes(rule)) rule = rules[index];
         const error = enabled && activationError(rule);
         if (error) return this.message("Pour activer « " + rule.nom + " » · " + error);
         // Keep the native switch mounted so it retains keyboard focus.
         rule.enabled = enabled;
+        this.changed();
+        if (!toggle.isConnected) return this.render();
         update();
         toggle.closest("ha-list-item-button").classList.toggle("inactive", !enabled);
         this.notice.hidden = !this.conflict;
-        this.changed();
         const header = this.main.querySelector(".room-settings");
         if (header) header.replaceWith(this.roomHeader(this.config.rooms[this.index]));
       });
@@ -3274,7 +3302,8 @@ class ClimateManagerPanel extends HTMLElement {
         ? symbol(...profileTheme(target?.name, target))
         : priority(i, sortable);
       const summary = room ? ruleTarget(room, rule) : this.commonSummary(rule);
-      const item = listEntry(handle, rule.nom, summary, () => this.ruleEditor(room, i), this.ruleSwitch(rule));
+      const open = () => this.leaveDrawer(() => this.ruleEditor(room, rules.includes(rule) ? rules.indexOf(rule) : i));
+      const item = listEntry(handle, rule.nom, summary, open, this.ruleSwitch(rules, i));
       item.classList.toggle("inactive", rule.enabled === false);
       if (sortable) {
         handle.classList.add("rule-handle");
@@ -3692,7 +3721,6 @@ class ClimateManagerPanel extends HTMLElement {
         minus.disabled = value <= climateRange.min;
         plus.disabled = value >= climateRange.max;
         if (!many) return;
-        this.validateButton.lastChild.textContent = "Appliquer à " + roomCount(chosen.size);
         count.textContent = chosen.size + " / " + members.length;
         rows.forEach((row, i) => {
           const change = chosen.has(members[i]) && value !== initial;
@@ -3708,7 +3736,6 @@ class ClimateManagerPanel extends HTMLElement {
     }, {
       expanded: many,
       subject: () => members.map(({ p }) => p.temperature),
-      blocked: () => !chosen.size || initial === value,
     });
   }
   schedulesOverview() {
@@ -3850,7 +3877,7 @@ class ClimateManagerPanel extends HTMLElement {
       const item = button(
         el("span", "profile-content", el("span", "profile-title", value.name),
           el("strong", "setpoint-value", temp(value.temperature))),
-        () => this.editProfile(r, id), symbol(glyph, color),
+        () => this.leaveDrawer(() => this.editProfile(r, id)), symbol(glyph, color),
       );
       item.className = "profile";
       item.variant = "neutral";
@@ -4111,6 +4138,7 @@ class ClimateManagerPanel extends HTMLElement {
                 if (slot.end - slot.start < 2)
                   return this.message("Plage trop courte pour être divisée.");
                 edit.divide();
+                this.changed();
                 this.detail.title = "Diviser le créneau";
                 this.drawer.setTitle(this.detail.title);
                 this.render();
@@ -4170,16 +4198,14 @@ class ClimateManagerPanel extends HTMLElement {
       ),
       el("div", "weekdays", ...buttons),
     ], () => {
-      if (!selected.size) return "Sélectionnez un jour.";
       for (const i of selected) p.week[i] = structuredClone(p.week[group[0]]);
-    }, { blocked: () => !selected.size });
+    });
   }
   copyWeek(r, p, others) {
-    let source = others[0];
     let week;
     const warning = alertBox("", "warning");
     warning.role = "status";
-    const update = () => {
+    const update = (source) => {
       const result = prepareWeek(source, r);
       week = result.week;
       warning.hidden = !!week;
@@ -4191,22 +4217,18 @@ class ClimateManagerPanel extends HTMLElement {
     };
     const choice = this.pick(
       "Pièce source",
-      source.id,
+      "",
       others.map((o) => [o.id, o.name]),
-      (id) => {
-        source = others.find((o) => o.id === id);
-        update();
-      },
+      (id) => update(others.find((o) => o.id === id)),
     );
-    update();
+    warning.hidden = true;
     this.openDetail("Reprendre une semaine", () => [
       note("La semaine standard de la pièce source remplacera « " + p.name +
         " ». Les profils gardent leurs températures locales. Les températures fixes de la semaine source sont copiées."),
       el("div", "copy-week", choice, warning),
     ], () => {
-      if (!week) return "Créez les profils manquants avant la copie.";
-      p.week = week;
-    }, { blocked: () => !week });
+      if (week) p.week = week;
+    });
   }
   variant(r, p) {
     const data = p

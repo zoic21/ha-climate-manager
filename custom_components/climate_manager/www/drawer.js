@@ -28,7 +28,7 @@ export const drawerStyle = `
 .drawer .detail{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;gap:16px;padding:18px;margin:0;max-width:none}
 .drawer .detail>*{flex-shrink:0}
 .drawer-actions{display:flex;align-items:center;flex:none;flex-wrap:wrap;gap:8px;margin:8px 16px 12px}
-.drawer-actions>ha-button:last-child{margin-inline-start:auto}
+.drawer-actions:empty{display:none}
 .resize{position:absolute;inset-block:var(--ha-card-border-radius);inset-inline-start:-12px;width:24px;
   cursor:ew-resize;touch-action:none;display:flex;align-items:center;justify-content:center;user-select:none;z-index:7}
 .resize::after{content:"";width:4px;height:100%;border-radius:var(--ha-border-radius-pill,999px);
@@ -107,9 +107,7 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
   handle.setAttribute("aria-label", "Largeur du volet");
   handle.setAttribute("aria-orientation", "vertical");
   const body = el("div", "detail ha-scrollbar");
-  const actions = detail.apply
-    ? el("div", "drawer-actions", detail.secondaryAction, panel.validateButton)
-    : null;
+  const actions = el("div", "drawer-actions", detail.secondaryAction);
   const card = el("ha-card", "drawer", handle, header, body, actions);
   card.role = "dialog";
   card.ariaModal = "false";
@@ -117,7 +115,7 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
   card.setAttribute("outlined", "");
   let resize;
   card.onkeydown = (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || detail.modified) return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     if (event.composedPath().some((n) => n.matches?.('ha-dropdown[open],ha-select[open],[aria-expanded="true"][role="combobox"]'))) return;
     event.stopPropagation();
     dismiss();
@@ -130,9 +128,16 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
       sheet = el(tag, "mobile-sheet", card);
       sheet.label = card.ariaLabel;
       if (detail.expanded) sheet.snapTo?.("full");
-      sheet.dismissable = !detail.modified;
-      sheet.addEventListener("bottom-sheet-closed", (e) => {
-        if (e.target === sheet && sheet.isConnected) dismiss();
+      sheet.dismissable = true;
+      sheet.addEventListener("bottom-sheet-closed", async (e) => {
+        if (e.target !== sheet || !sheet.isConnected) return;
+        await dismiss();
+        // HA has already hidden the sheet. Reopen the same form on error.
+        if (sheet?.isConnected && panel.detail === detail) {
+          sheet.remove();
+          sheet = null;
+          place();
+        }
       });
       panel.shadowRoot.append(sheet);
     } else if (!tag) {
@@ -148,12 +153,11 @@ export function mountDrawer(panel, { el, iconButton }, detail = panel.detail) {
   }
   place();
   return {
-    card, header, body, place, close,
+    card, header, body, place, close, actions,
     setTitle(value) {
       title.textContent = card.ariaLabel = value;
       if (sheet) sheet.label = value;
     },
-    protect() { if (sheet) sheet.dismissable = false; },
     remove() {
       resize?.disconnect();
       (sheet || card).remove();

@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.5.0-dev.4
+
+Préversion du 1er janvier 2027 · Défilement et modification des réglages
+
+- Dans **Analyse**, la page conserve sa position pendant les actualisations et les recalculs. En revenant sur la même pièce dans la même session Home Assistant, vous retrouvez la tuile ouverte et la durée de prévision choisie.
+- Sur mobile, **Enregistrer** flotte au-dessus du contenu. La dernière ligne reste accessible en fin de liste.
+- Fermez un volet avec la croix, la touche **Échap** ou un glissement vers le bas sur mobile pour mettre à jour le brouillon. **Enregistrer** applique les modifications. Pensez à enregistrer avant de quitter Climate Manager.
+- En cas d’erreur, vous pouvez corriger la saisie ou choisir **Abandonner la saisie** sans perdre le reste du brouillon. Pour reprendre une semaine, choisissez explicitement la pièce source.
+- Après installation, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.5.0-dev.3
 
 Préversion du 1er janvier 2027 · Comprendre l’apprentissage thermique
