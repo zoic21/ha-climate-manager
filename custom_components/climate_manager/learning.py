@@ -26,7 +26,7 @@ from .const import DOMAIN, OUTDOOR, device_key
 from .measurements import degrees as _degrees
 from .measurements import measure, probes
 from .preheat import Comfort
-from .thermal import MAX_GAP, MAX_RECORDS, MINUTE, Reading, RoomModel
+from .thermal import HOUR, MAX_GAP, MAX_RECORDS, MINUTE, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
@@ -172,7 +172,35 @@ def _reading(room, config, get, stamp, target, live):
     ), None
 
 
-class _HeatingReplay(RoomModel):
+def _recalculation_summary(saved):
+    """Only restore the bounded counters exposed to the room panel."""
+    if not isinstance(saved, dict):
+        return None
+    limits = {
+        "time": 253_402_300_799,
+        "recalculated": MAX_RECORDS,
+        "cooling_recalculated": MAX_RECORDS,
+        "maintenance": MAX_RECORDS,
+        "heating_found": MAX_RECORDS,
+        "cooling_found": MAX_RECORDS,
+    }
+    for key, limit in limits.items():
+        if type(saved.get(key)) is not int or not 0 <= saved[key] <= limit:
+            return None
+    return {key: saved[key] for key in limits}
+
+
+def _cooling_start(row):
+    return row["time"] - row.get("hours", 1) * HOUR
+
+
+def _cooling_cutoff(model):
+    if model.rest and model.rest.baseline:
+        return model.rest.baseline.observed
+    return float("inf")
+
+
+class _ThermalReplay(RoomModel):
     """Run the same model in isolation. Only a confirmed stop closes a cycle."""
 
     def __init__(self, current):
@@ -182,6 +210,8 @@ class _HeatingReplay(RoomModel):
         # during the query, even if it ended before Recorder caught up.
         rows = current.history["heating"]
         self.originals = {row["started"]: row for row in rows}
+        self.original_cooling = {r["time"]: r for r in current.history["cooling"]}
+        self.cooling_cutoff = _cooling_cutoff(current)
         self.active = current.heating.cycle if current.heating else None
         if rows and "durations" in rows[-1]:
             self.active = rows[-1]["started"]
@@ -207,12 +237,11 @@ class _HeatingReplay(RoomModel):
         return changed
 
     def apply(self, current, since, *, upgrade=False):
-        """Replace only unambiguous, fully covered cycles, never append duplicates."""
-        rows = current.history["heating"]
+        result = self._apply_heating(current, since, upgrade)
         if upgrade:
             # The old store already contains valid observations. Fill gaps from
             # Recorder without duplicating intervals or touching the live tail.
-            for series, spacing in (("cooling", 3600), ("peaks", 30 * MINUTE)):
+            for series, spacing in (("cooling", HOUR), ("peaks", 30 * MINUTE)):
                 saved = current.history[series]
                 extra = [
                     row
@@ -222,6 +251,62 @@ class _HeatingReplay(RoomModel):
                 current.history[series] = sorted(
                     saved + extra, key=lambda r: r["time"]
                 )[-MAX_RECORDS:]
+        else:
+            result["cooling_recalculated"] = self._apply_cooling(current, since)
+            current.last_recalculation = {
+                **result,
+                "time": int(dt_util.utcnow().timestamp()),
+                "heating_found": len(self.completed),
+                "cooling_found": len(self.history["cooling"]),
+            }
+        return result
+
+    def _apply_cooling(self, current, since):
+        """Refit complete windows and fill gaps without counting an interval twice."""
+        saved = current.history["cooling"]
+        cutoff = min(self.cooling_cutoff, _cooling_cutoff(current))
+        updated = saved.copy()
+        applied = set()
+        for row in self.history["cooling"]:
+            start, end = _cooling_start(row), row["time"]
+            if start < since or end > cutoff + 1:
+                continue
+            # Consecutive windows can share an endpoint. Allow the same
+            # sub-second Recorder timestamp skew as for heating cycles.
+            overlaps = [
+                i
+                for i, old in enumerate(updated)
+                if old["time"] > start + 1 and _cooling_start(old) < end - 1
+            ]
+            if not overlaps:
+                updated.append(row)
+            elif len(overlaps) == 1:
+                i = overlaps[0]
+                old = updated[i]
+                if (
+                    self.original_cooling.get(old["time"]) is not old
+                    or abs(old["time"] - end) > 1
+                    or abs(_cooling_start(old) - start) > 1
+                    or (old.get("outdoor") is not None and row["outdoor"] is None)
+                    or ("forecast_error" in old and "forecast_error" not in row)
+                ):
+                    continue
+                updated[i] = row
+            else:
+                continue
+            applied.add(end)
+
+        updated.sort(key=lambda r: r["time"])
+        updated = updated[-MAX_RECORDS:]
+        if updated != saved:
+            if saved:
+                current.history["previous_cooling"] = [r.copy() for r in saved]
+            current.history["cooling"] = updated
+        return sum(row["time"] in applied for row in updated)
+
+    def _apply_heating(self, current, since, upgrade):
+        """Replace only unambiguous, fully covered cycles, never append duplicates."""
+        rows = current.history["heating"]
         if not self.originals:
             # Explicit recovery of an empty room. Leave the live tail untouched.
             cutoff = rows[0]["started"] if rows else float("inf")
@@ -427,7 +512,7 @@ class Learning:
 
     async def _backfill(self, specs, originals, config, scopes):
         models = {
-            k: _HeatingReplay(originals[k])
+            k: _ThermalReplay(originals[k])
             if scopes[k] in ("recalculate", "upgrade")
             else RoomModel()
             for k in specs
@@ -454,7 +539,7 @@ class Learning:
                 current = self.models.get(key)
                 if current is not originals[key]:
                     continue
-                if isinstance(model, _HeatingReplay):
+                if isinstance(model, _ThermalReplay):
                     results[key] = model.apply(
                         current, since, upgrade=scopes[key] == "upgrade"
                     )
@@ -493,6 +578,9 @@ class Learning:
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
                     models[key] = RoomModel(saved.get("history"))
+                    models[key].last_recalculation = _recalculation_summary(
+                        saved.get("last_recalculation")
+                    )
                     if saved.get("backfill") in (
                         "all",
                         "heating",
@@ -660,6 +748,7 @@ class Learning:
                 "model_version": 2,
                 "comfort": self.comfort[key].data(),
                 "backfill": self.backfill.get(key),
+                "last_recalculation": model.last_recalculation,
                 "history": {k: list(rows) for k, rows in model.history.items()},
             }
             for key, model in self.models.items()

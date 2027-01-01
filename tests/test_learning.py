@@ -1349,7 +1349,9 @@ async def test_recalculate_heating_from_recorder(climate_server):
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
     observer = entry.runtime_data.learning
-    assert await observer.replay == {key: {"recalculated": 1, "maintenance": 1}}
+    assert await observer.replay == {
+        key: {"recalculated": 1, "maintenance": 1, "cooling_recalculated": 0}
+    }
     history = observer.models[key].history
     assert history["previous_heating"] == original["heating"]
     assert history["cooling"] == original["cooling"]
@@ -1370,7 +1372,7 @@ async def test_recalculate_heating_from_recorder(climate_server):
     result = await request(
         hass, "recalculate_learning", room_id=key, revision=manager.revision
     )
-    assert result == {"recalculated": 1, "maintenance": 0}
+    assert result == {"recalculated": 1, "maintenance": 0, "cooling_recalculated": 0}
     assert manager.learning.models[key].history == history
     await request(hass, "reset_learning", room_id=key, revision=manager.revision)
     assert not manager.learning.summary()[key]["count"]
@@ -1384,7 +1386,7 @@ def test_recalculate_skips_incomplete_ambiguous_and_live_cycles():
     live = 5 * DAY
     current.observe(Reading(live, 18.6, 19, True))
     current.observe(Reading(live + 15 * MINUTE, 18.9, 19, True))
-    replay = learning._HeatingReplay(current)
+    replay = learning._ThermalReplay(current)
     for i in range(1, 6):
         replay.interrupt()
         for t in range(0, 121, 15):
@@ -1399,7 +1401,11 @@ def test_recalculate_skips_incomplete_ambiguous_and_live_cycles():
     rise(current, 6)
     rise(replay, 6)
     before = deepcopy(current.history)
-    assert replay.apply(current, 0) == {"recalculated": 0, "maintenance": 0}
+    assert replay.apply(current, 0) == {
+        "recalculated": 0,
+        "maintenance": 0,
+        "cooling_recalculated": 0,
+    }
     assert current.history == before
 
 
@@ -1588,3 +1594,100 @@ async def test_upgrade_fits_old_room_from_fourteen_days_once_without_double_coun
     assert learner.replay is None
     assert learner.summary()[key]["model"] == stats["model"]
     assert learner.summary()[key]["count"] == 7
+
+    # Replay the same six days by hand, with both a hole and a legacy
+    # measurement that does not yet have a forecast error.
+    history = learner.models[key].history
+    cooling = deepcopy(history["cooling"])
+    history["cooling"].pop(1)
+    del history["cooling"][-1]["forecast_error"]
+    before = deepcopy(history["cooling"])
+    args = dict(room_id=key, revision=entry.runtime_data.revision)
+    for _ in range(2):
+        result = await request(hass, "recalculate_learning", **args)
+        assert result["cooling_recalculated"] == 6
+        assert history["cooling"] == cooling
+        assert history["previous_cooling"] == before
+        assert history["heating"][0] == older
+    details = learner.summary()[key]["diagnostics"]
+    assert details["heating"]["total"] == 7
+    assert details["heating"]["usable"] == 6
+    assert details["heating"]["with_outdoor"]
+    assert details["cooling"]["usable"] == 6
+    assert details["cooling"]["checked"] == 1
+    assert details["cooling"]["spread"] == 0
+    assert details["last_recalculation"]["cooling_found"] == 6
+    assert "diagnostics" not in learner.summary(compact=True)[key]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    learner = entry.runtime_data.learning
+    assert (
+        learner.summary()[key]["diagnostics"]["last_recalculation"]
+        == details["last_recalculation"]
+    )
+    assert learner.models[key].history["previous_cooling"] == before
+    args["revision"] = entry.runtime_data.revision
+    await request(hass, "reset_learning", **args)
+    assert learner.summary()[key]["diagnostics"]["last_recalculation"] is None
+    assert not learner.models[key].history["cooling"]
+    result = await request(hass, "recalculate_learning", **args)
+    assert result["cooling_recalculated"] == 6
+    assert learner.models[key].history["cooling"] == cooling
+
+
+def test_recalculate_cooling_preserves_partial_overlapping_and_live_observations():
+    def window(day, **kw):
+        return {"time": day * DAY, "rate": 0.3, "air": 20, "outdoor": 5, **kw}
+
+    current = RoomModel(
+        {"cooling": [window(1), window(2), window(3), window(4, forecast_error=0.1)]}
+    )
+    replay = learning._ThermalReplay(current)
+    live = window(6)
+    current.history["cooling"].append(live)
+    before = deepcopy(current.history["cooling"])
+    replay.history["cooling"] = [
+        window(1, rate=0.9),
+        window(2, time=2 * DAY + MINUTE),
+        window(3, outdoor=None),
+        window(4),
+        window(5),
+        window(6, rate=0.6),
+    ]
+    assert replay.apply(current, DAY - MINUTE)["cooling_recalculated"] == 1
+    assert current.history["cooling"] == before[:-1] + [window(5), live]
+    assert current.history["previous_cooling"] == before
+
+
+def test_recalculate_cooling_protects_active_interval_and_limits_history():
+    current = RoomModel()
+    start = (MAX_RECORDS + 2) * DAY
+    current.observe(Reading(start, 20, 18, False, 5))
+    current.observe(Reading(start + 30 * MINUTE, 20, 18, False, 5))
+    replay = learning._ThermalReplay(current)
+    # A shift in the recorder timeline must not steal half of the current
+    # window, even if the room switches to heating while the query runs.
+    row = {"air": 20, "rate": 0.3, "outdoor": 5}
+    replay.history["cooling"] = [dict(row, time=start + 60 * MINUTE)]
+    current.observe(Reading(start + 45 * MINUTE, 19.9, 21, True, 5))
+    assert replay.apply(current, 0)["cooling_recalculated"] == 0
+    assert not current.history["cooling"]
+    saved = [dict(row, time=n * DAY) for n in range(2, MAX_RECORDS + 2)]
+    current.history["cooling"] = saved
+    replay = learning._ThermalReplay(current)
+    replay.history["cooling"] = [dict(row, time=DAY), dict(row, time=start)]
+    assert replay.apply(current, 0)["cooling_recalculated"] == 1
+    assert current.history["cooling"] == saved[1:] + [dict(row, time=start)]
+
+
+def test_recalculation_metadata_ignores_invalid_or_unrelated_fields():
+    summary = dict(
+        time=10,
+        recalculated=2,
+        maintenance=1,
+        heating_found=4,
+        cooling_found=9,
+        cooling_recalculated=6,
+    )
+    assert learning._recalculation_summary(dict(summary, extra="ignored")) == summary
+    assert learning._recalculation_summary(dict(summary, time=-1)) is None
+    assert learning._recalculation_summary(dict(summary, cooling_found="9")) is None

@@ -3276,7 +3276,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         comparison = panel.locator(".heat-view")
         rooms_list = comparison.locator(".heat-row")
         icons = rooms_list.locator(".learning-status:visible")
-        entries = panel.locator(".learning-list button")
+        entries = panel.locator(".learning-entry > button")
         states = entries.locator(".learning-state strong")
         total = comparison.locator(".learning-total")
         back = panel.get_by_role("button", name="Toutes les pièces", exact=True)
@@ -3303,6 +3303,27 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(entries.last.locator(".confidence-bars.empty")).to_have_count(2)
         await expect(entries.last).to_be_in_viewport()
         await page.screenshot(path=tmp_path / "learning-list.png")
+        info = panel.get_by_role("button", name="Diagnostic thermique · Séjour")
+        diagnostic = panel.locator(".thermal-diagnostics")
+        await info.click()
+        await expect(diagnostic.locator("h3")).to_have_text(
+            ["Chauffage", "Refroidissement"]
+        )
+        await expect(diagnostic.locator(".diagnostic-level")).to_have_text(
+            ["Confiance moyenne", "Confiance faible"]
+        )
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text("7 sur 7")
+        await expect(diagnostic.locator(".thermal-cooling")).to_contain_text("1 sur 1")
+        await expect(panel.locator(".drawer")).to_have_count(1)
+        await panel.get_by_role("button", name="Retour à la liste").click()
+        await expect(states.first).to_have_text("Terminé")
+        await panel.get_by_role(
+            "button", name="Diagnostic thermique · Chambre Émilie"
+        ).click()
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "Sans mesure"
+        )
+        await expect(diagnostic.locator(".thermal-cooling")).to_contain_text("0 sur 1")
         await close.click()
         model.slow_heating = "slow"
         manager.learning.changed()
@@ -3397,6 +3418,35 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         feedback = row.locator("footer [role=status]")
         await expect(feedback).to_contain_text("Aucun cycle complet à recalculer")
         await expect(feedback).to_be_visible()
+        await info.click()
+        await expect(diagnostic).to_contain_text("Dernier recalcul sur 14 jours")
+        await expect(diagnostic.locator(".diagnostic-replay strong")).to_have_text(
+            ["Aucun cycle retrouvé", "Aucune mesure retrouvée"]
+        )
+        drawer = panel.locator(".drawer")
+        await expect(drawer).to_have_accessible_name("Diagnostic thermique")
+        await expect(drawer).to_be_in_viewport()
+        bounds = await drawer.bounding_box()
+        if width < 600:
+            assert bounds["width"] == pytest.approx(width, abs=1)
+            assert bounds["y"] + bounds["height"] == pytest.approx(
+                page.viewport_size["height"], abs=1
+            )
+        else:
+            assert bounds["x"] > width / 2
+        assert await diagnostic.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        await page.screenshot(path=tmp_path / "diagnostics.png")
+        # Live updates must not reset scroll or replace the drawer.
+        model.last_recalculation.update(
+            recalculated=2, heating_found=3, cooling_recalculated=1, cooling_found=1
+        )
+        manager.learning.changed()
+        await expect(diagnostic.locator(".diagnostic-replay strong")).to_have_text(
+            ["2 sur 3 retrouvés", "1 sur 1 retrouvée"]
+        )
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text("7 sur 7")
+        await page.keyboard.press("Escape")
+        await expect(diagnostic).to_have_count(0)
         await expect(opened).to_have_count(0)
         await expect(reset).to_be_enabled()
         await fits(panel, editing=False)
@@ -3643,10 +3693,22 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             await expect(reason).to_have_js_property("open", True)
             await page.keyboard.press("Escape")
         await expect(reason).to_have_js_property("open", False)
+        await card.locator(".thermal-info").click()
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "La pièce ne se réchauffe pas toujours à la même vitesse."
+        )
         second.history["heating"] = [
             dict(cycle, net_error=0.4) for cycle in second.history["heating"]
         ]
         manager.learning.changed()
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "Les dernières prévisions s’écartent trop des mesures."
+        )
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text("0,4 °C")
+        await expect(diagnostic.locator(".thermal-cooling")).not_to_contain_text(
+            "0,4 °C"
+        )
+        await close.click()
         await expect(confidence).to_have_accessible_name(
             "Confiance faible · Les dernières prévisions s’écartent trop des mesures. "
             "Écart médian de 0,4 °C sur 5 prévisions."

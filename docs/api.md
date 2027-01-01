@@ -20,7 +20,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 | `climate_manager/subscribe` | Aucun | Recevoir la révision et les décisions au chargement, puis à chaque notification. |
 | `climate_manager/learning` | `room_id` (chaîne, facultatif), `compact` (booléen, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
 | `climate_manager/forecast` | `room_id` (chaîne), `hours` (1, 2 ou 4), `origins` (1 à 128 départs) | Simuler la température minute par minute depuis chaque départ, en lecture seule. |
-| `climate_manager/recalculate_learning` | `room_id` (chaîne), `revision` (entier) | Relire jusqu’à 14 jours pour la chauffe de cette pièce. Renvoie le nombre de cycles recalculés (`recalculated`) et de maintiens seuls écartés (`maintenance`). Une seule relecture à la fois. |
+| `climate_manager/recalculate_learning` | `room_id` (chaîne), `revision` (entier) | Relire jusqu’à 14 jours pour cette pièce. Renvoie le nombre de cycles de chauffe recalculés (`recalculated`), de maintiens seuls écartés (`maintenance`) et de mesures de refroidissement recalculées (`cooling_recalculated`). Une seule relecture à la fois. |
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
@@ -74,7 +74,9 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | Champs par pièce | Signification |
 | --- | --- |
 | `loading`, `observing`, `activity_known` | Chargement initial de l’historique, observation autorisée, activité signalée par le thermostat. |
-| `recalculating` | Recalcul de la chauffe en cours. Les mesures précédentes restent disponibles pendant la lecture. |
+| `recalculating` | Recalcul du chauffage et du refroidissement en cours. Les mesures précédentes restent disponibles pendant la lecture. |
+| `diagnostics.heating`, `diagnostics.cooling` | Confiance de chaque mode (`level`) et motif (`reason`), mesures enregistrées (`total`), exploitables (`usable`), date de la dernière mesure (`last`), nombre de prévisions vérifiées (`checked`, au plus 10), erreur médiane (`error` en °C), dispersion corrigée et seuil de confiance faible (`spread` et `limit` en fractions). `heating.with_outdoor` indique si le modèle tient compte de l’extérieur. Quand la sonde extérieure est indisponible, `cooling.reason` indique `no_outdoor` et les statistiques historiques restent visibles. |
+| `diagnostics.last_recalculation` | Dernier recalcul manuel de la pièce, ou `null`. Contient `time`, les trois compteurs de `recalculate_learning`, les cycles retrouvés (`heating_found`, maintiens compris) et les intervalles de refroidissement retrouvés (`cooling_found`). Chaque série est limitée à 120 observations. |
 | `pause_reason` | Motif de la suspension en cours, sinon `null`. Pendant une pause, `observing` vaut `false`. La pause conserve les cycles mesurés et le statut d’apprentissage. |
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
 | `started`, `live_heat` | Début et progression de la montée en cours. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible dès la première mesure validée (+0,5 °C ou 15 minutes de chauffe continue). |

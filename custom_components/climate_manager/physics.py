@@ -29,36 +29,43 @@ class Confidence:
     reason: str | None = None
     error: float | None = None
     checked: int = 0
+    usable: int = 0
+    spread: float | None = None
+    limit: float | None = None
 
 
 def confidence(samples, rate, count, checks=None):
     """Keep the original dispersion test for chart bands without cycle data."""
-    if count < MIN_MATCHES:
-        return Confidence("low", "few_samples")
-    if rate is None or rate <= 0:
-        return Confidence("low", "no_change")
     deviations = []
     errors = []
     for i, (stamp, value) in enumerate(samples):
         margin, error = checks[i] if checks else (0, None)
-        deviations.append((stamp, max(0, abs(value - rate) - margin)))
+        if rate is not None and rate > 0:
+            deviations.append((stamp, max(0, abs(value - rate) - margin)))
         if error is not None:
             errors.append((stamp, error))
-    spread = recent(deviations) / rate
     # Each completed run gets one vote, including when preheat was disabled.
     # A stable historical speed must not hide a recent change in performance.
     errors = errors[-CHECK_WINDOW:]
+    if count < MIN_MATCHES:
+        return Confidence("low", "few_samples", checked=len(errors), usable=count)
+    if not deviations:
+        return Confidence("low", "no_change", checked=len(errors), usable=count)
+    spread = recent(deviations) / rate
     error = recent(errors) if len(errors) >= MIN_MATCHES else None
-    if error is not None and error > 0.25:
-        return Confidence("low", "forecast_error", error, len(errors))
     # Confirmed accuracy can compensate for some scatter, never for a missing
     # rise. Require a full window of checks before relaxing the high threshold.
     accurate = error is not None and error <= 0.10
-    if spread > (0.50 if accurate else 0.25):
-        return Confidence("low", "variable", error, len(errors))
+    limit = 0.50 if accurate else 0.25
     regular = spread <= (0.25 if len(errors) == CHECK_WINDOW else 0.10)
     high = count >= 10 and regular and (error is None or accurate)
-    return Confidence("high" if high else "medium", None, error, len(errors))
+    reason = None
+    if error is not None and error > 0.25:
+        reason = "forecast_error"
+    elif spread > limit:
+        reason = "variable"
+    level = "low" if reason else "high" if high else "medium"
+    return Confidence(level, reason, error, len(errors), count, spread, limit)
 
 
 def _rounding(row, change):

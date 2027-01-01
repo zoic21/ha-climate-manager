@@ -1,7 +1,7 @@
 """Room observations and scheduling based on a single fitted thermal balance."""
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from math import ceil, isfinite
 
 from .physics import MIN_MATCHES, Balance, Confidence, confidence, fit, recent
@@ -465,10 +465,11 @@ class RoomModel:
     def __init__(self, history=None):
         saved = history if isinstance(history, dict) else {}
         self.history = {key: _restore(saved.get(key), key) for key in SERIES}
-        if saved.get("previous_heating"):
-            self.history["previous_heating"] = _restore(
-                saved["previous_heating"], "heating"
-            )
+        for series in ("heating", "cooling"):
+            previous = "previous_" + series
+            if saved.get(previous):
+                self.history[previous] = _restore(saved[previous], series)
+        self.last_recalculation = None
         self._measured = None
         self._restored = bool(self.history["heating"])
         self.interrupt()
@@ -725,6 +726,26 @@ class RoomModel:
         }
         if compact:
             return status
+        # Report both fits even if the room is idle, paused or has no ETA.
+        # Without a current outdoor reading, keep the historical cooling
+        # statistics visible but flag the fallback actually used right now.
+        diagnostics = {
+            "heating": {
+                **asdict(quality),
+                "level": status["heating_confidence"],
+                "total": len(rows),
+                "with_outdoor": model.reference is not None and not no_outdoor,
+                "last": rows[-1]["time"] if rows else None,
+            },
+            "cooling": {
+                **asdict(model.cooling_quality),
+                "level": status["cooling_confidence"],
+                "reason": cooling_quality.reason,
+                "total": len(cooling),
+                "last": cooling[-1]["time"] if cooling else None,
+            },
+            "last_recalculation": self.last_recalculation,
+        }
         peaks = self.history["peaks"]
         heating_table = _rates(rows, True)
         cooling_table = _rates(cooling, False)
@@ -769,6 +790,7 @@ class RoomModel:
         )
         return {
             **status,
+            "diagnostics": diagnostics,
             "confidence_reason": quality.reason,
             "confidence_error": quality.error,
             "confidence_checks": quality.checked,

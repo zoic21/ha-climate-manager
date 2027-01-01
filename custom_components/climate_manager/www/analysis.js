@@ -38,23 +38,26 @@ function indexAt(points, at) {
 }
 
 // The list of rooms and the chart share the same Home Assistant side panel.
-function inspector(panel, ui, signal, title, content) {
-  let opener;
+function inspector(panel, ui, signal, title, content, onClose) {
+  let opener, drawer;
   function dismiss() {
-    panel.inspectionDrawer?.remove();
-    panel.inspectionDrawer = null;
+    if (!drawer) return;
+    onClose?.();
+    drawer.remove();
+    drawer = panel.inspectionDrawer = null;
     if (!signal.aborted && opener?.isConnected) opener.focus({ preventScroll: true });
   }
   signal.addEventListener("abort", dismiss, { once: true });
   return () => {
-    if (!panel.inspectionDrawer) {
+    if (!drawer) {
       opener = panel.shadowRoot.activeElement;
-      const drawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true });
+      panel.inspectionDrawer?.dismiss();
+      drawer = mountDrawer(panel, ui, { title, onClose: dismiss, expanded: true });
+      drawer.dismiss = dismiss;
       panel.inspectionDrawer = drawer;
       drawer.body.classList.add("inspection");
       drawer.body.append(content);
     }
-    const drawer = panel.inspectionDrawer;
     drawer.close.focus({ preventScroll: true });
   };
 }
@@ -133,18 +136,40 @@ const css = `
 .learning-list{--mdc-icon-size:18px}
 .confidence-columns,.confidence-scores{display:flex;align-items:center}
 .confidence-columns,.learning-list .muted{color:var(--secondary-text-color);font-size:12px;line-height:1.45}
-.confidence-columns{padding-inline-end:18px}
+.confidence-columns{padding-inline-end:44px}
 .confidence-columns span:first-child{margin-inline-end:auto}
 .confidence-columns span:not(:first-child),.confidence-scores .confidence-bars{width:clamp(55px,15cqi,80px);text-align:center}
 .confidence-columns span:last-child,.confidence-scores .confidence-bars:last-child{width:96px}
-.learning-list button{display:flex;align-items:center;text-align:start;padding:13px 0;width:100%;border:0;background:none;color:inherit;font:inherit;font-weight:500;cursor:pointer;overflow-wrap:anywhere;min-height:71px}
+.learning-list button{display:flex;flex:1;min-width:0;align-items:center;text-align:start;padding:13px 0;width:100%;border:0;background:none;color:inherit;font:inherit;font-weight:500;cursor:pointer;overflow-wrap:anywhere;min-height:71px}
 .learning-list .spacer{font-size:var(--signature-name-font-size,1em)}
 .learning-list .room-symbol{width:34px;height:34px;margin-inline-end:9px;border-radius:var(--climate-icon-radius);--mdc-icon-size:19px}
 .learning-list .muted{padding-top:12px;border-top:1px solid var(--divider-color)}
 @container(max-width:330px){
  .learning-list .room-symbol{display:none}
 }
-.learning-list button+button{border-top:1px solid var(--divider-color)}
+.learning-entry,.diagnostic-heading,.diagnostic-title,.diagnostic-level{display:flex;align-items:center;gap:7px}
+.learning-entry{gap:0}
+.learning-entry+.learning-entry{border-top:1px solid var(--divider-color)}
+.thermal-info,.diagnostic-heading ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:21px;color:var(--primary-color);flex:none}
+.thermal-info{width:44px}
+.thermal footer>.thermal-info{display:block;margin-inline-start:auto}
+.diagnostic-heading{min-height:44px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.diagnostic-heading ha-icon-button{margin-inline-start:-8px}
+.thermal-diagnostics{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.4}
+.thermal-diagnostics section{border:1px solid var(--divider-color);border-radius:14px;padding:14px;margin-top:12px}
+.diagnostic-title{flex-wrap:wrap;font-size:16px;--mdc-icon-size:21px}
+.diagnostic-title ha-icon{color:var(--accent)}
+.diagnostic-title h3{font-size:inherit;font-weight:600;margin:0}
+.diagnostic-level{margin-inline-start:auto;font-size:13px;font-weight:500}
+.thermal-diagnostics .muted{font-size:13px;line-height:1.4;margin:4px 0}
+.thermal-diagnostics section .muted{margin:8px 0 0}
+.thermal-diagnostics .thermal-stat strong{font-weight:500;flex:0 1 auto;max-width:62%}
+.thermal-diagnostics .diagnostic-replay{border-top:1px solid var(--divider-color);padding-top:9px}
+@container(max-width:370px){
+ .thermal-diagnostics{font-size:13px}
+ .thermal-diagnostics section{padding:11px}
+ .diagnostic-title{font-size:15px}
+}
 .learning-list .learning-state{display:flex;align-items:center;gap:5px;font-size:13px;margin-top:3px;--mdc-icon-size:16px;color:var(--secondary-text-color)}
 .learning-list .learning-state strong{font-weight:500}
 .learning-list .learning-state.ready{color:var(--success-color)}
@@ -697,6 +722,72 @@ function confidenceBars(el, level, label) {
   return bars;
 }
 
+function confidenceReason(reason, cooling) {
+  return {
+    few_samples: cooling ? "Trop peu de mesures de refroidissement avec la température extérieure."
+      : "Trop peu de montées mesurées dans ces conditions.",
+    no_change: cooling ? "Aucune baisse régulière mesurée." : "Aucune hausse régulière mesurée.",
+    variable: cooling ? "La pièce ne refroidit pas toujours à la même vitesse."
+      : "La pièce ne se réchauffe pas toujours à la même vitesse.",
+    forecast_error: "Les dernières prévisions s’écartent trop des mesures.",
+    no_outdoor: "Température extérieure indisponible.",
+  }[reason];
+}
+
+function infoButton(ui, room, open) {
+  const button = ui.iconButton("Diagnostic thermique · " + room.name, "information-outline", open);
+  button.className = "thermal-info";
+  return button;
+}
+
+function thermalDiagnostics(panel, ui, data) {
+  const { el, icon, note } = ui;
+  if (!data?.diagnostics) return note("Diagnostic indisponible.");
+  const { heating, cooling, last_recalculation: last } = data.diagnostics;
+  const when = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: panel.zone, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+  const date = (seconds) => when.format(seconds * 1000);
+  const number = (value, unit) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " " + unit;
+  const percent = (value) => number(100 * value, "%");
+  const stat = (name, value, cls = "") => el("div", "thermal-stat " + cls,
+    el("span", "", name), el("strong", "", value));
+  function section(q, cool) {
+    const title = cool ? "Refroidissement" : "Chauffage";
+    const reason = !q.total ? (cool ? "En attente d’une première mesure sans chauffage." : "En attente d’un premier cycle de chauffe.")
+      : q.reason === "few_samples"
+      ? cool ? "Il faut 5 mesures sans chauffage, avec au moins 2 °C d’écart entre l’intérieur et l’extérieur."
+        : "Il faut 5 montées en température exploitables."
+      : confidenceReason(q.reason, cool);
+    const rate = cool ? data.cooling : data.speed;
+    const checks = q.checked < 5 ? q.checked + " (min. 5)" : q.checked;
+    const found = cool ? last?.cooling_found : last?.heating_found;
+    const applied = cool ? last?.cooling_recalculated : last?.recalculated;
+    return el("section", cool ? "thermal-cooling" : "thermal-heating",
+      el("div", "diagnostic-title", icon(cool ? "mdi:trending-down" : "mdi:fire"), el("h3", "", title),
+        el("span", "diagnostic-level", confidenceBars(el, q.level),
+          q.level ? "Confiance " + ui.confidence[q.level] : "Sans mesure")),
+      reason ? note(reason) : null,
+      stat(cool ? "Mesures exploitables" : "Montées exploitables", q.total ? q.usable + " sur " + q.total : 0),
+      !cool && q.total ? stat("Température extérieure", q.with_outdoor ? "Prise en compte" : "Non utilisée") : null,
+      rate == null ? null : stat(cool ? "Baisse médiane" : "Vitesse médiane", number(rate, "°C/h")),
+      stat("Prévisions vérifiées", checks),
+      q.error == null ? null : stat("Erreur médiane", number(q.error, "°C")),
+      q.spread == null ? null : stat("Dispersion corrigée", percent(q.spread) + " · seuil " + percent(q.limit)),
+      q.last == null ? null : stat("Dernière mesure", date(q.last)),
+      last ? stat(cool ? "Mesures recalculées" : "Cycles recalculés",
+        found ? applied + " sur " + found + (cool ? " retrouvée" : " retrouvé") + (found > 1 ? "s" : "")
+          : cool ? "Aucune mesure retrouvée" : "Aucun cycle retrouvé", "diagnostic-replay") : null,
+      !cool && last?.maintenance ? stat("Maintiens écartés", last.maintenance) : null);
+  }
+  const observation = observationNote(data);
+  return el("div", "thermal-diagnostics",
+    data.loading || data.recalculating ? note("Lecture de l’historique en cours…")
+      : last ? note("Dernier recalcul sur 14 jours · " + date(last.time)) : null,
+    observation ? note(observation) : null, section(heating, false), section(cooling, true),
+    note("L’erreur médiane se calcule sur les 5 à 10 dernières prévisions vérifiées. Au-delà de 0,25 °C, la confiance reste faible."));
+}
+
 function learningStatus(data) {
   const status = (text, glyph, hint, state = "") => ({
     text, glyph: "mdi:" + glyph, hint: data?.cooling_down ? null : hint, state,
@@ -757,6 +848,14 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const view = panel.analysisView;
   const title = el("h2", "", "Apprentissage thermique");
   const card = el("ha-card", "thermal", title);
+  const values = el("div");
+  const detail = el("div", "", el("div", "diagnostic-heading", room.name), values);
+  const inspect = inspector(panel, ui, signal, "Diagnostic thermique", detail);
+  let latest;
+  const info = infoButton(ui, room, () => {
+    values.replaceChildren(thermalDiagnostics(panel, ui, latest));
+    inspect();
+  });
   host.append(card);
   // On iOS a tap on ordinary text can skip the click used by ha-tooltip to close.
   document.addEventListener("pointerdown", (event) => {
@@ -789,18 +888,21 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const feedback = el("small", "muted");
   feedback.setAttribute("role", "status");
   const recalculate = button("Recalculer", () => ui.refresh(runRecalculation), "mdi:calculator-variant-outline");
-  recalculate.title = "Recalculer la chauffe des 14 derniers jours avec l’historique Home Assistant";
+  recalculate.title = "Recalculer le chauffage et le refroidissement des 14 derniers jours avec l’historique Home Assistant";
   async function runRecalculation() {
     recalculate.disabled = true;
     feedback.textContent = "Recalcul en cours…";
     try {
-      const { recalculated, maintenance } = await panel.call("recalculate_learning", {
+      const { recalculated, maintenance, cooling_recalculated: cooling } = await panel.call("recalculate_learning", {
         room_id: room.id, revision: panel.revision,
       });
-      feedback.textContent = [
-        recalculated ? (recalculated === 1 ? "1 cycle recalculé." : recalculated + " cycles recalculés.") : "",
-        maintenance ? (maintenance === 1 ? "1 maintien exclu." : maintenance + " maintiens exclus.") : "",
-      ].filter(Boolean).join(" ") || "Aucun cycle complet à recalculer sur 14 jours.";
+      const heat = recalculated ? count(recalculated, "cycle") + (recalculated > 1 ? " recalculés" : " recalculé")
+        : "Aucun cycle complet à recalculer";
+      const cold = cooling ? count(cooling, "mesure") + (cooling > 1 ? " recalculées" : " recalculée")
+        : "Aucune mesure recalculée";
+      feedback.replaceChildren(
+        el("span", "", "Chauffage · " + heat + (maintenance ? " (" + count(maintenance, "maintien") + " hors calcul)" : "")),
+        el("br"), "Refroidissement · " + cold);
     } catch (e) {
       feedback.textContent = e.message || "Recalcul impossible.";
     } finally {
@@ -887,18 +989,6 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const date = new Intl.DateTimeFormat("fr-FR", {
     timeZone: panel.ha.config.time_zone, day: "2-digit", month: "2-digit",
   });
-  function confidenceReason(data) {
-    const cooling = data.cooling_down;
-    return {
-      few_samples: cooling ? "Trop peu de mesures de refroidissement avec la température extérieure."
-        : "Trop peu de montées mesurées dans ces conditions.",
-      no_change: cooling ? "Aucune baisse régulière mesurée." : "Aucune hausse régulière mesurée.",
-      variable: cooling ? "La pièce ne refroidit pas toujours à la même vitesse."
-        : "La pièce ne se réchauffe pas toujours à la même vitesse.",
-      forecast_error: "Les dernières prévisions s’écartent trop des mesures.",
-      no_outdoor: "Température extérieure indisponible.",
-    }[data.confidence_reason];
-  }
   function render(data) {
     const tabs = el("div", "thermal-speeds");
     const panels = el("div", "thermal-panels");
@@ -925,7 +1015,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     const { current: forecast, reading, balance, model } = data;
     const outside = reading?.outdoor;
     const observation = observationNote(data);
-    const reason = confidenceReason(data);
+    const reason = confidenceReason(data.confidence_reason, data.cooling_down);
     let message;
     if (hint && !observation && (data.count || !data.live_heat)) {
       message = note(hint);
@@ -1015,11 +1105,13 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     const focus = card.querySelector(".thermal-section:focus")?.dataset.key;
     const historyFocus = card.querySelector(".thermal-comfort summary:focus");
     const confidenceFocus = card.querySelector(".eta-confidence:focus");
+    const infoFocus = info.matches(":focus-within");
     card.replaceChildren(header, el("div", "thermal-room", eta, tabs, panels, message,
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
-      panel.admin ? el("footer", "", el("div", "thermal-actions", recalculate, clear),
-        data.recalculating ? note("Recalcul en cours…") : feedback) : null));
+      panel.admin ? el("footer", "", el("div", "thermal-actions", recalculate, info, clear),
+        data.recalculating ? note("Recalcul en cours…") : feedback) : el("footer", "", info)));
+    if (infoFocus) info.focus({ preventScroll: true });
     if (focus) tabs.querySelector('[data-key="' + focus + '"]').focus({ preventScroll: true });
     if (historyFocus) panels.querySelector(".thermal-comfort summary")?.focus({ preventScroll: true });
     if (confidenceFocus) card.querySelector(".eta-confidence")?.focus({ preventScroll: true });
@@ -1030,6 +1122,8 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const receive = (results) => {
     if (signal.aborted) return;
     const data = results[room.id];
+    latest = data;
+    if (values.isConnected) values.replaceChildren(thermalDiagnostics(panel, ui, data));
     const busy = data?.loading || data?.recalculating;
     if (readingHistory && !busy) onHistoryChange();
     readingHistory = busy;
@@ -1038,6 +1132,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     ready.resolve();
   };
   panel.watchLearning(signal, room.id, receive, () => {
+    if (values.isConnected) values.replaceChildren(note("Diagnostic indisponible."));
     card.replaceChildren(title, note("Apprentissage indisponible."));
     ready.resolve();
   });
@@ -1241,7 +1336,33 @@ function showHeating(panel, host, signal, ui) {
   const list = el("div", "learning-list",
     el("div", "confidence-columns", el("span", "", "Apprentissage"),
       el("span", "", "Chauffe"), el("span", "", "Refroidissement")));
-  const inspect = inspector(panel, ui, signal, "Apprentissage thermique", list);
+  const content = el("div", "", list);
+  let subscription;
+  function restoreList() {
+    subscription?.abort();
+    subscription = null;
+    content.replaceChildren(list);
+  }
+  const inspect = inspector(panel, ui, signal, "Apprentissage thermique", content, restoreList);
+  function showDiagnostic(room, opener) {
+    const drawer = panel.inspectionDrawer;
+    const scroll = drawer.body.scrollTop;
+    const back = iconButton("Retour à la liste", "arrow-left", () => {
+      restoreList();
+      drawer.setTitle("Apprentissage thermique");
+      drawer.body.scrollTop = scroll;
+      opener.focus({ preventScroll: true });
+    });
+    const values = el("div", "", note("Chargement…"));
+    content.replaceChildren(el("div", "diagnostic-heading", back, room.name), values);
+    drawer.setTitle("Diagnostic thermique");
+    drawer.body.scrollTop = 0;
+    back.focus({ preventScroll: true });
+    subscription = new AbortController();
+    panel.watchLearning(subscription.signal, room.id,
+      (results) => values.replaceChildren(thermalDiagnostics(panel, ui, results[room.id])),
+      () => values.replaceChildren(note("Diagnostic indisponible.")));
+  }
   const summary = el("button", "learning-total", "Apprentissage ", total, icon("mdi:chevron-right"));
   summary.type = "button";
   summary.onclick = inspect;
@@ -1270,10 +1391,11 @@ function showHeating(panel, host, signal, ui) {
     const scores = el("span", "confidence-scores");
     const entry = el("button", "", symbol(roomIcon(panel.ha, room)),
       el("span", "spacer", room.name, el("span", "learning-state", glyph, label), hint),
-      scores, icon("mdi:chevron-right"));
+      scores);
     entry.type = "button";
     entry.onclick = () => open(i);
-    list.append(entry);
+    const info = infoButton(ui, room, () => showDiagnostic(room, info));
+    list.append(el("div", "learning-entry", entry, info));
     buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, tile, room,
       status, label, hint, glyph, scores });
     tile.append(status);

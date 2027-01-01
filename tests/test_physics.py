@@ -223,6 +223,13 @@ def test_cooling_accuracy_is_independent_of_heat_and_requires_outdoor():
     room.observe(Reading(20 * DAY, 19, 17, False))
     assert room.summary()["confidence_reason"] == "no_outdoor"
     assert room.summary()["confidence_error"] is None
+    details = room.summary()["diagnostics"]
+    assert details["heating"]["total"] == 0 and details["heating"]["level"] is None
+    assert details["cooling"]["reason"] == "no_outdoor"
+    assert details["cooling"]["checked"] == 10
+    assert details["cooling"]["error"] == data["confidence_error"]
+    assert details["cooling"]["limit"] == 0.25
+    assert details["cooling"]["usable"] == 20
 
 
 def test_missing_context_does_not_invent_zero_losses_or_deduct_them_twice():

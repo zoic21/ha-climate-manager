@@ -389,11 +389,15 @@ Après un arrêt, le calcul tient compte de la hausse encore attendue avant le p
 
 **Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Lors de la première installation du modèle, Climate Manager relit automatiquement jusqu’à 14 jours dans Recorder. La reprise dépend des entités enregistrées et de la durée de conservation. Elle enrichit les chauffes retrouvées avec leur contexte extérieur et complète les mesures manquantes. Les anciennes mesures utilisables restent disponibles même si Recorder ne remonte pas assez loin. Une chauffe qui reprend dans les 45 minutes reste un seul cycle. La période sans observations est exclue du calcul.
 
-**Recalcul de la chauffe.** Dans **Analyse**, sélectionnez la pièce et choisissez **Recalculer** en bas de la carte **Apprentissage thermique** pour relire jusqu’à 14 jours en arrière-plan. Conservez dans Recorder le thermostat, le capteur **Origine de la consigne**, les sondes d’ambiance, la température extérieure et les contacts éventuels.
+**Diagnostic thermique.** Dans la liste **Apprentissage thermique** ou sur la fiche d’une pièce, l’icône d’information ouvre un volet à droite sur ordinateur et en bas sur mobile. Les sections **Chauffage** et **Refroidissement** indiquent séparément les mesures exploitables parmi celles enregistrées, le nombre de prévisions vérifiées, l’erreur médiane, la dispersion corrigée et la raison d’une confiance faible. Les valeurs s’affichent dès que les données permettent de les calculer.
 
-Seuls les cycles terminés que l’historique permet d’identifier sont recalculés. Les maintiens seuls sortent du calcul. Les cycles plus anciens, incomplets ou en cours restent inchangés, tout comme le refroidissement, l’inertie et le suivi de l’anticipation. Climate Manager garde une copie locale de la série de chauffe avant le dernier remplacement.
+Le bilan du dernier recalcul distingue les observations retrouvées dans Recorder et celles effectivement recalculées. Par exemple, deux cycles recalculés peuvent compléter un apprentissage qui en contient déjà sept. Une prévision vérifiée suppose que le modèle disposait de suffisamment de mesures au début du cycle pour faire une prévision.
 
-**Réinitialiser** efface les apprentissages, leur copie locale et le suivi de l’anticipation de la pièce. Cette action laisse Recorder intact et ne lance aucune relecture. Après une réinitialisation, **Recalculer** permet de récupérer les chauffes dont le démarrage et l’arrêt sont encore visibles dans Recorder.
+**Recalcul du chauffage et du refroidissement.** Dans **Analyse**, sélectionnez la pièce et choisissez **Recalculer** en bas de la carte **Apprentissage thermique** pour relire jusqu’à 14 jours en arrière-plan. Conservez dans Recorder le thermostat, le capteur **Origine de la consigne**, les sondes d’ambiance, la température extérieure et les contacts éventuels.
+
+Le recalcul reprend les cycles de chauffe terminés identifiables et écarte les maintiens seuls. Il actualise aussi les intervalles complets de refroidissement et récupère les intervalles manquants sans compter deux fois une même période. Les périodes en cours, les correspondances ambiguës et le suivi de l’anticipation sont préservés. Avant de modifier une série existante, Climate Manager en garde une copie locale.
+
+**Réinitialiser** efface les apprentissages, leur copie locale et le suivi de l’anticipation de la pièce. Cette action laisse Recorder intact et ne lance aucune relecture. Après une réinitialisation, **Recalculer** permet de récupérer les chauffes dont le démarrage et l’arrêt sont encore visibles dans Recorder ainsi que les mesures de refroidissement complètes.
 
 ### Baisse anticipée
 
