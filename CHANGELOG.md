@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.5.0-dev.8
+
+Préversion du 1er janvier 2027 · Confiance progressive en chauffage et en refroidissement
+
+- De la cinquième à la dixième prévision vérifiée, la précision prend progressivement plus de poids. Des prévisions fiables peuvent compenser des vitesses irrégulières, séparément pour le chauffage et le refroidissement.
+- Le seuil de dispersion évolue progressivement autour de 0,10 °C d’erreur médiane. Au-delà de 0,25 °C, la confiance reste faible et bloque toute nouvelle anticipation pour le mode concerné.
+- Dans **Analyse**, le diagnostic thermique et l’infobulle affichent l’erreur médiane avec jusqu’à quatre décimales pour distinguer les valeurs proches des seuils.
+- Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Le calcul utilise directement les observations et les vérifications déjà enregistrées. Aucune réinitialisation ni relecture de l’historique n’est nécessaire.
+
 ## 1.5.0-dev.7
 
 Préversion du 1er janvier 2027 · Diagnostic thermique et recalcul du refroidissement
