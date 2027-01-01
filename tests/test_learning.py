@@ -1158,9 +1158,9 @@ def test_heating_stats_follow_live_replacements_and_recorder_replay(monkeypatch)
     calls = []
     original = thermal.fit
 
-    def track(heating, cooling, peaks):
+    def track(heating, cooling, peaks, validation):
         calls.append(len(heating))
-        return original(heating, cooling, peaks)
+        return original(heating, cooling, peaks, validation)
 
     monkeypatch.setattr(thermal, "fit", track)
     assert model.summary(compact=True)["ready"]

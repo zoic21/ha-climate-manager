@@ -356,15 +356,23 @@ Dans la liste, la pièce passe de **En attente** à **En cours** dès le premier
 
 **Confiance.** Climate Manager tient compte du nombre de mesures, de leur régularité et de l’écart entre les températures prévues et mesurées. Pour les petites variations, il estime le pas de la sonde à partir des températures observées. Cette correction s’applique aussi aux anciennes mesures exploitables. Elle ne modifie ni les températures ni les vitesses apprises.
 
-Au début de chaque chauffe et de chaque période de mesure du refroidissement, Climate Manager garde le modèle disponible à cet instant. À la fin, il vérifie la variation de température sur la durée réellement observée. Dès cinq comparaisons, touchez les barres à côté de **En direct** pour consulter l’écart absolu médian.
+Le score est calculé séparément pour le chauffage et le refroidissement. Au départ, la quantité de mesures vaut 40 points et leur régularité 60. À mesure que les prévisions sont vérifiées, la précision prend plus de poids. Quand chaque indicateur dispose de dix vérifications, les 100 points se répartissent ainsi.
 
-Le score est calculé séparément pour le chauffage et le refroidissement. Avant cinq vérifications, la quantité de mesures compte pour 40 % et leur régularité pour 60 %. De la cinquième à la dixième vérification, la précision prend progressivement plus de poids. À dix vérifications, elle compte pour 70 %, la quantité pour 20 % et la régularité pour 10 %.
+| Critère | Points |
+| --- | ---: |
+| Nombre de mesures exploitables | 20 |
+| Régularité des vitesses | 10 |
+| Température à 30 minutes | 15 |
+| Température à 60 minutes | 25 |
+| Heure d’arrivée à la consigne | 30 |
 
-Il faut cinq mesures exploitables et une vitesse médiane positive. La confiance devient moyenne à 50 points sur 100 et élevée à 90 points avec au moins dix mesures exploitables. Au-delà de 0,25 °C d’erreur absolue médiane, elle reste faible. Une confiance faible empêche un nouveau départ anticipé en chauffe ou un nouvel arrêt anticipé en refroidissement.
+Le diagnostic indique pour chaque écart médian le nombre de vérifications entre parenthèses. Chaque indicateur commence à compter à la cinquième vérification et atteint son poids complet à la dixième. Une même prévision suivie à 30 minutes, à 60 minutes et à l’arrivée ne compte qu’une fois par indicateur. Un changement de consigne interrompt le suivi. Quand des vérifications manquent, Climate Manager utilise les écarts en fin de chauffe ou en fin d’intervalle de refroidissement dans la limite des points encore disponibles.
 
-Le diagnostic présente aussi les écarts absolus médians à 30 et 60 minutes et l’écart en minutes entre l’heure prévue et la première atteinte de la consigne. Le nombre entre parenthèses indique combien de prévisions ont pu être vérifiées pour chaque durée. Une chauffe de 40 minutes peut donc fournir un écart à 30 minutes uniquement. Si la consigne change, le suivi de la prévision précédente s’arrête. Ces indicateurs permettent d’évaluer la précision à durée comparable sans donner plusieurs voix au même cycle dans le score.
+La précision rapporte tous les points de l’indicateur jusqu’à 0,10 °C d’écart médian en température ou 10 minutes à l’arrivée. Ensuite, les points diminuent progressivement jusqu’à zéro à 0,35 °C ou 40 minutes. L’écart médian en fin de période garde un rôle particulier. Au-delà de 0,25 °C sur au moins cinq vérifications, la confiance reste faible, quel que soit le score.
 
-Ces vérifications fonctionnent en arrière-plan, même si l’anticipation est désactivée. Le graphique **Prévision** calcule séparément une moyenne sur la journée et la durée sélectionnée. Après une mise à jour, les vérifications s’accumulent au fil des cycles. Conservez l’apprentissage existant.
+Il faut cinq mesures exploitables et une vitesse médiane positive. La confiance devient moyenne à 50 points sur 100 et élevée à 90 points avec au moins dix mesures exploitables. Une confiance faible empêche un nouveau départ anticipé en chauffe ou un nouvel arrêt anticipé en refroidissement.
+
+Ces vérifications fonctionnent en arrière-plan, même si l’anticipation est désactivée. Le graphique **Prévision** calcule séparément une moyenne sur la journée et la durée sélectionnée. Après une mise à jour, les vérifications déjà enregistrées sont réutilisées. Conservez l’apprentissage existant.
 
 Si l’observation est suspendue, le motif reste visible sous le statut, même lorsque les trois sections sont repliées. Un changement de règle conserve le cycle en cours si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 

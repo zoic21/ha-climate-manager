@@ -551,6 +551,94 @@ def test_slow_irregular_cooling_can_be_accurate():
     assert quality["score"] == 0.90 and quality["level"] == "high"
 
 
+def test_validation_weights_and_fallback_do_not_multiply_one_trial():
+    # Dispersion of 50% gives 40 points initially, 20 plus accuracy at maturity.
+    samples = [(i, 1 + (i % 3 - 1) * 0.5) for i in range(12)]
+
+    def quality(n, end=None, **errors):
+        checks = [(0, end if i < n else None) for i in range(12)]
+        validation = {key: {"count": n, "median": v} for key, v in errors.items()}
+        return confidence(samples, 1, len(samples), checks, validation)
+
+    perfect = dict(error_30=0, error_60=0.1, arrival_error=10)
+    for n in range(4, 11):
+        q = quality(n, 0, **perfect)
+        assert q.score == pytest.approx(0.40 + 0.50 * (n - 4) / 6, abs=1e-6)
+        assert q.score == quality(n, **perfect).score == quality(n, 0).score
+    assert quality(10, 0.25, **perfect).level == "high"
+    assert quality(10, 0.2501, **perfect).reason == "forecast_error"
+    assert quality(10, 0, error_30=0.35).score == 0.75
+    assert quality(10, 0, error_60=0.35).score == 0.65
+    assert quality(10, 0, arrival_error=40).score == 0.60
+    assert quality(10, 0, arrival_error=25).score == 0.75
+    assert quality(10, 0, error_60=1, arrival_error=60).reason == "accuracy"
+    assert quality(5, 0.1265).reason == "variable"
+
+
+def test_irregular_room_grades_real_horizons_in_both_modes_after_replay():
+    # Synthetic rates reproduce the two spreads in the diagnostic.
+    room = RoomModel()
+    for i in range(15):
+        stamp = (i + 1) * DAY
+        if i < 14:
+            rate = 0.47 * (1 + (i % 3 - 1) * 0.4952)
+            room.history["heating"].append(
+                dict(
+                    started=stamp - 3600,
+                    time=stamp,
+                    speed=rate,
+                    gain=rate,
+                    minutes=60,
+                    rates={"1.0": rate},
+                )
+            )
+        loss = 0.015 * (1 + (i % 3 - 1) * 0.4963)
+        room.history["cooling"].append(
+            dict(
+                time=stamp,
+                air=21.001,
+                outdoor=1.001,
+                rate=20 * (1 - exp(-loss)),
+                forecast_error=0.1265 if i >= 10 else None,
+            )
+        )
+        room.history["peaks"].append(dict(time=stamp, lag=20, gain=0.4))
+
+    before = room.summary()["diagnostics"]
+    assert before["heating"]["score"] == 0.40576
+    assert before["cooling"]["score"] == pytest.approx(0.4748, abs=0.0001)
+    assert before["cooling"]["reason"] == "variable"
+    start = Reading(16 * DAY, 18, 19, False)
+    stop = Reading(16 * DAY, 20.9, 21, True, 1)
+    assert room.predict(start) is None and not room.can_coast(stop, 20 * MINUTE)
+
+    # Only the trial history changes. Partial checks share a single origin.
+    heat = [dict(time=i * DAY, arrival_error=10.14) for i in range(9)]
+    for row in heat[:6]:
+        row["error_30"] = 0.06
+    for row in heat[:3]:
+        row["error_60"] = 0
+    room.history["heating_checks"] = heat + [heat[-1].copy()]
+    assert room.summary(compact=True)["heating_confidence"] == "medium"
+    assert room.summary(compact=True)["cooling_confidence"] == "low"
+    room.history["cooling_checks"] = [
+        dict(time=i * DAY, error_30=0.08, error_60=0.1, arrival_error=17.34)
+        for i in range(10)
+    ]
+    for model in (room, RoomModel(room.history)):
+        data = model.summary()
+        hot, cold = (data["diagnostics"][key] for key in ("heating", "cooling"))
+        assert hot["checked"] == 0 and hot["arrival_error"]["count"] == 9
+        assert hot["error_30"]["count"] == 6 and hot["error_60"]["count"] == 3
+        # 5 points at 30 min, 25 × (1 − 0.14/30) on arrival, 3 checks at
+        # 60 min yield no points. The remaining coverage uses measured rates.
+        assert hot["score"] == 0.616822
+        assert cold["score"] == 0.82734
+        assert hot["level"] == cold["level"] == "medium"
+        assert hot["reason"] is cold["reason"] is None
+        assert model.predict(start) and model.can_coast(stop, 20 * MINUTE)
+
+
 def test_frozen_heating_projection_and_first_crossing_are_interpolated():
     room = RoomModel()
     for day in range(5):

@@ -8,6 +8,12 @@ HALF_LIFE = 30 * 86400
 CHECK_WINDOW = 10
 ACCURATE_ERROR = 0.10
 MAX_ERROR = 0.25
+# Weight, full-credit tolerance and linear falloff (°C or minutes).
+METRICS = {
+    "error_30": (0.15, ACCURATE_ERROR, MAX_ERROR),
+    "error_60": (0.25, ACCURATE_ERROR, MAX_ERROR),
+    "arrival_error": (0.30, 10, 30),
+}
 
 
 def recent(samples):
@@ -36,22 +42,42 @@ class Confidence:
     score: float | None = None
 
 
-def _score(count, spread, checked, error):
-    """Blend coverage and regularity with independent, out-of-sample accuracy."""
+def _progress(count):
+    """Checks 5 through 10 each earn one sixth of a metric's weight."""
+    return max(0, min(count, CHECK_WINDOW) - MIN_MATCHES + 1) / (
+        CHECK_WINDOW - MIN_MATCHES + 1
+    )
+
+
+def _accuracy(error, tolerance, span):
+    return max(0, 1 - max(0, error - tolerance) / span)
+
+
+def _score(count, spread, checked, error, validation):
+    """Each horizon earns its own share. Never add counts from the same trial."""
+    end = _progress(checked) if error is not None else 0
+    end_accuracy = _accuracy(error, ACCURATE_ERROR, MAX_ERROR) if end else 0
+    weight = points = 0.0
+    for key, (share, tolerance, span) in METRICS.items():
+        metric = validation.get(key)
+        progress = _progress(metric["count"]) if metric else 0
+        if progress:
+            points += share * progress * _accuracy(metric["median"], tolerance, span)
+        # End checks only fill a shortfall. Five cycles checked four ways
+        # still earn just one sixth of the accuracy budget.
+        points += share * max(0, end - progress) * end_accuracy
+        weight += share * max(progress, end)
+
     volume = min(1, count / 10)
     regularity = max(0, 1 - spread / 0.50)
-    # No accuracy credit until five checks. Each of checks 5..10 moves
-    # one sixth of the way from 40/60/0 to 20/10/70.
-    progress = max(0, checked - MIN_MATCHES + 1) / (CHECK_WINDOW - MIN_MATCHES + 1)
-    accuracy = (
-        0 if error is None else max(0, 1 - max(0, error - ACCURATE_ERROR) / MAX_ERROR)
-    )
-    prior = 0.40 * volume + 0.60 * regularity
-    verified = 0.20 * volume + 0.10 * regularity + 0.70 * accuracy
-    return round(prior + progress * (verified - prior), 6)
+    initial = 0.40 * volume + 0.60 * regularity
+    verified = 0.20 * volume + 0.10 * regularity
+    base = initial + (weight / 0.70) * (verified - initial)
+    # The ceiling with perfect predictions distinguishes sparse checks from misses.
+    return round(base + points, 6), round(base + weight, 6)
 
 
-def confidence(samples, rate, count, checks=None):
+def confidence(samples, rate, count, checks=None, validation=None):
     """Keep the original dispersion test for chart bands without cycle data."""
     deviations = []
     errors = []
@@ -75,16 +101,12 @@ def confidence(samples, rate, count, checks=None):
         high = count >= 10 and spread <= 0.10
         level = "low" if spread > 0.25 else "high" if high else "medium"
         return Confidence(level, usable=count, spread=spread)
-    score = _score(count, spread, len(errors), error)
+    score, ceiling = _score(count, spread, len(errors), error, validation or {})
     reason = None
     if error is not None and error > MAX_ERROR:
         reason = "forecast_error"
     elif score < 0.50:
-        reason = (
-            "forecast_error"
-            if error is not None and error > ACCURATE_ERROR
-            else "variable"
-        )
+        reason = "variable" if ceiling < 0.50 else "accuracy"
     high = count >= 10 and score >= 0.90
     level = "low" if reason else "high" if high else "medium"
     return Confidence(level, reason, error, len(errors), count, spread, score)
@@ -327,7 +349,7 @@ class Balance:
         return round(lag + 60 * hours, 2)
 
 
-def fit(heating, cooling, peaks):
+def fit(heating, cooling, peaks, validation=None):
     """Identify loss at rest first, then recover gross input during heating."""
     losses, cooling_checks = _loss(cooling)
     loss = recent(losses) if len(losses) >= MIN_MATCHES else 0
@@ -367,7 +389,12 @@ def fit(heating, cooling, peaks):
         values = [(t, p - slope * (temp - reference)) for t, temp, p in gross]
     power = recent(values)
     net_speed = recent(net)
-    net_quality = confidence(net, net_speed, rises, net_checks)
+    validation = validation or {}
+    heat = validation.get("heating")
+    # Forecasts made with weather correction cannot validate the fallback model.
+    net_quality = confidence(
+        net, net_speed, rises, net_checks, heat if reference is None else None
+    )
     gain = recent([(r["time"], r["gain"]) for r in peaks]) or 0
     lag = recent([(r["time"], r["lag"]) for r in peaks]) or 0
     return Balance(
@@ -383,11 +410,13 @@ def fit(heating, cooling, peaks):
         lag=lag if gain > 0 else 0,
         rises=rises,
         rests=len(losses),
-        quality=confidence(values, power, paired_rises, gross_checks)
+        quality=confidence(values, power, paired_rises, gross_checks, heat)
         if reference is not None
         else net_quality,
         net_quality=net_quality,
-        cooling_quality=confidence(losses, loss, len(losses), cooling_checks),
+        cooling_quality=confidence(
+            losses, loss, len(losses), cooling_checks, validation.get("cooling")
+        ),
     )
 
 

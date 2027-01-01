@@ -6,6 +6,7 @@ from math import ceil, isfinite
 
 from .physics import (
     CHECK_WINDOW,
+    METRICS,
     MIN_MATCHES,
     Balance,
     Confidence,
@@ -29,7 +30,6 @@ CONFIRMATION = 5 * MINUTE
 MAX_RECORDS = 120
 SERIES = ("heating", "peaks", "cooling")
 MATCH_TOLERANCE = 5 * MINUTE  # One live update interval.
-METRICS = ("error_30", "error_60", "arrival_error")
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +108,8 @@ class ForecastTrial:
 def _validation(rows):
     result = {}
     for key in METRICS:
-        values = [(r["time"], r[key]) for r in rows if key in r][-CHECK_WINDOW:]
+        by_start = {r["time"]: r[key] for r in rows if key in r}
+        values = sorted(by_start.items())[-CHECK_WINDOW:]
         if values:
             result[key] = {"median": recent(values), "count": len(values)}
     return result
@@ -634,12 +635,19 @@ class RoomModel:
             del rows[:-MAX_RECORDS]
 
     def _balance(self):
-        # Rows are replaced, not extended in place. Refit once per change, including replay.
-        series = tuple(self.history[k] for k in SERIES)
+        # A horizon can be checked between two changes to the measured rates.
+        series = tuple(
+            self.history.get(k, [])
+            for k in (*SERIES, "heating_checks", "cooling_checks")
+        )
         if series != self._measured:
-            heating, peaks, cooling = series
-            self._fit = fit(heating, cooling, peaks)
-            self._measured = (heating.copy(), peaks.copy(), [r.copy() for r in cooling])
+            heating, peaks, cooling, heat_checks, cool_checks = series
+            self._validation = {
+                "heating": _validation(heat_checks),
+                "cooling": _validation(cool_checks),
+            }
+            self._fit = fit(heating, cooling, peaks, self._validation)
+            self._measured = tuple([row.copy() for row in rows] for rows in series)
         return self._fit
 
     def _elapsed(self, point):
@@ -869,7 +877,7 @@ class RoomModel:
         diagnostics = {
             "heating": {
                 **asdict(quality),
-                **_validation(self.history.get("heating_checks", [])),
+                **self._validation["heating"],
                 "level": status["heating_confidence"],
                 "total": len(rows),
                 "with_outdoor": model.reference is not None and not no_outdoor,
@@ -877,7 +885,7 @@ class RoomModel:
             },
             "cooling": {
                 **asdict(model.cooling_quality),
-                **_validation(self.history.get("cooling_checks", [])),
+                **self._validation["cooling"],
                 "level": status["cooling_confidence"],
                 "reason": cooling_quality.reason,
                 "total": len(cooling),

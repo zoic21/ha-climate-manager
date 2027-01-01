@@ -3689,7 +3689,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(eta).to_contain_text("20 °C prévus vers")
         await expect(eta).to_contain_text("En chauffe")
         await expect(confidence).to_have_accessible_name(
-            "Confiance faible · La pièce ne se réchauffe pas toujours à la même vitesse."
+            "Confiance faible · La chauffe est irrégulière. Il manque des vérifications pour atteindre 50 points."
         )
         await confidence.scroll_into_view_if_needed()
         height = await card.evaluate("card => card.offsetHeight")
@@ -3713,15 +3713,18 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(reason).to_have_js_property("open", False)
         await card.locator(".thermal-info").click()
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
-            "La pièce ne se réchauffe pas toujours à la même vitesse."
+            "La chauffe est irrégulière. Il manque des vérifications pour atteindre 50 points."
         )
         second.history["heating"] = [
             dict(cycle, net_error=0.1001) for cycle in second.history["heating"]
         ]
         manager.learning.changed()
-        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
-            "0,1001 °C"
-        )
+        heat_details = diagnostic.locator(".thermal-heating")
+        await expect(heat_details).to_contain_text("Fin de chauffe (5)")
+        await expect(heat_details).to_contain_text("0,1001 °C")
+        await expect(heat_details).to_contain_text("Il manque des vérifications")
+        await expect(heat_details).not_to_contain_text("Prévisions vérifiées")
+        await expect(diagnostic).to_contain_text("25 à 60 min et 30 à l’arrivée")
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
             "Score de confiance"
         )
@@ -3731,7 +3734,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         ]
         manager.learning.changed()
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
-            "Les dernières prévisions s’écartent trop des mesures."
+            "L’écart médian en fin de période dépasse 0,25 °C."
         )
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text("0,4 °C")
         await expect(diagnostic.locator(".thermal-cooling")).not_to_contain_text(
@@ -3739,8 +3742,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         )
         await close.click()
         await expect(confidence).to_have_accessible_name(
-            "Confiance faible · Les dernières prévisions s’écartent trop des mesures. "
-            "Écart médian de 0,4 °C sur 5 prévisions."
+            "Confiance faible · Écart médian de 0,4 °C en fin de période "
+            "(5 vérifications). Le seuil est de 0,25 °C."
         )
         second.interrupt()
         now = time.time()

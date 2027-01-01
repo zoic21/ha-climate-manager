@@ -727,9 +727,10 @@ function confidenceReason(reason, cooling) {
     few_samples: cooling ? "Trop peu de mesures de refroidissement avec la température extérieure."
       : "Trop peu de montées mesurées dans ces conditions.",
     no_change: cooling ? "Aucune baisse régulière mesurée." : "Aucune hausse régulière mesurée.",
-    variable: cooling ? "La pièce ne refroidit pas toujours à la même vitesse."
-      : "La pièce ne se réchauffe pas toujours à la même vitesse.",
-    forecast_error: "Les dernières prévisions s’écartent trop des mesures.",
+    variable: cooling ? "Le refroidissement est irrégulier. Il manque des vérifications pour atteindre 50 points."
+      : "La chauffe est irrégulière. Il manque des vérifications pour atteindre 50 points.",
+    accuracy: "Les écarts de prévision font passer le score sous 50 points.",
+    forecast_error: "L’écart médian en fin de période dépasse 0,25 °C.",
     no_outdoor: "Température extérieure indisponible.",
   }[reason];
 }
@@ -772,7 +773,7 @@ function thermalDiagnostics(panel, ui, data) {
         : "Il faut 5 montées en température exploitables."
       : confidenceReason(q.reason, cool);
     const rate = cool ? data.cooling : data.speed;
-    const checks = q.checked < 5 ? q.checked + " (min. 5)" : q.checked;
+    const end = cool ? "Fin d’intervalle" : "Fin de chauffe";
     const found = cool ? last?.cooling_found : last?.heating_found;
     const applied = cool ? last?.cooling_recalculated : last?.recalculated;
     const skipped = cool ? last?.cooling_skipped : last?.heating_skipped;
@@ -785,14 +786,15 @@ function thermalDiagnostics(panel, ui, data) {
       !cool && q.total ? stat("Température extérieure", q.with_outdoor ? "Prise en compte" : "Non utilisée") : null,
       rate == null ? null : stat(cool ? "Baisse médiane" : "Vitesse médiane", number(rate, "°C/h")),
       q.spread == null ? null : stat("Dispersion corrigée", percent(q.spread)),
-      stat("Prévisions vérifiées", checks),
-      q.error == null ? null : stat("Erreur médiane", forecastError(q.error)),
-      q.score == null || q.reason === "no_outdoor" || q.error > 0.25 ? null
+      q.score == null || q.reason === "no_outdoor" || q.reason === "forecast_error" ? null
         : stat("Score de confiance", number(100 * q.score, "/ 100")),
-      q.error_30 || q.error_60 || q.arrival_error ? note("Écarts médians · nombre de prévisions entre parenthèses") : null,
+      q.checked || q.error_30 || q.error_60 || q.arrival_error
+        ? note("Écarts médians · nombre de vérifications entre parenthèses") : null,
       errorStat("À 30 min", q.error_30, "°C"),
       errorStat("À 60 min", q.error_60, "°C"),
       errorStat("Arrivée à la consigne", q.arrival_error, "min"),
+      q.checked ? stat(end + " (" + q.checked + ")", q.error != null ? forecastError(q.error)
+        : q.checked < 5 ? "Dès 5 mesures" : "—") : null,
       q.last == null ? null : stat("Dernière mesure", date(q.last)),
       last ? stat(cool ? "Mesures recalculées" : "Cycles recalculés",
         found ? applied + " sur " + found + (cool ? " retrouvée" : " retrouvé") + (found > 1 ? "s" : "")
@@ -805,7 +807,7 @@ function thermalDiagnostics(panel, ui, data) {
     data.loading || data.recalculating ? note("Lecture de l’historique en cours…")
       : last ? note("Dernier recalcul sur 14 jours · " + date(last.time)) : null,
     observation ? note(observation) : null, section(heating, false), section(cooling, true),
-    note("La précision pèse jusqu’à 70 % du score après 10 vérifications. Au-delà de 0,25 °C d’erreur médiane, la confiance reste faible."));
+    note("La précision compte progressivement de 5 à 10 vérifications par indicateur. Elle vaut jusqu’à 15 points à 30 min, 25 à 60 min et 30 à l’arrivée. Les écarts de fin de période complètent les vérifications manquantes."));
 }
 
 function learningStatus(data) {
@@ -1048,15 +1050,18 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
       const arrival = forecast.arrival * 1000;
       const day = date.format(arrival);
       const level = forecast.confidence;
+      const quality = data.diagnostics?.[data.cooling_down ? "cooling" : "heating"];
       const accuracy = data.confidence_error == null ? "" :
-        "Écart médian de " + forecastError(data.confidence_error) + " sur " + data.confidence_checks + " prévisions.";
-      const explanation = [reason, accuracy].filter(Boolean).join(" ") || (level === "high"
-        ? "Les mesures sont nombreuses et très régulières."
-        : "Les mesures sont assez régulières pour estimer l’heure d’arrivée.");
+        "Écart médian de " + forecastError(data.confidence_error) + " en fin de période (" + data.confidence_checks + " vérifications).";
+      const score = quality?.score == null || reason ? "" :
+        "Score de " + number(100 * quality.score, "sur 100", 2) + ".";
+      const explanation = data.confidence_reason === "forecast_error"
+        ? accuracy + " Le seuil est de 0,25 °C."
+        : [reason, score, accuracy].filter(Boolean).join(" ");
       const confidence = el("button", "eta-confidence", confidenceBars(el, level));
       confidence.type = "button";
       confidence.id = "eta-confidence";
-      const tooltip = el("ha-tooltip", "", "Confiance " + ui.confidence[level] + " · " + explanation);
+      const tooltip = el("ha-tooltip", "", ["Confiance " + ui.confidence[level], explanation].filter(Boolean).join(" · "));
       // ha-tooltip labels the button even when its slotted text is hidden.
       tooltip.ariaLabel = tooltip.textContent;
       tooltip.setAttribute("for", confidence.id);

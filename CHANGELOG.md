@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.5.0-dev.11
+
+Préversion du 1er janvier 2027 · Confiance en chauffage et en refroidissement
+
+- Les écarts à 30 minutes, à 60 minutes et à l’arrivée à la consigne comptent désormais dans le score. Après dix vérifications par indicateur, ils valent respectivement 15, 25 et 30 points. La quantité de mesures vaut alors 20 points et leur régularité 10.
+- Le diagnostic distingue les vérifications manquantes, les écarts qui abaissent le score et le dépassement du seuil de 0,25 °C en fin de période. Chaque écart affiche son propre nombre de vérifications.
+- Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Le score utilise les vérifications déjà enregistrées. Si les écarts apparaissaient dans le diagnostic, vous pouvez tester directement sans recalcul ni réinitialisation.
+
 ## 1.5.0-dev.10
 
 Préversion du 1er janvier 2027 · Relecture du refroidissement en un seul passage
