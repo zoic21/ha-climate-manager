@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.5.0-dev.7
+
+Préversion du 1er janvier 2027 · Diagnostic thermique et recalcul du refroidissement
+
+- Dans **Analyse**, l’icône d’information de la liste des apprentissages et de la fiche de chaque pièce ouvre le diagnostic à droite sur ordinateur et en bas sur mobile.
+- Les sections **Chauffage** et **Refroidissement** expliquent séparément une confiance faible. Elles détaillent les mesures exploitables, les prévisions vérifiées, l’erreur médiane et la dispersion corrigée dès que ces valeurs sont disponibles.
+- **Recalculer** applique désormais aussi les mesures de refroidissement retrouvées dans les 14 derniers jours, sans compter deux fois une même période. Le bilan du dernier recalcul distingue les observations retrouvées de celles effectivement recalculées et reste disponible après redémarrage.
+- Pour tester, redémarrez Home Assistant après la mise à jour, actualisez le panneau puis choisissez **Recalculer** une fois par pièce à vérifier. Conservez l’apprentissage existant.
+
 ## 1.5.0-dev.6
 
 Préversion du 1er janvier 2027 · Confiance des prévisions de chauffe et de refroidissement
