@@ -375,6 +375,12 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 - Une règle commune active suspend l’anticipation des créneaux. Le nom du profil n’a aucun effet particulier.
 - Dans **Analyse**, choisir une pièce et ouvrir **Chauffe** pour consulter le prochain départ et les six derniers envois anticipés. Le premier passage à la cible doit tenir cinq minutes. L’écart absolu médian porte sur les cibles atteintes. Le taux à ± 10 min compte aussi les échecs après quatre heures. Les interruptions sont exclues des deux calculs. La réinitialisation de la pièce efface aussi cet historique.
 
+## Vérifier et remplacer des entités
+
+Avec Alert Manager 2.19.0-dev.15 ou ultérieur, ouvrez **Cohérence** et lancez une analyse. Les résultats indiquent la pièce, le planning ou la règle concernés. La sonde extérieure et le mode vacances sont aussi couverts. Seules les références explicites des modèles sont repérées. Le planning interne est exclu.
+
+Vérifiez les utilisations sélectionnées avant de confirmer le remplacement. Climate Manager applique les mêmes contrôles et la même sauvegarde que son panneau. Réaffecter un thermostat remet la pièce en Auto et peut envoyer une consigne immédiatement. Cette connexion est facultative.
+
 ## Sauvegarde YAML
 
 L’export utilise le **format YAML version 7**. L’import convertit aussi les versions 4 à 6 avec les mêmes règles de migration qu’au redémarrage. Conservez un nouvel export après la mise à jour.

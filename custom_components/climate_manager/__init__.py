@@ -16,6 +16,7 @@ from .const import DOMAIN, PANEL
 from .entity import setup_devices
 from .learning import Learning, learning_store
 from .manager import Manager, storage_path
+from .references import REGISTRY, References
 
 _FRONTEND = HassKey[tuple[str, str]](f"{DOMAIN}_frontend")
 _SCRIPTS = ("panel.js", "analysis.js", "drawer.js", "schedule.js")
@@ -89,6 +90,8 @@ async def async_setup_entry(hass, entry):
         await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
         raise
     hass.data[DOMAIN] = manager
+    providers = hass.data.setdefault(REGISTRY, {})
+    providers[DOMAIN] = References(manager)
     manager.notify()
     return True
 
@@ -99,6 +102,7 @@ async def async_unload_entry(hass, entry):
         if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
             return False
         hass.data.pop(DOMAIN, None)
+        hass.data[REGISTRY].pop(DOMAIN, None)
         frontend.async_remove_panel(hass, PANEL)
         await manager.stop()
         await manager.learning.stop()
