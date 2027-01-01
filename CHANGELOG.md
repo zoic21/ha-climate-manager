@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.4.0-dev.2
+
+Préversion du 1er janvier 2027 · [Sondes externes et vannes](https://github.com/zoic21/ha-climate-manager/issues/11)
+
+- Dans **Réglages → Mesures**, sélectionnez une ou plusieurs sondes par pièce. Climate Manager fait la moyenne des mesures valides. L’âge maximal est réglable, avec 60 minutes par défaut. La sonde existante reste sélectionnée.
+- Activez la transmission si vos vannes disposent d’une entrée de température externe en °C. Choisissez la source externe dans l’intégration de chaque vanne puis renseignez ses entités `number`. L’option est désactivée par défaut.
+- Les vannes reçoivent la mesure au pas accepté et un rappel toutes les 30 minutes. Sans mesure valide, les envois cessent. Ils reprennent dès le retour d’une sonde, même à température identique.
+- Retrouvez la moyenne dans **Température ambiante** et les sondes exclues ou les vannes en échec dans **Défaut de mesure**. Les consignes et le mode Auto ou Manuel restent indépendants de la transmission.
+- Après installation, redémarrez Home Assistant et actualisez le panneau. Depuis la 1.2.x, suivez d’abord [les étapes de migration de la version 1.3.0](https://github.com/zoic21/ha-climate-manager/releases/tag/1.3.0).
+
 ## 1.4.0-dev.1
 
 Préversion du 1er janvier 2027.
