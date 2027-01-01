@@ -3113,6 +3113,7 @@ async def test_create_edit_and_compare(
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
 async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_path):
     from test_learning import rise
+    from test_physics import train
 
     from custom_components.climate_manager.thermal import Reading
 
@@ -3487,7 +3488,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             await total.click()
             await expect(states.nth(1)).to_have_text("Apprentissage terminé")
         await expect(help_text).to_contain_text("Confiance faible")
-        # Only the first 0.2 °C have a measured rate. The rest uses the room median.
+        # A single observation gives a tentative estimate from the room median.
         now = int(time.time() // 60) * 60 - 30
         second.history["cooling"] = [
             {"time": now - 3600, "rate": 0.22, "air": 19, "outdoor": 3.5}
@@ -3536,11 +3537,21 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(states.last).to_have_text("En apprentissage")
         await entries.last.click()
         await expect(status).to_have_text("En direct")
-        await expect(row).to_contain_text(
-            "Aucune montée mesurée sur les derniers 0,5 °C."
-        )
+        await expect(row).to_contain_text("Aucune montée en température mesurée.")
         await expect(values).to_have_text(["0 °C/h"])
         await expect(opened).to_have_count(0)
+        await fits(panel, editing=False)
+        manager.learning.models["room_2"] = train()
+        manager.learning.changed()
+        await heating.click()
+        await expect(row.get_by_text("Modèle thermique")).to_be_visible()
+        await expect(row.locator(".thermal-heating .thermal-stat strong")).to_have_text(
+            ["2,5 °C/h", "0,5 °C/h"]
+        )
+        await fits(panel, editing=False)
+        await inertia.click()
+        await expect(metrics).to_contain_text("Inertie au démarrage")
+        await expect(metrics).to_contain_text("10 min")
         await fits(panel, editing=False)
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()

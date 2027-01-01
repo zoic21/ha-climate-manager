@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.5.0-dev.1
+
+Préversion du 1er janvier 2027 · Apprentissage thermique et anticipation
+
+- Le nouveau modèle estime par pièce la puissance de chauffe, les déperditions, l’inertie au démarrage et la chaleur restituée après l’arrêt. Avec la sonde extérieure, il apprend aussi comment la puissance varie selon le froid.
+- Le planning et le retour automatique de vacances tiennent compte de l’évolution de la pièce avant le démarrage. Une correction progressive compense les avances ou retards qui se répètent pour une même consigne. Les limites d’avance et les priorités de pilotage restent en place.
+- À la mise à jour, Climate Manager relit automatiquement jusqu’à 14 jours d’historique Home Assistant et complète les mesures locales. Les anciennes anticipations restent consultables. Aucun nouveau réglage à saisir.
+- Dans **Analyse**, ouvrez **Chauffe** et **Inertie** pour suivre les paramètres appris. Les barres par tranche restent disponibles pour comparer les mesures.
+- Après installation, redémarrez Home Assistant et actualisez le panneau. Laissez la relecture se terminer sans réinitialiser l’apprentissage.
+
 ## 1.4.0-dev.2
 
 Préversion du 1er janvier 2027 · [Sondes externes et vannes](https://github.com/zoic21/ha-climate-manager/issues/11)

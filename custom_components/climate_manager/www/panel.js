@@ -4367,7 +4367,7 @@ class ClimateManagerPanel extends HTMLElement {
           },
           null, // This form always belongs to Configuration, even with a rule drawer open.
         ),
-        note("La température extérieure permet d’estimer le refroidissement et d’anticiper les baisses de consigne."),
+        note("La température extérieure affine les prévisions de chauffe et de refroidissement. Elle est nécessaire pour anticiper les baisses de consigne."),
       ),
       card(
         "Configuration YAML",

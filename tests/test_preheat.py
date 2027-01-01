@@ -48,7 +48,7 @@ def test_preheat_yaml_and_optional_settings():
     assert _parse(export_yaml(config)) == config
 
 
-def test_only_covered_reliable_bands_can_start_heating():
+def test_reliable_room_model_can_extrapolate_beyond_observed_half_degrees():
     m = RoomModel()
     point = Reading(10 * DAY, 18, 20, False)
     for day in range(1, 5):
@@ -57,7 +57,7 @@ def test_only_covered_reliable_bands_can_start_heating():
     rise(m, 5, 60)
     assert m.predict(point) == 45
     assert m.predict(Reading(10 * DAY, 20, 20, False)) == 0
-    assert m.predict(Reading(10 * DAY, 17.9, 20, False)) is None
+    assert m.predict(Reading(10 * DAY, 17.9, 20, False)) == 47.25
     assert m.predict(Reading(10 * DAY, 19, 20, False, outdoor=-5)) == 22.5
     assert len(m.history["heating"]) == 5 and m.heating is None
 

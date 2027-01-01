@@ -4,7 +4,7 @@ import asyncio
 import json
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from math import ceil
+from math import ceil, log
 from types import SimpleNamespace
 
 import pytest
@@ -349,20 +349,19 @@ def test_recorder_and_live_samples_only_share_a_continuous_cycle(delay, cycles):
     assert current.summary()["count"] == cycles
 
 
-def test_partial_history_only_applies_where_the_path_is_known():
+def test_partial_history_does_not_require_every_half_degree():
     m = RoomModel()
     for day in range(5):
         m.observe(Reading(DAY * day, 18, 20, True))
         m.observe(Reading(DAY * day + 15 * MINUTE, 18.5, 20, False))
-    assert not m.summary()["learned"]
-    assert not m.summary()["ready"]
-    assert m.predict(Reading(6 * DAY, 18, 20, False)) is None
+    assert m.summary()["learned"] and m.summary()["ready"]
+    assert m.predict(Reading(6 * DAY, 18, 20, False)) == 60
     for day in range(6, 11):
         m.observe(Reading(DAY * day, 19.5, 20, True))
         m.observe(Reading(DAY * day + 15 * MINUTE, 20, 20, False))
     assert m.summary()["ready"]
     assert m.predict(Reading(12 * DAY, 19.7, 20, False)) == 9
-    assert m.predict(Reading(12 * DAY, 18, 20, False)) is None
+    assert m.predict(Reading(12 * DAY, 18, 20, False)) == 60
 
 
 def test_new_report_required_to_time_cooling():
@@ -386,26 +385,26 @@ def test_stale_wall_probe_cannot_bridge_a_cooling_window():
     assert model.summary()["cooling"] == 0.5
 
 
-def test_estimate_adds_durations_and_recalculates_at_each_reading():
+def test_estimate_uses_effective_power_and_recalculates_at_each_reading():
     m = RoomModel()
     for day in range(5):
         for t, air in [(0, 18), (15, 19), (30, 19.5), (45, 19.75), (60, 20)]:
             m.observe(Reading(day * DAY + t * MINUTE, air, 20, t < 60))
         assert m.summary()["ready"] == (day == 4)
     point = Reading(6 * DAY, 18.75, 20, True)
-    # 0.25/4 + 0.5/2 + 0.5/1 hours.
-    assert m.predict(point) == 48.75
+    # Net input of 2 °C/h without a probe outside. The charts are descriptive.
+    assert m.predict(point) == 37.5
     m.observe(point)
     assert m.summary()["current"] == dict(
-        minutes=48.75, arrival=6 * DAY + 48.75 * MINUTE, matches=5, confidence="medium"
+        minutes=37.5, arrival=6 * DAY + 37.5 * MINUTE, matches=5, confidence="medium"
     )
     m.observe(Reading(6 * DAY + 12 * MINUTE, 19.2, 20, True))
-    assert m.summary()["current"]["minutes"] == 39
+    assert m.summary()["current"]["minutes"] == 24
     m.observe(Reading(6 * DAY + 13 * MINUTE, 19.2, 22, True))
-    assert m.summary()["current"] is None
+    assert m.summary()["current"]["minutes"] == 84
 
 
-def test_cooling_forecast_sums_indoor_outdoor_bands_until_target():
+def test_cooling_forecast_uses_exponential_loss_across_band_boundaries():
     m = RoomModel()
     m.history["cooling"] = [
         {"time": i, "air": air, "outdoor": 5, "rate": rate}
@@ -415,43 +414,42 @@ def test_cooling_forecast_sums_indoor_outdoor_bands_until_target():
     t = DAY
     m.observe(Reading(t, 21, 21, True, 5))
     m.observe(Reading(t + MINUTE, 21, 19.5, False, 5, air_time=t))
-    # One degree at 0.5 °C/h, then half a degree at 0.25 °C/h.
+    # Median k inferred from the 16 -> 15.5 °C indoor/outdoor difference.
+    k = log(16 / 15.5)
+    minutes = round(60 * log(16 / 14.5) / k, 2)
     assert m.summary()["current"] == dict(
-        minutes=240, matches=5, confidence="medium", arrival=t + 241 * MINUTE
+        minutes=minutes,
+        matches=15,
+        confidence="high",
+        arrival=t + (1 + minutes) * MINUTE,
     )
     assert m.predict(m.previous) == 0
     m.observe(Reading(t + 10 * MINUTE, 20.8, 19.5, False, 5))
-    assert m.summary()["current"]["minutes"] == 216
+    assert m.summary()["current"]["minutes"] == round(60 * log(15.8 / 14.5) / k, 2)
     m.observe(Reading(t + 11 * MINUTE, 20.8, 20, False, 5))
-    assert m.summary()["current"]["minutes"] == 96
+    assert m.summary()["current"]["minutes"] == round(60 * log(15.8 / 15) / k, 2)
     m.observe(Reading(t + 12 * MINUTE, 20, 20, False, 5))
     assert m.summary()["current"] is None
 
 
-def test_cooling_fills_only_missing_bands_with_the_room_median():
+def test_cooling_uses_only_paired_indoor_outdoor_samples_to_identify_loss():
     m = RoomModel()
-    # 18.7 → 18 °C crosses the 15 °C indoor–outdoor boundary at 18.5 °C.
-    m.history["cooling"] = [
-        {"time": i, "air": 19, "outdoor": 3.5, "rate": 0.22} for i in range(10)
-    ]
-    m.observe(Reading(DAY, 18.7, 18, False, 3.5))
-    data = m.summary()
-    assert data["cooling_down"] and m.summary(compact=True)["cooling_down"]
-    assert data["current"] == dict(
-        minutes=190.91, matches=10, confidence="low", arrival=DAY + 190.91 * MINUTE
-    )
-    # Keep the measured 0.2 °C at 0.4 °C/h, use the median only for the last 0.5 °C.
     m.history["cooling"] = [
         {"time": i, "air": 19, "outdoor": 3.5, "rate": 0.4} for i in range(5)
     ] + [{"time": i, "rate": 0.2} for i in range(5, 15)]
-    assert m.summary()["current"] == dict(
-        minutes=180, matches=5, confidence="low", arrival=DAY + 180 * MINUTE
-    )
-    # At exactly 15 °C of separation only the lower (missing) band remains.
-    m.observe(Reading(DAY + MINUTE, 18.5, 18, False, 3.5))
-    assert m.summary()["current"] == dict(
-        minutes=150, matches=15, confidence="low", arrival=DAY + 151 * MINUTE
-    )
+    m.observe(Reading(DAY, 18.7, 18, False, 3.5))
+    assert m.summary(compact=True)["cooling_down"]
+    k = log(15.5 / 15.1)
+    assert m.summary()["model"]["loss"] == pytest.approx(k)
+    for minute, air in enumerate((18.7, 18.5)):
+        m.observe(Reading(DAY + minute * MINUTE, air, 18, False, 3.5))
+        duration = round(60 * log((air - 3.5) / 14.5) / k, 2)
+        assert m.summary()["current"] == dict(
+            minutes=duration,
+            matches=5,
+            confidence="medium",
+            arrival=DAY + (minute + duration) * MINUTE,
+        )
     m.observe(Reading(DAY + 2 * MINUTE, 18, 18, False, 3.5))
     assert not m.summary()["cooling_down"] and m.summary()["current"] is None
 
@@ -463,12 +461,12 @@ def test_cooling_forecast_requires_a_possible_path_and_positive_rates():
     rows = m.history["cooling"]
     rows.append({"time": 0, "air": 21, "outdoor": 5, "rate": 0.5})
     assert m.summary()["current"]["minutes"] == 240
-    rows.append({"time": 0, "air": 20, "outdoor": 5, "rate": 0})
-    assert m.summary()["cooling"] > 0  # A measured stall cannot use the fallback.
+    assert m.summary()["current"]["confidence"] == "low"
+    rows.extend({"time": i, "air": 20, "outdoor": 5, "rate": 0} for i in range(1, 6))
     assert m.summary()["current"] is None
+    rows[:] = [{"time": 0, "air": 21, "outdoor": 19, "rate": 0.2}]
     m.observe(Reading(1, 21, 19, False, 19))
-    rows.append({"time": 0, "air": 21, "outdoor": 19, "rate": 0.2})
-    assert m.summary()["current"] is None  # Target at outdoor temperature.
+    assert m.summary()["current"] is None
     m.observe(Reading(2, 21, 20, False, 19))
     assert m.summary()["current"]["minutes"] == 300
     m.observe(Reading(3, 21, 20, True, 19))
@@ -1156,26 +1154,25 @@ def test_heating_stats_follow_live_replacements_and_recorder_replay(monkeypatch)
     for day in range(5):
         rise(model, day)
     calls = []
-    original = thermal._rates
+    original = thermal.fit
 
-    def track(rows, heating, **options):
-        if heating:
-            calls.append(options.get("final_only", False))
-        return original(rows, heating, **options)
+    def track(heating, cooling, peaks):
+        calls.append(len(heating))
+        return original(heating, cooling, peaks)
 
-    monkeypatch.setattr(thermal, "_rates", track)
+    monkeypatch.setattr(thermal, "fit", track)
     assert model.summary(compact=True)["ready"]
     assert model.summary(compact=True)["ready"]
     target = Reading(6 * DAY, 18, 20, True)
     assert model.predict(target) == 45
     assert len(model.summary()["heating"]) == 4
-    assert calls == [True, False]
+    assert calls == [5]
     model.observe(target)
     model.observe(Reading(6 * DAY + 15 * MINUTE, 18.5, 20, True))
     assert model.summary()["count"] == 6
     model.observe(Reading(6 * DAY + 30 * MINUTE, 19, 20, True))
     assert model.summary()["count"] == 6
-    assert calls == [True, False, False, False]
+    assert calls == [5, 6, 6]
     model.history["heating"] = []
     assert not model.summary(compact=True)["ready"]
     assert model.predict(target) is None
@@ -1276,7 +1273,7 @@ async def test_transient_recorder_failure_allows_a_retry(climate_server, monkeyp
     if replay:
         await replay
     await hass.async_block_till_done()
-    assert len(calls) == 8
+    assert len(calls) == learning.HISTORY_DAYS + 1
     assert not entry.runtime_data.learning.backfill
     assert entry.runtime_data.learning.summary()["room_0"]["count"] == 1
     assert await hass.config_entries.async_reload(entry.entry_id)
@@ -1498,3 +1495,94 @@ async def test_unreadable_learning_is_not_overwritten_on_unload(
         assert await hass.config_entries.async_unload(entry.entry_id)
     assert await learning_store(hass, entry.entry_id).async_load() == saved
     assert await hass.config_entries.async_setup(entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_upgrade_fits_old_room_from_fourteen_days_once_without_double_counting(
+    climate_server,
+):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    room = setup_rooms(hass)[0]
+    key, valve = room["id"], room["climate"]
+    room.update(rules=[], temperature_sensor="sensor.wall")
+    await manager.replace(
+        0, {**manager.config, "rooms": [room], OUTDOOR: "sensor.garden"}
+    )
+    await hass.async_block_till_done()
+    source = manager.snapshot()["analysis"][key]["sensor"]
+    attrs = {
+        "room_id": key,
+        "manual": False,
+        "target": 20,
+        "actual": 20,
+        "pending": False,
+    }
+    start = dt_util.utcnow().timestamp() - 12 * DAY
+
+    def save(entity, value, t, attributes=None):
+        hass.states.async_set(
+            entity, value, attributes or {}, force_update=True, timestamp=t
+        )
+
+    for i in range(6):
+        base = start + i * DAY
+        save("sensor.garden", "5", base - 4 * MINUTE)
+        save("sensor.wall", "18", base - 3 * MINUTE)
+        save(source, "schedule", base - 2 * MINUTE, attrs)
+        save(valve, "heat", base - MINUTE, {"temperature": 20, "hvac_action": "idle"})
+        save(valve, "heat", base, {"temperature": 20, "hvac_action": "heating"})
+        for t, air in [(15, 18.5), (30, 19), (45, 19.5), (60, 20)]:
+            save("sensor.wall", str(air), base + t * MINUTE)
+        save(
+            valve,
+            "heat",
+            base + 60 * MINUTE + 1,
+            {"temperature": 20, "hvac_action": "idle"},
+        )
+        for t, air in [(75, 20.15), (91, 20.1), (121, 19.85), (151, 19.6)]:
+            save("sensor.wall", str(air), base + t * MINUTE)
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    # One cycle is already present in the 1.4 store, along with an older one
+    # outside Recorder. The other five should be added, never counted twice.
+    older = old_cycle(start - 4 * DAY)
+    existing = old_cycle(start, 60)
+    old_attempt = dict(
+        due=start + 60 * MINUTE,
+        sent=start,
+        minutes=60,
+        target=20,
+        arrival=start + 80 * MINUTE,
+        result="reached",
+    )
+    await learning_store(hass, entry.entry_id).async_save(
+        {
+            key: {
+                "identity": [valve, "sensor.wall", []],
+                "history": {"heating": [older, existing]},
+                "comfort": [old_attempt],
+                "backfill": None,
+            }
+        }
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    learner = entry.runtime_data.learning
+    assert learner.replay
+    await learner.replay
+    stats = learner.summary()[key]
+    assert stats["count"] == 7 and stats["ready"]
+    assert stats["rests"] == stats["peaks"] == 6
+    assert stats["model"]["reference"] == 5
+    assert stats["model"]["loss"] > 0
+    assert stats["recent"][0]["speed"] == 2
+    assert stats["preheat"]["error"] == 20
+    assert learner.comfort[key].correction(20) == 0
+    assert learner.models[key].history["heating"][0] == older
+    assert not learner.backfill and not learner.loading
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    learner = entry.runtime_data.learning
+    assert learner.replay is None
+    assert learner.summary()[key]["model"] == stats["model"]
+    assert learner.summary()[key]["count"] == 7

@@ -78,12 +78,13 @@ L’apprentissage observe les cycles habituels, même panneau fermé. Il ne lanc
 - Exclure le maintien près de la consigne dès 30 minutes de chauffe à consigne fixe avec un écart de 0,2 °C au plus et une amplitude maximale de 0,1 °C. Conserver la montée précédente et compter un seul cycle si la chauffe continue.
 - Mesurer le pic après arrêt pendant 30 minutes puis le refroidissement sur au moins une heure. Regrouper les pertes par tranche de 5 °C d’écart intérieur–extérieur si la sonde extérieure est configurée. Écarter les hausses au repos.
 - Donner davantage de poids aux mesures récentes, avec une demi-vie de 30 jours. Conserver 120 entrées au maximum par série et permettre la remise à zéro par pièce.
-- Dans **Analyse**, afficher la progression, les vitesses par tranche et les effectifs. Garder le motif de suspension visible même si les sections sont repliées. Valider l’apprentissage après cinq montées indépendantes dans les derniers 0,5 °C, si les vitesses médianes de cette tranche et de l’ensemble des cycles sont positives. Recalculer l’arrivée à chaque relevé si toutes les tranches nécessaires ont une vitesse positive. En refroidissement uniquement, compléter les tranches manquantes avec la médiane positive de la pièce et indiquer une confiance faible. Signaler une chauffe anormalement lente si la référence est fiable.
+- Dans **Analyse**, afficher la progression, les vitesses observées par tranche et les effectifs. Garder le motif de suspension visible même si les sections sont repliées. Valider l’apprentissage après cinq montées indépendantes et une vitesse médiane positive. Recalculer l’arrivée à chaque relevé et signaler une chauffe anormalement lente si la référence est fiable.
 
 ### 1.2 · Anticipation de la chauffe
 
 - Conserver par défaut l’application de la consigne à l’heure du créneau. Avec l’anticipation activée, cette heure devient l’heure de confort souhaitée. Pour atteindre 21 °C à 7 h avec une montée estimée à 45 minutes, demander 21 °C à 6 h 15.
-- Pour les hausses, anticiper la mise en chauffe sur demande. Estimer la durée par pièce en additionnant les durées par tranche fiable (au moins cinq montées indépendantes par tranche) et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning.
+- Estimer par pièce la puissance de chauffe, les pertes vers l’extérieur, la variation de puissance avec le froid et l’inertie à la mise en chauffe et à l’arrêt. Relire jusqu’à 14 jours de mesures lors de la mise à jour.
+- Pour les hausses, simuler le maintien de la consigne actuelle puis la chauffe vers la suivante. Corriger les écarts de durée répétés et limiter l’avance. Si l’estimation manque de fiabilité, conserver l’horaire du planning.
 - Proposer séparément une baisse anticipée facultative de 30 minutes maximum, limitée à la consigne suivante du planning, si les observations d’inertie et de refroidissement permettent de maintenir le confort.
 - Respecter les ouvertures, les dérogations et les règles. Réévaluer le départ si le planning actif change. Conserver la consigne du créneau et laisser le thermostat réguler la chauffe.
 - Une règle commune active suspend les anticipations du planning. Un profil de planning nommé Nuit n’a aucun effet particulier.
@@ -91,7 +92,8 @@ L’apprentissage observe les cycles habituels, même panneau fermé. Il ne lanc
 
 ### Piste à planifier · Adaptation de la température de confort
 
-- Autoriser une tolérance par profil, nulle par défaut. Utiliser les observations de la 1.1 et, selon les données disponibles, la température extérieure, la tendance intérieure, l’ensoleillement, l’orientation, les volets et l’humidité. Vérifier que les apports solaires ne sont pas comptés deux fois.
+- Proposer une plage de confort facultative par profil, par exemple de 20 à 21 °C. Étudier l’humidité relative de la pièce pour choisir une cible dans cette plage selon le ressenti. Conserver la consigne habituelle en l’absence de mesure exploitable.
+- Tenir compte, selon les données disponibles, de la température extérieure, de la tendance intérieure, de l’ensoleillement, de l’orientation et des volets. Vérifier que les apports solaires ne sont pas comptés deux fois.
 - Lisser les corrections, respecter les minimums des règles, les limites et le pas de l’appareil. Conserver la cible habituelle si les observations sont insuffisantes. Expliquer chaque adaptation dans **Analyse** avec la cible initiale, la correction et sa justification.
 - Envoyer la température de confort réellement souhaitée. Pour une cible de 19 °C, transmettre 19 °C. Ne pas amplifier artificiellement l’écart vu par la vanne ni piloter ses cycles par hystérésis. L’anticipation des horaires relève de la 1.2.
 

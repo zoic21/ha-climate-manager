@@ -1,0 +1,202 @@
+"""Numerical checks against an independent continuous-time room and real deadlines."""
+
+from math import exp, log
+
+import pytest
+
+from custom_components.climate_manager.preheat import Comfort
+from custom_components.climate_manager.thermal import (
+    DAY,
+    HORIZON,
+    MINUTE,
+    Reading,
+    RoomModel,
+)
+
+
+def temperature(minutes, air, outside, power, k, tau):
+    """Exact solution of dT/dh = P (1 - exp(-60h/tau)) - k (T - Text)."""
+    decay = exp(-k * minutes / 60)
+    equilibrium = outside + power / k
+    ideal = equilibrium + (air - equilibrium) * decay
+    if not tau:
+        return ideal
+    return ideal - power * (decay - exp(-minutes / tau)) / (60 / tau - k)
+
+
+def train(*, tau=10, slope=0, step=5):
+    m = RoomModel()
+    for i, outside in enumerate([-5, 5, 12, 0, 9, 3, -4, 7, 10, 5, 1, 6], 1):
+        m.interrupt()
+        for minute in range(0, 91, step):
+            air = outside + (20 - outside) * exp(-0.05 * minute / 60)
+            m.observe(Reading(i * DAY + minute * MINUTE, air, 15, False, outside))
+        for t in range(0, 61, step):
+            air = temperature(t, 18, outside, 2.5 + slope * (outside - 5), 0.05, tau)
+            m.observe(Reading(i * DAY + (100 + t) * MINUTE, air, 23, t < 60, outside))
+    return m
+
+
+@pytest.mark.parametrize("tau", [0, 5, 10, 15, 20, 30, 45, 60])
+@pytest.mark.parametrize("slope", [0, -0.05])
+def test_identify_room_from_heat_and_rest_then_predict_other_starting_temperatures(
+    tau, slope
+):
+    room = train(tau=tau, slope=slope)
+    model = room.summary()["model"]
+    assert model["loss"] == pytest.approx(0.05)
+    assert model["reference"] == 5
+    assert model["power"] == pytest.approx(2.5, abs=0.002)
+    assert model["weather_slope"] == pytest.approx(slope, abs=0.001)
+    assert model["inertia"] == tau
+    for outside in (-5, 5, 12):
+        power = 2.5 + slope * (outside - 5)
+        for air in (17, 19, 20):
+            minutes = room.predict(Reading(13 * DAY, air, air + 1, False, outside))
+            assert 0 < minutes <= 240
+            actual = temperature(minutes, air, outside, power, 0.05, tau)
+            assert actual == pytest.approx(air + 1, abs=0.005)
+    restored = RoomModel(room.history)
+    assert restored.summary()["model"] == model
+
+
+def test_preheat_depends_on_actual_temperature_weather_and_radiator_state():
+    room = train()
+
+    def estimate(air, outside):
+        return room.predict(Reading(13 * DAY, air, air + 1, False, outside))
+
+    assert estimate(19, -5) > estimate(19, 5) > estimate(19, 12)
+    assert estimate(20, 5) > estimate(17, 5)
+    assert estimate(19, 5) == pytest.approx(47.6, abs=0.1)
+    assert estimate(19, None) > 0
+    assert estimate(19, -40) is None  # heat input below the losses
+    room.observe(Reading(13 * DAY, 18, 19, True, 5))
+    hot = Reading(13 * DAY + 40 * MINUTE, 19, 20, True, 5)
+    assert room.predict(hot) < estimate(19, 5) - 10
+    compensated = train(slope=-0.05)
+    assert (
+        compensated.predict(Reading(13 * DAY, 19, 20, False, -5))
+        < estimate(19, -5) - 10
+    )
+
+
+def test_old_rises_do_not_validate_stalled_cycles_with_outdoor_data():
+    room = train(tau=0)
+    for row in room.history["heating"]:
+        row.pop("outdoor")
+    # Old cycles have no weather. All five paired runs only offset the losses.
+    for day in range(13, 18):
+        room.observe(Reading(day * DAY, 18, 20, True, 5))
+        room.observe(Reading(day * DAY + 15 * MINUTE, 18, 20, False, 5))
+    assert room.summary()["learned"]
+    assert not room.summary()["ready"]
+    assert room.predict(Reading(18 * DAY, 18, 19, False, 10)) is None
+
+
+def test_deadline_accounts_for_cooling_before_start_and_lower_setpoint():
+    room = train(tau=0)
+    reading = Reading(13 * DAY, 19, 20, False, 5)
+    immediate = room.predict(reading)
+    assert room.predict(reading, remaining=5, floor=17) == immediate
+    assert room.predict(reading, remaining=120, floor=19) == immediate
+    lead = room.predict(reading, remaining=120, floor=17)
+    assert lead > immediate
+
+    def arrival(lead):
+        air = 5 + 14 * exp(-0.05 * (120 - lead) / 60)
+        return temperature(lead, air, 5, 2.5, 0.05, 0)
+
+    assert arrival(lead) == pytest.approx(20, abs=0.015)
+    assert arrival(lead - 1) < 20
+    # The current thermostat already heats the room to 19 °C.
+    active = Reading(13 * DAY, 18, 20, True, 5)
+    assert room.predict(active, remaining=120, floor=19) == pytest.approx(
+        immediate, abs=0.05
+    )
+
+
+def test_current_cooling_counts_only_the_remaining_post_stop_gain():
+    room = train()
+    room.history["peaks"] = [dict(gain=0.4, lag=20, time=i) for i in range(5)]
+    room.observe(Reading(13 * DAY, 20, 20, True, 5))
+    room.observe(Reading(13 * DAY + MINUTE, 20, 19, False, 5))
+    first = room.summary()["current"]["minutes"]
+    assert first == pytest.approx(20 + 60 * log(15.4 / 14) / 0.05, abs=0.01)
+    room.observe(Reading(13 * DAY + 11 * MINUTE, 20.2, 19, False, 5))
+    assert room.summary()["current"]["minutes"] == pytest.approx(first - 10, abs=0.01)
+
+
+def attempt(log, day, actual, *, forecast=45, maximum=120, target=20):
+    due = day * DAY
+    plan = log.plan(
+        due - maximum * MINUTE, due, target, maximum * MINUTE, lambda: forecast
+    )
+    sent = plan["start"]
+    plan = log.plan(sent, due, target, maximum * MINUTE, lambda: forecast)
+    log.sent(plan, sent)
+    status = dict(target=target, enabled=True, source="preheat", preheat=plan)
+    for delay in [*range(0, actual, 15), actual, actual + 5]:
+        stamp = sent + delay * MINUTE
+        air = target if delay >= actual else target - 1
+        log.observe(stamp, status, Reading(stamp, air, target, delay >= 20))
+    return plan
+
+
+def test_repeatable_twenty_minute_delay_is_corrected_without_accumulation():
+    log = Comfort()
+    delays = []
+    for day in range(1, 10):
+        plan = attempt(log, day, 65)
+        delays.append(plan["minutes"])
+        assert plan["baseline"] == 45
+        log = Comfort(log.data())
+    assert delays == [45, 45, 45, 57, 61, 65, 65, 65, 65]
+    assert log.rows[-1].arrival == log.rows[-1].due
+    assert log.correction(21) == 0
+    assert log.plan(10 * DAY, 10 * DAY + MINUTE, 20, 3600, lambda: 0)["state"] == "warm"
+    assert (
+        log.plan(10 * DAY, 10 * DAY + MINUTE, 20, 3600, lambda: None)["state"]
+        == "unavailable"
+    )
+
+
+def test_maximum_advance_and_interrupted_orders_do_not_teach_a_false_delay():
+    log = Comfort()
+    for day in range(1, 7):
+        assert attempt(log, day, 45, maximum=30)["minutes"] == 45
+    assert log.summary()["error"] == 15
+    assert log.correction(20) == 0
+    for day in range(7, 15):
+        stamp = day * DAY
+        plan = log.plan(stamp, stamp + 60, 20, 3600, lambda: 45)
+        log.sent(plan, stamp)
+        log.interrupt()
+    assert log.correction(20) == 0
+
+
+@pytest.mark.parametrize(
+    ("actual", "forecast", "expected"), [(130, 45, 75), (5, 45, 22.5), (239, 230, 239)]
+)
+def test_correction_is_bounded(actual, forecast, expected):
+    log = Comfort()
+    for day in range(1, 7):
+        plan = attempt(log, day, actual, forecast=forecast, maximum=HORIZON // MINUTE)
+    assert plan["minutes"] == expected
+    if actual > forecast:
+        longer = log.plan(7 * DAY, 7 * DAY + HORIZON, 20, HORIZON, lambda: 235)
+        assert longer["minutes"] == 240
+
+
+def test_stale_wall_sample_cannot_confirm_a_thermal_arrival():
+    log = Comfort()
+    plan = log.plan(DAY, DAY + 60, 20, 3600, lambda: 45)
+    log.sent(plan, DAY)
+    status = dict(target=20, enabled=True, source="preheat", preheat=plan)
+    for minute in (10, 15, 20):
+        stamp = DAY + minute * MINUTE
+        assert not log.observe(
+            stamp, status, Reading(stamp, 20, 20, True, air_time=DAY + 10 * MINUTE)
+        )
+    assert log.observe(stamp + MINUTE, status, Reading(stamp + MINUTE, 20, 20, False))
+    assert log.rows[-1].arrival == DAY + 10 * MINUTE

@@ -3,7 +3,14 @@
 from dataclasses import asdict, dataclass
 from statistics import median
 
-from .thermal import CONFIRMATION, HORIZON, MAX_GAP, MAX_RECORDS, MINUTE
+from .thermal import (
+    CONFIRMATION,
+    HORIZON,
+    MAX_GAP,
+    MAX_RECORDS,
+    MINUTE,
+    adjusted_minutes,
+)
 
 
 @dataclass(slots=True)
@@ -15,6 +22,8 @@ class Attempt:
     result: str = "running"
     arrival: float | None = None
     observed: float | None = None
+    # Raw estimate at dispatch, before feedback and the user advance limit.
+    baseline: float | None = None
 
     def valid(self):
         def number(n):
@@ -24,6 +33,10 @@ class Attempt:
             all(number(n) for n in (self.sent, self.due, self.target, self.minutes))
             and self.sent < self.due <= self.sent + HORIZON
             and self.minutes <= HORIZON / MINUTE
+        ):
+            return False
+        if self.baseline is not None and not (
+            number(self.baseline) and self.baseline <= HORIZON / MINUTE
         ):
             return False
         if self.observed is not None and not (
@@ -65,6 +78,19 @@ class Comfort:
     def data(self):
         return [asdict(row) for row in self.rows]
 
+    def correction(self, target):
+        """Learn timing bias, not lateness imposed by a cap or a delayed dispatch."""
+        residuals = [
+            (r.arrival - r.sent) / MINUTE - r.baseline
+            for r in self.rows
+            if r.result == "reached" and r.baseline is not None and r.target == target
+        ][-7:]
+        if len(residuals) < 3:
+            return 0
+        # Ramp in over five comparable attempts. Never add the previous correction twice.
+        weight = min(len(residuals) / 5, 1)
+        return round(weight * max(-30, min(30, median(residuals))), 2)
+
     def plan(self, now, due, target, limit, predict):
         info = {"due": due, "target": target}
         old = self.rows[-1] if self.rows else None
@@ -81,10 +107,13 @@ class Comfort:
             return dict(info, state="unavailable")
         if minutes == 0:
             return dict(info, state="warm")
+        baseline = minutes
+        minutes = adjusted_minutes(baseline, self.correction(target))
         start = due - min(minutes * MINUTE, limit)
         return dict(
             info,
             minutes=minutes,
+            baseline=baseline,
             start=start,
             state="ready" if start <= now else "planned",
         )
@@ -93,7 +122,15 @@ class Comfort:
         if plan["state"] != "ready":
             return
         self.interrupt()
-        self.rows.append(Attempt(plan["due"], plan["target"], plan["minutes"], stamp))
+        self.rows.append(
+            Attempt(
+                plan["due"],
+                plan["target"],
+                plan["minutes"],
+                stamp,
+                baseline=plan.get("baseline"),
+            )
+        )
         del self.rows[:-MAX_RECORDS]
         self.first = None
 
@@ -128,16 +165,17 @@ class Comfort:
         ):
             return self.interrupt()
         if status.get("pending"):
+            self.first = None
             return False
         if point is None or point.target != row.target:
             return self.interrupt()
         row.observed = stamp
         if point.air < row.target:
             self.first = None
-        elif self.first is None and stamp <= row.sent + HORIZON:
-            self.first = stamp
+        elif self.first is None and row.sent <= point.observed <= row.sent + HORIZON:
+            self.first = point.observed
         if self.first is not None:
-            if stamp - self.first < CONFIRMATION:
+            if point.observed - self.first < CONFIRMATION:
                 return False
             row.arrival = self.first
             row.result = "reached"

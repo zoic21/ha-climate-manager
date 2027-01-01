@@ -26,11 +26,11 @@ from .const import DOMAIN, OUTDOOR, device_key
 from .measurements import degrees as _degrees
 from .measurements import measure, probes
 from .preheat import Comfort
-from .thermal import MAX_GAP, MAX_RECORDS, Reading, RoomModel
+from .thermal import MAX_GAP, MAX_RECORDS, MINUTE, Reading, RoomModel
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
-HISTORY_DAYS = 7
+HISTORY_DAYS = 14
 ACTIVITY = {"heating": True, "preheating": True, "idle": False, "off": False}
 # The previous release recorded mode waits during rule transitions.
 MODE_WAIT = "Stabilisation de la règle commune"
@@ -203,12 +203,25 @@ class _HeatingReplay(RoomModel):
             # A confirmed maintenance-only run has no rate. A missing reading
             # or interruption must never be treated as evidence of maintenance.
             row = self.history["heating"][-1] if heat.totals else None
-            self.completed.append((heat.cycle, point.observed, row))
+            self.completed.append((heat.cycle, point.observed, row, self.from_idle))
         return changed
 
-    def apply(self, current, since):
+    def apply(self, current, since, *, upgrade=False):
         """Replace only unambiguous, fully covered cycles, never append duplicates."""
         rows = current.history["heating"]
+        if upgrade:
+            # The old store already contains valid observations. Fill gaps from
+            # Recorder without duplicating intervals or touching the live tail.
+            for series, spacing in (("cooling", 3600), ("peaks", 30 * MINUTE)):
+                saved = current.history[series]
+                extra = [
+                    row
+                    for row in self.history[series]
+                    if all(abs(row["time"] - old["time"]) >= spacing for old in saved)
+                ]
+                current.history[series] = sorted(
+                    saved + extra, key=lambda r: r["time"]
+                )[-MAX_RECORDS:]
         if not self.originals:
             # Explicit recovery of an empty room. Leave the live tail untouched.
             cutoff = rows[0]["started"] if rows else float("inf")
@@ -218,8 +231,8 @@ class _HeatingReplay(RoomModel):
                 cutoff = min(cutoff, self.active)
             past = [
                 row
-                for start, end, row in self.completed
-                if start > since and end < cutoff and row
+                for start, end, row, from_idle in self.completed
+                if from_idle and start > since and end < cutoff and row
             ]
             merged = (past + rows)[-MAX_RECORDS:]
             current.history["heating"] = merged
@@ -242,7 +255,7 @@ class _HeatingReplay(RoomModel):
             stop = rows[i + 1]["started"] if i + 1 < len(rows) else float("inf")
             matches = [
                 row
-                for begin, end, row in self.completed
+                for begin, end, row, _ in self.completed
                 if abs(begin - start) <= 1
                 and end < stop
                 and -1 <= end - old["time"] <= MAX_GAP
@@ -254,6 +267,23 @@ class _HeatingReplay(RoomModel):
             else:
                 updated.append(matches[0])
                 recalculated += 1
+        if upgrade:
+            # Recover missing independent runs in addition to enriching the
+            # matched ones. Compare against original intervals, including live data.
+            for start, end, row, from_idle in self.completed:
+                if (
+                    row
+                    and from_idle
+                    and start > since
+                    and (self.active is None or end < self.active)
+                    and all(
+                        end < old["started"] - 1 or start > old["time"] + 1
+                        for old in rows
+                    )
+                ):
+                    updated.append(row)
+                    recalculated += 1
+            updated = sorted(updated, key=lambda r: r["started"])[-MAX_RECORDS:]
         if updated != rows:
             current.history["previous_heating"] = [row.copy() for row in rows]
             current.history["heating"] = updated
@@ -398,7 +428,7 @@ class Learning:
     async def _backfill(self, specs, originals, config, scopes):
         models = {
             k: _HeatingReplay(originals[k])
-            if scopes[k] == "recalculate"
+            if scopes[k] in ("recalculate", "upgrade")
             else RoomModel()
             for k in specs
         }
@@ -425,7 +455,9 @@ class Learning:
                 if current is not originals[key]:
                     continue
                 if isinstance(model, _HeatingReplay):
-                    results[key] = model.apply(current, since)
+                    results[key] = model.apply(
+                        current, since, upgrade=scopes[key] == "upgrade"
+                    )
                 else:
                     current.prepend(model, heating_only=scopes[key] == "heating")
                 if self.backfill.get(key) == scopes[key]:
@@ -461,15 +493,22 @@ class Learning:
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
                     models[key] = RoomModel(saved.get("history"))
-                    if saved.get("backfill") in ("all", "heating", "recalculate"):
+                    if saved.get("backfill") in (
+                        "all",
+                        "heating",
+                        "recalculate",
+                        "upgrade",
+                    ):
                         self.backfill[key] = saved["backfill"]
+                    elif saved.get("model_version") != 2:
+                        self.backfill[key] = "upgrade"
                     comfort[key] = Comfort(saved.get("comfort"))
                 else:
                     models[key] = RoomModel()
                     comfort[key] = Comfort()
                     if stored is not None and saved is None:
                         self.backfill[key] = "all"
-                if self.backfill.get(key) in ("heating", "all"):
+                if self.backfill.get(key) in ("heating", "all", "upgrade"):
                     self.loading.add(key)
             # RoomTemperature also samples on expiry and identical reports.
             for entity in (room["climate"], *room["contacts"]):
@@ -519,7 +558,14 @@ class Learning:
             )
             if reading is None or key in self.loading:
                 return None
-            return self.models[key].predict(reading)
+            climate = self.hass.states.get(room["climate"])
+            floor = _degrees(climate.attributes.get("temperature"))
+            return self.models[key].predict(
+                reading,
+                remaining=(due - stamp) / MINUTE,
+                floor=floor,
+                correction=self.comfort[key].correction(target),
+            )
 
         return self.comfort[key].plan(stamp, due, target, limit, predict)
 
@@ -611,6 +657,7 @@ class Learning:
         return {
             key: {
                 "identity": _identity(self.rooms[key]),
+                "model_version": 2,
                 "comfort": self.comfort[key].data(),
                 "backfill": self.backfill.get(key),
                 "history": {k: list(rows) for k, rows in model.history.items()},

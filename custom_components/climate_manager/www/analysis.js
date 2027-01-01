@@ -606,11 +606,10 @@ function learningStatus(data) {
   if (!data) return status("Indisponible", "alert-circle-outline");
   if (data.loading) return status("Chargement…", "history");
   if (data.learned) return status("Apprentissage terminé", "check-circle-outline",
-    data.ready ? null : "Confiance faible sur les derniers 0,5 °C.", "ready");
+    data.ready ? null : "Confiance faible sur la durée de chauffe.", "ready");
   if (!data.count)
     return status("En attente", "clock-outline", "Première mesure dès +0,5 °C ou 15 min de chauffe.");
-  const final = data.heating?.find((band) => band.gap === 0.5);
-  const hint = final?.rises === 0 ? "Aucune montée mesurée sur les derniers 0,5 °C." : null;
+  const hint = data.heating?.every((band) => !band.rises) ? "Aucune montée en température mesurée." : null;
   return status("En apprentissage", "progress-clock", hint, "collecting");
 }
 
@@ -653,14 +652,14 @@ function showLearning(panel, host, signal, ui, room) {
       feedback.textContent = [
         recalculated ? (recalculated === 1 ? "1 cycle recalculé." : recalculated + " cycles recalculés.") : "",
         maintenance ? (maintenance === 1 ? "1 maintien exclu." : maintenance + " maintiens exclus.") : "",
-      ].filter(Boolean).join(" ") || "Aucun cycle complet à recalculer sur 7 jours.";
+      ].filter(Boolean).join(" ") || "Aucun cycle complet à recalculer sur 14 jours.";
     } catch (e) {
       feedback.textContent = e.message || "Recalcul impossible.";
     } finally {
       recalculate.disabled = panel.dirty || panel.conflict;
     }
   }, "mdi:calculator-variant-outline");
-  recalculate.title = "Recalculer la chauffe des 7 derniers jours avec l’historique Home Assistant";
+  recalculate.title = "Recalculer la chauffe des 14 derniers jours avec l’historique Home Assistant";
   const reset = () => panel.dialog(
     "Réinitialiser l’apprentissage de « " + room.name + " » ?",
     "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
@@ -791,13 +790,19 @@ function showLearning(panel, host, signal, ui, room) {
     const speeds = [...data.heating, ...data.cooling_by_gap].map((band) => band.rate);
     const min = Math.min(0, ...speeds);
     const span = Math.max(0, ...speeds) - min || 1;
+    const model = data.model;
     section("heating", "trending-up", "Chauffe", rate(data.speed),
+      model?.reference != null && model.loss > 0 && data.learned
+        ? group("Modèle thermique", stat("Apport à " + temp(model.reference) + " dehors", model.power, rate),
+          stat("Perte pour 10 °C d’écart", model.loss * 10, rate)) : null,
       rates(true, data.heating, min, span), comfort(data.preheat));
     section("cooling", "trending-down", "Refroidissement",
       rate(data.cooling_now ?? data.cooling), rates(false, data.cooling_by_gap, min, span));
     section("inertia", "timer-outline", "Inertie",
       data.gain == null ? null : increase(data.gain),
-      el("div", "thermal-detail thermal-metrics", data.peaks ? stat("Délai du pic", data.lag, minutes)
+      el("div", "thermal-detail thermal-metrics",
+        model?.inertia > 0 ? stat("Inertie au démarrage", model.inertia, minutes) : null,
+        data.peaks ? stat("Délai du pic", data.lag, minutes)
         : note("En attente d’un premier arrêt."), stat("Dépassement", data.overshoot, increase)));
     const clear = button("Réinitialiser", reset, "mdi:restore");
     const hasData = data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length;

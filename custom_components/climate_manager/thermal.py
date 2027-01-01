@@ -1,8 +1,10 @@
-"""Per-room rates. No Home Assistant or control dependencies."""
+"""Room observations and scheduling based on a single fitted thermal balance."""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
 from math import ceil, isfinite
+
+from .physics import MIN_MATCHES, confidence, fit, recent
 
 MINUTE = 60
 HOUR = 3600
@@ -17,8 +19,6 @@ HOLD_GAP = 0.2
 HOLD_SPAN = 0.1
 CONFIRMATION = 5 * MINUTE
 MAX_RECORDS = 120
-MIN_MATCHES = 5
-HALF_LIFE = 30 * DAY
 SERIES = ("heating", "peaks", "cooling")
 
 
@@ -49,26 +49,16 @@ class Reading:
         )
 
 
-def _recent(samples):
-    """Median of (time, value) pairs. Relative weights halve every 30 days."""
-    if not samples:
-        return None
-    newest = max(time for time, _ in samples)
-    ranked = sorted(
-        (value, 2 ** ((time - newest) / HALF_LIFE)) for time, value in samples
-    )
-    half = sum(weight for _, weight in ranked) / 2
-    for i, (value, weight) in enumerate(ranked):
-        half -= weight
-        if half == 0 and i + 1 < len(ranked):
-            return (value + ranked[i + 1][0]) / 2
-        if half <= 0:
-            return value
-
-
 def _median(rows, key):
-    value = _recent([(r["time"], r[key]) for r in rows if r.get(key) is not None])
+    value = recent([(r["time"], r[key]) for r in rows if r.get(key) is not None])
     return round(value, 2) if value is not None else None
+
+
+def adjusted_minutes(minutes, correction):
+    """Feedback can shorten the estimate at most by half, within the control horizon."""
+    if not minutes:
+        return minutes
+    return round(min(HORIZON / MINUTE, max(minutes / 2, minutes + correction)), 2)
 
 
 def _bands(high, low=0, step=0.5):
@@ -87,13 +77,11 @@ def _cooling_gap(air, outdoor):
     return 5 * ceil(round(air - outdoor, 3) / 5)
 
 
-def _rates(rows, heating, *, final_only=False):
+def _rates(rows, heating):
+    """Observed bands for the Analyse charts only."""
     samples = defaultdict(list)
     for row in rows:
-        if final_only:
-            if (rate := row["rates"].get("0.5")) is not None:
-                samples[0.5].append((row["time"], rate))
-        elif heating:
+        if heating:
             for upper, speed in row["rates"].items():
                 samples[float(upper)].append((row["time"], speed))
         elif row.get("air") is not None and (
@@ -102,54 +90,18 @@ def _rates(rows, heating, *, final_only=False):
             samples[gap].append((row["time"], row["rate"]))
     table = {}
     for gap, values in sorted(samples.items()):
-        rate = _recent(values)
-        spread = _recent([(t, abs(v - rate)) for t, v in values])
+        rate = recent(values)
         # Stalls and losses still weigh on the median. Only a rise demonstrates heating.
         matches = sum(v > 0 for _, v in values) if heating else len(values)
-        confidence = "low"
-        if matches >= MIN_MATCHES and rate > 0 and spread <= rate * 0.25:
-            confidence = "high" if matches >= 10 and spread <= rate * 0.1 else "medium"
-        table[gap] = dict(gap=gap, rate=rate, count=len(values), confidence=confidence)
+        table[gap] = dict(
+            gap=gap,
+            rate=rate,
+            count=len(values),
+            confidence=confidence(values, rate, matches),
+        )
         if heating:
             table[gap]["rises"] = matches
     return table
-
-
-def _forecast(table, gap, low=0, *, step=0.5, fallback=None):
-    """Sum time per band. Only missing bands can use a fallback, never measured stalls."""
-    if gap <= low:
-        return None
-    hours, matches, confidence = 0, MAX_RECORDS, "high"
-    for upper, width in _bands(gap, low, step):
-        band = table.get(upper, fallback)
-        if not band or band["rate"] <= 0:
-            return None
-        hours += width / band["rate"]
-        matches = min(matches, band.get("rises", band["count"]))
-        if band["confidence"] == "low" or confidence == "high":
-            confidence = band["confidence"]
-    return dict(minutes=round(hours * 60, 2), matches=matches, confidence=confidence)
-
-
-def _cooling_forecast(point, table, median, count):
-    """Follow the indoor–outdoor gap down to the target at today's outdoor temperature."""
-    if point.outdoor is None:
-        if median is None or median <= 0:
-            return None
-        return dict(
-            minutes=round(-point.gap * 60 / median, 2), matches=count, confidence="low"
-        )
-    if point.target <= point.outdoor:
-        return None
-    return _forecast(
-        table,
-        round(point.air - point.outdoor, 3),
-        round(point.target - point.outdoor, 3),
-        step=5,
-        fallback=dict(rate=median, count=count, confidence="low")
-        if median is not None and median > 0
-        else None,
-    )
 
 
 @dataclass(slots=True)
@@ -182,9 +134,13 @@ class Heating:
     sample_age: float = field(init=False)
     totals: dict = field(default_factory=dict)
     plateau: Plateau | None = None
+    first: tuple[float, float] | None = None
+    uninterrupted: bool = True
+    outdoor: float | None = None
 
     def __post_init__(self):
         self.cycle = self.start.time
+        self.outdoor = self.start.outdoor
         self.reset_window(self.start)
 
     def resume(self, row):
@@ -200,6 +156,7 @@ class Heating:
             for s in durations.values()
         ):
             return
+        self.uninterrupted = False
         self.cycle = row["started"]
         self.totals = {
             float(k): (row["rates"][k] * seconds / HOUR, seconds)
@@ -207,6 +164,8 @@ class Heating:
         }
 
     def reset_window(self, point):
+        if self.totals:
+            self.uninterrupted = False
         self.window_time, self.window_air = point.time, point.air
         self.sample_age = point.time - point.observed
         self.plateau = None
@@ -296,6 +255,8 @@ class Heating:
             # it at the last report before interpolating any later readings.
             boundary = min(end, max(self.window_time + WINDOW, before))
             duration = boundary - self.window_time
+            if duration < 1:
+                break
             if duration < WINDOW and round(point.air - self.window_air, 9) < MIN_GAIN:
                 # A stop completes an already qualified cycle, never starts one.
                 if point.heating or not self.totals:
@@ -306,6 +267,9 @@ class Heating:
                 left = max(before, self.window_time)
                 first = previous.air if before >= self.window_time else self.window_air
                 air = first + (point.air - first) * (boundary - left) / (end - left)
+            if not self.totals:
+                self.first = duration / MINUTE, air - self.window_air
+            self.outdoor = point.outdoor
             self._add(previous.target, air, duration, self.totals)
             self.window_time, self.window_air = boundary, air
         if self.window_time == start or not self.totals:
@@ -315,7 +279,7 @@ class Heating:
     def _row(self):
         gain = sum(d for d, _ in self.totals.values())
         seconds = sum(s for _, s in self.totals.values())
-        return dict(
+        row = dict(
             started=self.cycle,
             time=self.window_time,
             gain=round(gain, 3),
@@ -323,6 +287,14 @@ class Heating:
             speed=round(gain * HOUR / seconds, 8),
             rates={str(k): round(d * HOUR / s, 8) for k, (d, s) in self.totals.items()},
         )
+
+        if self.uninterrupted:
+            row["air"] = self.start.air
+            if self.start.outdoor is not None and self.outdoor is not None:
+                row["outdoor"] = (self.start.outdoor + self.outdoor) / 2
+            if self.first:
+                row["first_minutes"], row["first_gain"] = self.first
+        return row
 
     def live(self, point):
         elapsed = max(0, point.observed - self.start.time)
@@ -359,7 +331,10 @@ class Rest:
             return "cooling", {
                 "time": point.observed,
                 "rate": (first.air - point.air) * HOUR / elapsed,
-                "outdoor": first.outdoor,
+                "hours": elapsed / HOUR,
+                "outdoor": (first.outdoor + point.outdoor) / 2
+                if first.outdoor is not None and point.outdoor is not None
+                else None,
                 "air": first.air,
             }
 
@@ -408,12 +383,34 @@ def _restore(rows, series):
             continue
         if any(
             row.get(k) is not None and not number(row[k])
-            for k in ("outdoor", "air", "overshoot")
+            for k in (
+                "outdoor",
+                "air",
+                "overshoot",
+                "hours",
+                "first_minutes",
+                "first_gain",
+            )
         ):
             continue
         if not 0 <= row["time"] < 253_402_300_800:
             continue
+        if series == "cooling" and (
+            not 0 < (row.get("hours", 1) or 0) <= 24 or row["rate"] < 0
+        ):
+            continue
+        if series == "peaks" and (row["gain"] < 0 or row["lag"] < 0):
+            continue
         if series == "heating":
+            if row["minutes"] <= 0 or (
+                "first_minutes" in row
+                and (
+                    (row["first_minutes"] or 0) <= 0
+                    or row.get("first_gain") is None
+                    or row.get("air") is None
+                )
+            ):
+                continue
             rates = row.get("rates")
             if (
                 not isinstance(rates, dict)
@@ -435,7 +432,7 @@ HEAT_BANDS = {
 
 
 class RoomModel:
-    """Bounded heating cycles, cooling windows and post-heating peaks."""
+    """Bounded observations, shared by Recorder replay and live control."""
 
     def __init__(self, history=None):
         saved = history if isinstance(history, dict) else {}
@@ -489,31 +486,72 @@ class RoomModel:
             rows.append(row)
             del rows[:-MAX_RECORDS]
 
-    def _heating_stats(self, compact=False):
-        # Completed measurements and updated live cycles replace entire rows.
-        # Compare the bounded list so Recorder replays also invalidate the cache.
-        rows = self.history["heating"]
-        if self._measured != rows or (self._compact and not compact):
-            self._stats = _median(rows, "speed"), _rates(rows, True, final_only=compact)
-            self._compact = compact
-            self._measured = rows.copy()
-        return self._stats
+    def _balance(self):
+        # Rows are replaced, not extended in place. Refit once per change, including replay.
+        series = tuple(self.history[k] for k in SERIES)
+        if series != self._measured:
+            heating, peaks, cooling = series
+            self._fit = fit(heating, cooling, peaks)
+            self._measured = (heating.copy(), peaks.copy(), [r.copy() for r in cooling])
+        return self._fit
 
-    def predict(self, point):
-        """Only reliable, fully covered paths may advance the scheduled start."""
+    def _elapsed(self, point):
+        if point.heating and self.heating:
+            return max(0, (point.observed - self.heating.start.time) / MINUTE)
+        return 0
+
+    def _stopped(self, point):
+        if self.rest and self.rest.heating_target is not None:
+            return max(0, (point.observed - self.rest.start.time) / MINUTE)
+        return None
+
+    def predict(self, point, *, remaining=0, floor=None, correction=0):
+        """Raw minutes of heat at the latest feasible start before a deadline."""
         if point.gap <= 0:
             return 0
-        speed, table = self._heating_stats()
-        if speed is None or speed <= 0:
+        model = self._balance()
+        if not model.learned or model.confidence(point.outdoor) == "low":
             return None
-        forecast = _forecast(table, point.gap)
+        elapsed = self._elapsed(point)
+        stopped = self._stopped(point)
+        horizon = HORIZON // MINUTE
+
+        def duration(wait):
+            air = point.air
+            age = elapsed
+            if wait:
+                if point.heating and floor is not None and air < floor:
+                    # Heating already in progress towards the current lower setpoint.
+                    air = min(floor, model.warming(air, point.outdoor, wait, elapsed))
+                    age += wait
+                else:
+                    air = model.coast(air, point.outdoor, wait, stopped)
+                    if floor is not None:
+                        air = max(air, min(point.air, floor))
+                    age = 0
+            return model.warmup(air, point.target, point.outdoor, age, horizon)
+
+        minutes = duration(0)
         if (
-            forecast
-            and forecast["confidence"] != "low"
-            and forecast["minutes"] <= HORIZON / MINUTE
+            not minutes
+            or remaining <= adjusted_minutes(minutes, correction)
+            or (not model.cooling and not point.heating and stopped is None)
         ):
-            return forecast["minutes"]
-        return None
+            return minutes
+        # Simulate the current setpoint before the change. Find the last safe
+        # minute to request heat instead of assuming today's air stays constant.
+        low, high = 0, ceil(remaining)
+        while high - low > 1:
+            wait = (low + high) // 2
+            need = duration(wait)
+            if (
+                need is not None
+                and wait + adjusted_minutes(need, correction) <= remaining
+            ):
+                low, minutes = wait, need
+            else:
+                high = wait
+        return minutes
 
     @property
     def cooling(self):
@@ -529,23 +567,19 @@ class RoomModel:
             return False
         if active:
             return True
-        if not point.heating:
-            return False
-        band = _rates(self.history["cooling"], False).get(
-            _cooling_gap(point.air, point.outdoor)
-        )
-        lag = _median(peaks, "lag") * MINUTE
+        model = self._balance()
         if (
-            not band
-            or band["count"] < MIN_MATCHES
-            or not 0 < remaining <= min(SETTLING, lag)
+            not point.heating
+            or point.outdoor is None
+            or model.cooling_quality == "low"
+            or not 0 < remaining <= min(SETTLING, model.lag * MINUTE)
         ):
             return False
-        gain = _median(peaks, "gain")
+        # Keep a reserve of one passive loss during the early stop.
+        minutes = remaining / MINUTE
+        reserve = point.air - model.coast(point.air, point.outdoor, minutes)
         return (
-            gain > 0
-            and point.air + gain * remaining / lag - band["rate"] * remaining / HOUR
-            >= point.target
+            model.coast(point.air, point.outdoor, minutes, 0) - reserve >= point.target
         )
 
     def _check_heat(self, previous, point):
@@ -563,15 +597,14 @@ class RoomModel:
         if self.check and point.air >= self.check[1]:
             self.check = None
         if not self.check and point.gap >= 0.5 and (starting or previous.gap < 0.5):
-            rows = self.history["heating"]
-            if rows and rows[-1]["started"] == self.heating.cycle:
-                table = _rates(rows[:-1], True)
-            else:
-                _, table = self._heating_stats()
-            forecast = _forecast(table, point.gap, round(point.gap - 0.5, 3))
-            if forecast and forecast["confidence"] != "low":
-                wait = max(30, forecast["minutes"] + 10)
-                self.check = (point.time + wait * MINUTE, point.air + 0.5 / 3)
+            model = self._balance()
+            if model.learned and model.confidence(point.outdoor) != "low":
+                minutes = model.warmup(
+                    point.air, point.air + 0.5, point.outdoor, self._elapsed(point)
+                )
+                if minutes is not None:
+                    wait = max(30, minutes + 10)
+                    self.check = (point.time + wait * MINUTE, point.air + 0.5 / 3)
         if self.check and point.observed >= self.check[0] and point.air < self.check[1]:
             self.slow_heating = "slow"
 
@@ -629,20 +662,15 @@ class RoomModel:
 
     def summary(self, *, compact=False):
         rows = self.history["heating"]
-        speed, heating_table = self._heating_stats(compact)
-        # Every path includes the final half degree. A low confidence alone
-        # must not undo learning while the measured rise remains positive.
-        final = heating_table.get(0.5)
-        learned = (
-            final is not None
-            and final["rises"] >= MIN_MATCHES
-            and final["rate"] > 0
-            and speed > 0
-        )
+        model = self._balance()
         status = {
             "count": len(rows),
-            "learned": learned,
-            "ready": learned and final["confidence"] != "low",
+            "learned": model.learned,
+            "ready": model.learned
+            and model.confidence(
+                self.previous.outdoor if self.previous else model.reference
+            )
+            != "low",
             "cooling_down": not self.pause_reason and self.cooling,
             "external_gain": bool(self.rest and self.rest.external_gain),
             "pause_reason": self.pause_reason,
@@ -652,6 +680,7 @@ class RoomModel:
             return status
         peaks = self.history["peaks"]
         cooling = self.history["cooling"]
+        heating_table = _rates(rows, True)
         cooling_table = _rates(cooling, False)
         cooling_rate = _median(cooling, "rate")
         point = self.previous if not self.pause_reason else None
@@ -659,13 +688,28 @@ class RoomModel:
         holding = bool(heating and heating.holding)
         rising = heating and not holding
         current = None
-        if rising:
-            current = _forecast(heating_table, point.gap)
+        if rising and point.gap > 0 and model.rises >= MIN_MATCHES:
+            minutes = model.warmup(
+                point.air, point.target, point.outdoor, self._elapsed(point)
+            )
+            if minutes:
+                current = dict(
+                    minutes=minutes,
+                    matches=model.rises,
+                    confidence=model.confidence(point.outdoor),
+                )
             since = heating.start.time
         elif status["cooling_down"]:
-            current = _cooling_forecast(
-                point, cooling_table, cooling_rate, len(cooling)
+            minutes = model.cooldown(
+                point.air, point.target, point.outdoor, self._stopped(point)
             )
+            if minutes:
+                with_loss = model.loss and point.outdoor is not None
+                current = dict(
+                    minutes=minutes,
+                    matches=model.rests if with_loss else len(cooling),
+                    confidence=model.cooling_quality if with_loss else "low",
+                )
             since = self.cooling_since
         if current:
             current["arrival"] = (
@@ -678,7 +722,14 @@ class RoomModel:
         )
         return {
             **status,
-            "speed": speed,
+            "speed": _median(rows, "speed"),
+            "model": {
+                "power": model.power,
+                "reference": model.reference,
+                "weather_slope": model.slope,
+                "loss": model.loss,
+                "inertia": model.tau,
+            },
             "heating": list(heating_table.values()),
             "cooling_by_gap": list(cooling_table.values()),
             "cooling": cooling_rate,

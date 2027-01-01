@@ -1,0 +1,261 @@
+"""One thermal balance per room. Temperatures in °C, rates in °C/h, times in minutes."""
+
+from dataclasses import dataclass
+from math import exp, expm1, log, log1p
+
+MIN_MATCHES = 5
+HALF_LIFE = 30 * 86400
+
+
+def recent(samples):
+    """Weighted median. Each independent observation has one vote."""
+    if not samples:
+        return None
+    latest = max(t for t, _ in samples)
+    ranked = sorted((v, 2 ** ((t - latest) / HALF_LIFE)) for t, v in samples)
+    half = sum(w for _, w in ranked) / 2
+    for i, (value, weight) in enumerate(ranked):
+        half -= weight
+        if half == 0 and i + 1 < len(ranked):
+            return (value + ranked[i + 1][0]) / 2
+        if half <= 0:
+            return value
+
+
+def confidence(samples, rate, count):
+    if count < MIN_MATCHES or rate is None or rate <= 0:
+        return "low"
+    deviation = recent([(t, abs(v - rate)) for t, v in samples])
+    if deviation > 0.25 * rate:
+        return "low"
+    return "high" if count >= 10 and deviation <= 0.1 * rate else "medium"
+
+
+def _loss(rows):
+    """At rest, T - Tout decays exponentially. Ignore tiny or reversed gradients."""
+    samples = []
+    for row in rows:
+        if row.get("air") is None or row.get("outdoor") is None:
+            continue
+        gap = row["air"] - row["outdoor"]
+        hours = row.get("hours", 1)
+        drop = row["rate"] * hours
+        if gap >= 2 and 0 <= drop < gap:
+            samples.append((row["time"], -log1p(-drop / gap) / hours))
+    return samples
+
+
+def _response(minutes, tau, loss):
+    """°C per °C/h of heater input for a cold start, including envelope loss.
+
+    Integral of (1 - exp(-t/tau)) * exp(-loss * (duration-t)) in hours.
+    The two time constants may coincide.
+    """
+    hours = minutes / 60
+    effective = -expm1(-loss * hours) / loss if loss else hours
+    if not tau:
+        return effective
+    diff = 60 / tau - loss
+    if abs(diff) < 1e-8:
+        return effective - hours * exp(-loss * hours)
+    return effective - (exp(-loss * hours) - exp(-minutes / tau)) / diff
+
+
+def _passive_drop(row, minutes, loss):
+    return max(0, row["air"] - row["outdoor"]) * -expm1(-loss * minutes / 60)
+
+
+def _inertia(rows, loss):
+    """Infer the rising time constant from the first window versus the whole run."""
+    samples = []
+    for row in rows:
+        first = row.get("first_minutes")
+        total = row["minutes"]
+        if not first or total < first + 5 or row["gain"] < 0.3:
+            continue
+        k = loss if row.get("outdoor") is not None else 0
+        early, gain = row["first_gain"], row["gain"]
+        if k:
+            early += _passive_drop(row, first, k)
+            gain += _passive_drop(row, total, k)
+        fraction = early / gain
+        tau = min(
+            (0, 5, 10, 15, 20, 30, 45, 60),
+            key=lambda t: abs(
+                _response(first, t, k) / _response(total, t, k) - fraction
+            ),
+        )
+        samples.append((row["time"], tau))
+    return recent(samples) if len(samples) >= 3 else 0
+
+
+def _weather_curve(samples):
+    """Weighted slope of gross heating power vs outdoor temperature, near the data."""
+    if len(samples) < 8:
+        return 0
+    middle = recent([(t, power) for t, _, power in samples])
+    latest = max(t for t, _, _ in samples)
+    points = [
+        (2 ** ((t - latest) / HALF_LIFE), outdoor, power)
+        for t, outdoor, power in samples
+        if abs(power - middle) <= middle * 0.6
+    ]
+    if len(points) < 8:
+        return 0
+    weight = sum(w for w, _, _ in points)
+    mean = sum(w * temp for w, temp, _ in points) / weight
+    variance = sum(w * (temp - mean) ** 2 for w, temp, _ in points)
+    if variance < 4 * weight:  # Need at least 2 °C of outdoor standard deviation.
+        return 0
+    slope = sum(w * (temp - mean) * power for w, temp, power in points) / variance
+    # Do not learn a weather effect from random differences between cycles.
+    average = sum(w * p for w, _, p in points) / weight
+    spread = sum(w * (p - average) ** 2 for w, _, p in points)
+    if slope**2 * variance <= 0.25 * spread:
+        return 0
+    return max(-0.2, min(0.2, slope))
+
+
+@dataclass(frozen=True, slots=True)
+class Balance:
+    """Fitted at the median outdoor temperature. Without context use net measurements."""
+
+    net: float | None
+    power: float | None
+    reference: float | None
+    slope: float
+    loss: float
+    tau: float
+    cooling: float | None
+    gain: float
+    lag: float
+    rises: int
+    rests: int
+    quality: str
+    net_quality: str
+    cooling_quality: str
+
+    @property
+    def learned(self):
+        return self.rises >= MIN_MATCHES and (self.net or 0) > 0
+
+    def confidence(self, outdoor):
+        return self.net_quality if outdoor is None else self.quality
+
+    def heat(self, outdoor):
+        if outdoor is None or self.reference is None:
+            return self.net, 0
+        # Limit extrapolation far from the reference temperature.
+        delta = max(-10, min(10, outdoor - self.reference))
+        return self.power + self.slope * delta, self.loss
+
+    def _trajectory(self, air, outdoor, elapsed, limit):
+        """Use the same integrated balance for training and one-minute forecasts."""
+        power, k = self.heat(outdoor)
+        full = _response(1, 0, k)
+        decay = missing = 0
+        if self.tau:
+            decay = exp(-1 / self.tau)
+            missing = (full - _response(1, self.tau, k)) * exp(-elapsed / self.tau)
+        for _ in range(limit):
+            loss = k * max(0, air - (outdoor or 0))
+            air += power * (full - missing) - loss * full
+            missing *= decay
+            yield air
+
+    def warming(self, air, outdoor, minutes, elapsed):
+        for value in self._trajectory(air, outdoor, elapsed, minutes):
+            air = value
+        return air
+
+    def warmup(self, air, target, outdoor, elapsed=0, limit=1440):
+        """Interpolate the crossing inside the last minute."""
+        if air >= target:
+            return 0
+        power, k = self.heat(outdoor)
+        if not power or power <= k * max(0, target - (outdoor or 0)):
+            return None
+        for minute, value in enumerate(self._trajectory(air, outdoor, elapsed, limit)):
+            if value > air and value >= target - 1e-10:
+                return round(minute + (target - air) / (value - air), 2)
+            air = value
+        return None
+
+    def coast(self, air, outdoor, minutes, elapsed=None):
+        """Residual radiator heat, then passive cooling without a heat request."""
+        if elapsed is not None and elapsed < self.lag:
+            part = min(minutes, self.lag - elapsed)
+            air += self.gain * part / self.lag
+            minutes -= part
+        if self.loss and outdoor is not None:
+            return air - max(0, air - outdoor) * -expm1(-self.loss * minutes / 60)
+        return air - (self.cooling or 0) * minutes / 60
+
+    def cooldown(self, air, target, outdoor, elapsed):
+        if air <= target or (outdoor is not None and target <= outdoor):
+            return None
+        lag = max(0, self.lag - elapsed) if elapsed is not None else 0
+        air = self.coast(air, outdoor, lag, elapsed)
+        if self.loss and outdoor is not None:
+            hours = log((air - outdoor) / (target - outdoor)) / self.loss
+        elif self.cooling and self.cooling > 0:
+            hours = (air - target) / self.cooling
+        else:
+            return None
+        return round(lag + 60 * hours, 2)
+
+
+def fit(heating, cooling, peaks):
+    """Identify loss at rest first, then recover gross input during heating."""
+    losses = _loss(cooling)
+    loss = recent(losses) if len(losses) >= MIN_MATCHES else 0
+    tau = _inertia(heating, loss)
+    net, gross = [], []
+    rises = paired_rises = 0
+    for row in heating:
+        duration = row["minutes"]
+        if duration <= 0:
+            continue
+        factor = duration / 60 / _response(duration, tau, 0)
+        rises += row["speed"] > 0
+        net.append((row["time"], row["speed"] * factor))
+        if row.get("air") is not None and row.get("outdoor") is not None:
+            # Replacing lost heat during a stall is not a measured rise.
+            paired_rises += row["speed"] > 0
+            gross.append(
+                (
+                    row["time"],
+                    row["outdoor"],
+                    (row["speed"] * duration / 60 + _passive_drop(row, duration, loss))
+                    / _response(duration, tau, loss),
+                )
+            )
+    reference = None
+    slope = 0
+    values = net
+    if len(gross) >= MIN_MATCHES:
+        reference = recent([(t, temp) for t, temp, _ in gross])
+        slope = _weather_curve(gross)
+        values = [(t, p - slope * (temp - reference)) for t, temp, p in gross]
+    power = recent(values)
+    net_speed = recent(net)
+    gain = recent([(r["time"], r["gain"]) for r in peaks]) or 0
+    lag = recent([(r["time"], r["lag"]) for r in peaks]) or 0
+    return Balance(
+        net=net_speed,
+        power=power,
+        reference=reference,
+        slope=slope,
+        loss=loss,
+        tau=tau,
+        cooling=recent([(r["time"], r["rate"]) for r in cooling]),
+        gain=gain,
+        lag=lag if gain > 0 else 0,
+        rises=rises,
+        rests=len(losses),
+        quality=confidence(
+            values, power, paired_rises if reference is not None else rises
+        ),
+        net_quality=confidence(net, net_speed, rises),
+        cooling_quality=confidence(losses, loss, len(losses)),
+    )
