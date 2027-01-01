@@ -3700,6 +3700,17 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             "La pièce ne se réchauffe pas toujours à la même vitesse."
         )
         second.history["heating"] = [
+            dict(cycle, net_error=0.1001) for cycle in second.history["heating"]
+        ]
+        manager.learning.changed()
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "0,1001 °C"
+        )
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "seuil 29,16 %"
+        )
+        await expect(reason).to_contain_text("Écart médian de 0,1001 °C")
+        second.history["heating"] = [
             dict(cycle, net_error=0.4) for cycle in second.history["heating"]
         ]
         manager.learning.changed()

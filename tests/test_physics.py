@@ -4,7 +4,7 @@ from math import exp, log
 
 import pytest
 
-from custom_components.climate_manager.physics import replay_forecasts
+from custom_components.climate_manager.physics import confidence, replay_forecasts
 from custom_components.climate_manager.preheat import Comfort
 from custom_components.climate_manager.thermal import (
     DAY,
@@ -98,6 +98,83 @@ def test_learning_confidence_distinguishes_heat_rest_and_missing_samples():
     room.observe(Reading(13 * DAY + 2 * MINUTE, 20, 19, False, 5))
     assert room.summary(compact=True)["heating_confidence"] == "high"
     assert room.summary(compact=True)["cooling_confidence"] == "high"
+
+
+def test_verified_forecasts_gradually_offset_dispersion():
+    def quality(spread, checked, error):
+        samples = [(i, 1 + (i % 3 - 1) * spread) for i in range(18)]
+        checks = [(0, error if i >= 18 - checked else None) for i in range(18)]
+        return confidence(samples, 1, len(samples), checks)
+
+    # No extra credit from absent errors. Each additional check moves the
+    # limit by the same amount, with no further increase after ten.
+    results = [quality(0.3245, n, 0.1) for n in range(4, 12)]
+    assert results[0].error is None
+    assert [q.limit for q in results] == pytest.approx(
+        [0.25, 7 / 24, 8 / 24, 9 / 24, 10 / 24, 11 / 24, 0.50, 0.50]
+    )
+    assert [q.level for q in results] == ["low"] * 2 + ["medium"] * 6
+    assert quality(0.20, 7, 0.10).level == "medium"
+    assert quality(0.20, 9, 0.1001).level == "high"
+    assert quality(0.20, 10, 0.12).level == "medium"
+    assert quality(0.51, 10, 0).level == "low"
+    assert quality(0.01, 10, 0.25).level == "medium"
+    assert quality(0.01, 10, 0.2501).reason == "forecast_error"
+
+
+@pytest.mark.parametrize(
+    ("error", "limit", "reason"),
+    [
+        (0.10, 0.50, None),
+        (0.1001, 0.4998333333, None),
+        (0.1049, 0.4918333333, None),
+        (0.175, 0.375, None),
+        (0.25, 0.25, "variable"),
+        (0.2501, 0.25, "forecast_error"),
+    ],
+)
+def test_heating_and_cooling_use_the_same_accuracy_after_restart(error, limit, reason):
+    # Known median rates of 1 °C/h and 0.03/h with 32.45% relative scatter.
+    # Use full-precision samples so probe rounding does not affect the test.
+    heating, cooling, peaks = [], [], []
+    for day, rate in enumerate([0.6755, 1, 1.3245] * 6, 1):
+        stamp = day * DAY
+        heating.append(
+            dict(
+                started=stamp - 3600,
+                time=stamp,
+                speed=rate,
+                gain=rate,
+                minutes=60,
+                rates={"1.0": rate},
+            )
+        )
+        cooling.append(
+            dict(
+                time=stamp + 7200,
+                air=21.001,
+                outdoor=1.001,
+                rate=20 * (1 - exp(-0.03 * rate)),
+            )
+        )
+        peaks.append(dict(time=stamp + 1200, lag=20, gain=0.4))
+        if day > 8:
+            heating[-1]["net_error"] = cooling[-1]["forecast_error"] = error
+
+    room = RoomModel(dict(heating=heating, cooling=cooling, peaks=peaks))
+    data = room.summary()
+    allowed = reason is None
+    for mode in ("heating", "cooling"):
+        q = data["diagnostics"][mode]
+        assert q["spread"] == pytest.approx(0.3245)
+        assert q["checked"] == 10 and q["error"] == error
+        assert q["level"] == ("medium" if allowed else "low")
+        assert q["limit"] == pytest.approx(limit)
+        assert q["reason"] == reason
+    assert data["ready"] is allowed
+    assert room.predict(Reading(19 * DAY, 18, 19, False)) == (60 if allowed else None)
+    point = Reading(19 * DAY, 20.9, 21, True, 1)
+    assert room.can_coast(point, 20 * MINUTE) is allowed
 
 
 @pytest.mark.parametrize("outdoor", [None, 5])

@@ -6,6 +6,9 @@ from math import exp, expm1, log, log1p
 MIN_MATCHES = 5
 HALF_LIFE = 30 * 86400
 CHECK_WINDOW = 10
+ACCURATE_ERROR = 0.10
+HIGH_CONFIDENCE_CUTOFF = 0.15
+MAX_ERROR = 0.25
 
 
 def recent(samples):
@@ -34,6 +37,23 @@ class Confidence:
     limit: float | None = None
 
 
+def _spread_limits(checked, error):
+    """Maximum relative scatter for medium and high confidence, respectively."""
+    if error is None:
+        return 0.25, 0.10
+
+    # Each verified forecast from the fifth through the tenth adds one step.
+    weight = (checked - MIN_MATCHES + 1) / (CHECK_WINDOW - MIN_MATCHES + 1)
+
+    def accuracy(cutoff):
+        # Taper the credit instead of losing it all just above 0.10 °C.
+        return max(0, min(1, (cutoff - error) / (cutoff - ACCURATE_ERROR)))
+
+    medium = 0.25 + 0.25 * weight * accuracy(MAX_ERROR)
+    high = (0.10 + 0.15 * weight) * accuracy(HIGH_CONFIDENCE_CUTOFF)
+    return medium, high
+
+
 def confidence(samples, rate, count, checks=None):
     """Keep the original dispersion test for chart bands without cycle data."""
     deviations = []
@@ -53,14 +73,10 @@ def confidence(samples, rate, count, checks=None):
         return Confidence("low", "no_change", checked=len(errors), usable=count)
     spread = recent(deviations) / rate
     error = recent(errors) if len(errors) >= MIN_MATCHES else None
-    # Confirmed accuracy can compensate for some scatter, never for a missing
-    # rise. Require a full window of checks before relaxing the high threshold.
-    accurate = error is not None and error <= 0.10
-    limit = 0.50 if accurate else 0.25
-    regular = spread <= (0.25 if len(errors) == CHECK_WINDOW else 0.10)
-    high = count >= 10 and regular and (error is None or accurate)
+    limit, high_limit = _spread_limits(len(errors), error)
+    high = count >= 10 and high_limit > 0 and spread <= high_limit
     reason = None
-    if error is not None and error > 0.25:
+    if error is not None and error > MAX_ERROR:
         reason = "forecast_error"
     elif spread > limit:
         reason = "variable"

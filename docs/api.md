@@ -105,14 +105,19 @@ La confiance du modèle exige au moins cinq montées ou cinq mesures de refroidi
 
 Chaque chauffe continue terminée de quatre heures au plus et chaque intervalle de refroidissement avec sonde extérieure comptent au maximum une fois. Le modèle du début de l’intervalle estime la variation sur sa durée effective, avant intégration du résultat dans l’apprentissage. La chauffe conserve séparément l’erreur avec correction extérieure (`forecast_error`) et sans correction (`net_error`). Le refroidissement utilise `forecast_error`. Les mesures sans prévision restent valides et ne comptent pas comme des erreurs nulles.
 
-| Erreur absolue médiane des dix dernières comparaisons disponibles | Dispersion maximale pour `medium` | Dispersion maximale pour `high` (au moins dix observations) |
-| --- | --- | --- |
-| Moins de cinq comparaisons | 25 % | 10 % |
-| Au plus 0,10 °C | 50 % | 10 %, puis 25 % dès dix comparaisons |
-| Plus de 0,10 °C et au plus 0,25 °C | 25 % | Jamais |
-| Plus de 0,25 °C | Jamais | Jamais |
+Les seuils dépendent des dix dernières prévisions vérifiées de chaque mode. Avant cinq vérifications, la dispersion maximale vaut 25 % pour `medium` et 10 % pour `high`. Le niveau `high` exige toujours au moins dix observations exploitables.
 
-Une dispersion trop forte donne `variable`. Une erreur supérieure à 0,25 °C impose `low` avec le motif `forecast_error`. Seule une confiance en chauffe `medium` ou `high` permet un nouveau départ anticipé.
+De cinq à dix vérifications, le poids `p = (checked − 4) / 6` augmente à chaque comparaison. Pour une erreur absolue médiane de 0,10 °C ou moins, le seuil de dispersion vaut `25 % + 25 % × p` pour `medium` et `10 % + 15 % × p` pour `high`. Au-dessus de 0,10 °C, les seuils décroissent linéairement.
+
+| Erreur médiane | Dispersion maximale pour `medium` | Dispersion maximale pour `high` |
+| --- | --- | --- |
+| 0,10 °C ou moins, 7 vérifications | 37,5 % | 17,5 % |
+| 0,10 °C ou moins, 10 vérifications | 50 % | 25 % |
+| 0,12 °C, 10 vérifications | 46,67 % | 15 % |
+| 0,175 °C, 10 vérifications | 37,5 % | Niveau indisponible |
+| 0,25 °C, 5 à 10 vérifications | 25 % | Niveau indisponible |
+
+Le seuil de `high` descend jusqu’à zéro à 0,15 °C et ce niveau devient indisponible dès cette valeur. Le seuil de `medium` revient à 25 % à 0,25 °C. Une dispersion au-dessus de ce seuil donne `variable`. Une erreur supérieure à 0,25 °C impose `low` avec le motif prioritaire `forecast_error`. Seuls les niveaux `medium` et `high` permettent de démarrer une anticipation dans le mode concerné.
 
 Au repos, le modèle estime la décroissance de l’écart intérieur–extérieur après le pic d’inertie. Sans coefficient de perte ou sans température extérieure, il utilise la médiane de refroidissement avec une confiance faible. Une cible inférieure ou égale à la température extérieure, une observation suspendue ou un apport détecté donne `current: null`.
 

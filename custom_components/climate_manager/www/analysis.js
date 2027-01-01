@@ -740,6 +740,9 @@ function infoButton(ui, room, open) {
   return button;
 }
 
+// Keep the precision used by the model near the forecast error thresholds.
+const forecastError = (error) => error.toLocaleString("fr-FR", { maximumFractionDigits: 4 }) + " °C";
+
 function thermalDiagnostics(panel, ui, data) {
   const { el, icon, note } = ui;
   if (!data?.diagnostics) return note("Diagnostic indisponible.");
@@ -772,7 +775,7 @@ function thermalDiagnostics(panel, ui, data) {
       !cool && q.total ? stat("Température extérieure", q.with_outdoor ? "Prise en compte" : "Non utilisée") : null,
       rate == null ? null : stat(cool ? "Baisse médiane" : "Vitesse médiane", number(rate, "°C/h")),
       stat("Prévisions vérifiées", checks),
-      q.error == null ? null : stat("Erreur médiane", number(q.error, "°C")),
+      q.error == null ? null : stat("Erreur médiane", forecastError(q.error)),
       q.spread == null ? null : stat("Dispersion corrigée", percent(q.spread) + " · seuil " + percent(q.limit)),
       q.last == null ? null : stat("Dernière mesure", date(q.last)),
       last ? stat(cool ? "Mesures recalculées" : "Cycles recalculés",
@@ -785,7 +788,7 @@ function thermalDiagnostics(panel, ui, data) {
     data.loading || data.recalculating ? note("Lecture de l’historique en cours…")
       : last ? note("Dernier recalcul sur 14 jours · " + date(last.time)) : null,
     observation ? note(observation) : null, section(heating, false), section(cooling, true),
-    note("L’erreur médiane se calcule sur les 5 à 10 dernières prévisions vérifiées. Au-delà de 0,25 °C, la confiance reste faible."));
+    note("De 5 à 10 prévisions vérifiées, leur précision compte de plus en plus. Au-delà de 0,25 °C d’erreur médiane, la confiance reste faible."));
 }
 
 function learningStatus(data) {
@@ -1029,7 +1032,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
       const day = date.format(arrival);
       const level = forecast.confidence;
       const accuracy = data.confidence_error == null ? "" :
-        "Écart médian de " + gain(data.confidence_error) + " sur " + data.confidence_checks + " prévisions.";
+        "Écart médian de " + forecastError(data.confidence_error) + " sur " + data.confidence_checks + " prévisions.";
       const explanation = [reason, accuracy].filter(Boolean).join(" ") || (level === "high"
         ? "Les mesures sont nombreuses et très régulières."
         : "Les mesures sont assez régulières pour estimer l’heure d’arrivée.");
