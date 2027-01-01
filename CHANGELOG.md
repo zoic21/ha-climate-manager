@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.5.0-dev.6
+
+Préversion du 1er janvier 2027 · Confiance des prévisions de chauffe et de refroidissement
+
+- Climate Manager tient compte de l’arrondi estimé des sondes pour évaluer la régularité des petites variations de température. Cette correction s’applique aussi aux mesures déjà enregistrées.
+- Dès cinq prévisions vérifiées, la confiance tient compte de l’écart médian entre les températures prévues et mesurées. Le calcul retient jusqu’à dix comparaisons récentes par mode. Au-delà de 0,25 °C d’écart médian en chauffe, la confiance reste faible et aucun nouveau départ anticipé ne se déclenche.
+- Dans **Analyse**, touchez ou survolez les barres à côté de **En direct** pour voir l’explication et, dès qu’ils sont disponibles, l’écart médian et le nombre de comparaisons. La liste des pièces distingue **Chauffe** et **Refroidissement**.
+- Les alertes de pilotage se déplient sous le graphique, avec ou sans prévision. La consigne reste en pointillés orange dans les deux vues.
+- Après installation, redémarrez Home Assistant et actualisez le panneau. Conservez l’apprentissage existant. Les nouvelles comparaisons se font automatiquement au fil des cycles.
+
 ## 1.5.0-dev.5
 
 Préversion du 1er janvier 2027 · Prévisions et confiance par pièce
