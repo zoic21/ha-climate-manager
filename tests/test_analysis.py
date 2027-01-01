@@ -678,10 +678,13 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
 
 
 async def wait_for_chart_size(chart):
+    """The canvas can match the card midway through its padding transition."""
     await chart.evaluate("""async el => {
+        const card = el.closest("ha-card");
         for (let i=0; i<120; i++) {
-            if (el.chart?.getWidth() === el.clientWidth && el.chart?.getHeight() === el.clientHeight) return;
             await new Promise(requestAnimationFrame);
+            if (card.getAnimations().some(a => a.transitionProperty?.startsWith("padding"))) continue;
+            if (el.chart?.getWidth() === el.clientWidth && el.chart?.getHeight() === el.clientHeight) return;
         }
         throw Error("Resize timeout");
     }""")
@@ -813,15 +816,16 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
             assert await panel.locator(".keys").evaluate(
                 "el => [...el.children].every(n => n.scrollWidth <= n.clientWidth + 1)"
             )
-            assert await chart.evaluate(
+            offset = await chart.evaluate(
                 """el => {
                   const left = el.getBoundingClientRect().left;
                   const t = el.data.find(s => s.id === "target").data[1][0];
                   const x = el.chart.convertToPixel({xAxisIndex:0}, t) + left;
                   const band = el.closest(".plot").querySelector(".period");
-                  return Math.abs(x - band.getBoundingClientRect().right) < 2;
+                  return x - band.getBoundingClientRect().right;
                 }"""
             )
+            assert abs(offset) < 2, (width, offset)
             if width in (820, 1180):
                 detail = panel.get_by_role("button", name="Détail de la décision")
                 await detail.scroll_into_view_if_needed()
