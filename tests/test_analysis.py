@@ -798,7 +798,10 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
             await page.screenshot(path=tmp_path / f"analysis-{width}.png")
             await fits(panel, editing=False)
             await expect(panel.locator(".wave .heating").first).to_be_visible()
-            assert await panel.locator(".wave i").evaluate_all("""strokes => {
+            # A resize can replace all strokes between Playwright's selection
+            # and measurement. Read the current nodes and boxes in one JS call.
+            assert await panel.evaluate("""el => {
+                const strokes = [...el.shadowRoot.querySelectorAll(".wave i")];
                 const boxes = strokes.map(s => s.getBoundingClientRect());
                 return boxes.length > 10 && boxes.every((box, i) =>
                     i === 0 || box.left > boxes[i - 1].right + 0.5);
