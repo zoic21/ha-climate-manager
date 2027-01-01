@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.5.0-dev.9
+
+Préversion du 1er janvier 2027 · Recalcul et précision des prévisions thermiques
+
+- Le recalcul reprend les observations dans l’ordre chronologique. Il rapproche les périodes décalées de cinq minutes au maximum, protège les vérifications déjà acquises et indique pourquoi certaines observations sont écartées.
+- En chauffage comme en refroidissement, le score donne progressivement plus de poids à la précision des prévisions, jusqu’à 70 % après dix vérifications. Au-delà de 0,25 °C d’erreur médiane, la confiance reste faible.
+- Le diagnostic affiche les écarts médians à 30 et 60 minutes et l’écart en minutes sur l’heure d’arrivée à la consigne. Chaque indicateur précise le nombre de comparaisons disponibles.
+- Pour tester, redémarrez Home Assistant après la mise à jour et actualisez le panneau. Le nouveau score s’applique aux données existantes. Dans **Analyse**, choisissez **Recalculer** une fois par pièce pour compléter les diagnostics avec les 14 derniers jours. Conservez l’apprentissage existant.
+
 ## 1.5.0-dev.8
 
 Préversion du 1er janvier 2027 · Confiance progressive en chauffage et en refroidissement
