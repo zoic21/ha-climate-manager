@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.5.0-dev.10
+
+Préversion du 1er janvier 2027 · Relecture du refroidissement en un seul passage
+
+- Quand deux périodes voisines sont décalées, le recalcul récupère dès la première lecture la mesure manquante entre les deux. Une nouvelle lecture des mêmes données conserve le même historique.
+- Cette préversion inclut le score progressif de confiance, les motifs des observations écartées et les écarts médians à 30 minutes, à 60 minutes et à l’arrivée à la consigne pour le chauffage et le refroidissement.
+- Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Dans **Analyse**, choisissez **Recalculer** une fois par pièce puis ouvrez le diagnostic avec l’icône d’information. Inutile de réinitialiser l’apprentissage.
+
 ## 1.5.0-dev.9
 
 Préversion du 1er janvier 2027 · Recalcul et précision des prévisions thermiques

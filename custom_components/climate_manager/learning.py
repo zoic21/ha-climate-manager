@@ -344,7 +344,7 @@ class _ThermalReplay(RoomModel):
                 if abs(_cooling_start(old) - start) <= MATCH_TOLERANCE
                 and abs(old["time"] - end) <= MATCH_TOLERANCE
             ]
-            if not matches and not any(_overlap(row, old) for old in saved):
+            if not matches:
                 extra.append(row)
                 continue
             if len(matches) != 1 or matches[0] in replacements:
@@ -373,9 +373,16 @@ class _ThermalReplay(RoomModel):
                 del replacements[i]
                 skipped["overlap"] += 1
         updated = [replacements.get(i, old) for i, old in enumerate(saved)]
-        return self._commit(
-            current, "cooling", updated + extra, [*replacements.values(), *extra]
-        )
+        # A neighbour moving in this same pass can free a missing interval.
+        # Check gaps against the final boundaries, not the original ones.
+        applied = list(replacements.values())
+        for row in extra:
+            if any(_overlap(row, old) for old in updated):
+                skipped["overlap"] += 1
+            else:
+                updated.append(row)
+                applied.append(row)
+        return self._commit(current, "cooling", updated, applied)
 
     def _apply_heating(self, current, since):
         """Match independent completed runs, or fill a fully observed gap."""

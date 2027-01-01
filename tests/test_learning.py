@@ -1800,3 +1800,16 @@ def test_replay_preserves_the_original_verification_of_unchanged_measurements():
     replay.completed.append((DAY, heat["time"], None, True))
     assert replay.apply(current, 0)["maintenance"] == 0
     assert current.history["heating"] == [heat]
+
+
+@pytest.mark.parametrize("shift", [-5 * MINUTE, 2])
+def test_shifted_neighbours_free_a_missing_interval_on_first_replay(shift):
+    saved = [dict(time=DAY + i * 3600, rate=0.25, air=20, outdoor=5) for i in range(3)]
+    current = RoomModel({"cooling": [saved[0], saved[2]]})
+    recovered = [dict(row, time=row["time"] + shift) for row in saved]
+    for _ in range(2):
+        replay = learning._ThermalReplay(current)
+        replay.history["cooling"] = recovered.copy()
+        assert replay.apply(current, 0)["cooling_recalculated"] == 3
+        assert current.history["cooling"] == recovered
+        assert not current.last_recalculation["cooling_skipped"]
