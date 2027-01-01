@@ -575,7 +575,7 @@ def test_positive_last_band_alone_cannot_validate_zero_overall_speed():
 
 def test_learning_survives_falling_confidence_and_restart():
     model = RoomModel()
-    for day, rate in enumerate((0.1, 0.14, 0.15, 0.16, 0.3, 0.04, 0.4, 0.07, 0.25)):
+    for day, rate in enumerate((0.07, 0.14, 0.15, 0.16, 0.3, 0.04, 0.4, 0.07, 0.25)):
         start = day * DAY
         model.observe(Reading(start, 18.8, 19, True))
         model.observe(Reading(start + 15 * MINUTE, 18.8 + rate / 4, 19, False))
@@ -1653,9 +1653,21 @@ def test_recalculate_cooling_preserves_partial_overlapping_and_live_observations
         window(5),
         window(6, rate=0.6),
     ]
-    assert replay.apply(current, DAY - MINUTE)["cooling_recalculated"] == 1
-    assert current.history["cooling"] == before[:-1] + [window(5), live]
+    # The complete window shifted by one minute can now be matched.
+    assert replay.apply(current, DAY - MINUTE)["cooling_recalculated"] == 2
+    assert current.history["cooling"] == [
+        before[0],
+        window(2, time=2 * DAY + MINUTE),
+        *before[2:-1],
+        window(5),
+        live,
+    ]
     assert current.history["previous_cooling"] == before
+    assert current.last_recalculation["cooling_skipped"] == {
+        "boundary": 1,
+        "richer": 2,
+        "live": 1,
+    }
 
 
 def test_recalculate_cooling_protects_active_interval_and_limits_history():
@@ -1691,3 +1703,100 @@ def test_recalculation_metadata_ignores_invalid_or_unrelated_fields():
     assert learning._recalculation_summary(dict(summary, extra="ignored")) == summary
     assert learning._recalculation_summary(dict(summary, time=-1)) is None
     assert learning._recalculation_summary(dict(summary, cooling_found="9")) is None
+
+
+@pytest.mark.parametrize("shift", [2, 5 * MINUTE])
+def test_shifted_hourly_windows_are_replayed_together_once(shift):
+    def observe(model, offset):
+        for minute in range(0, 751, 15):
+            air = 20 - 0.3 * max(0, minute - 30) / 60
+            model.observe(Reading(DAY + minute * MINUTE + offset, air, 14, False, 5))
+
+    current = RoomModel()
+    observe(current, 0)
+    for row in current.history["cooling"]:
+        row.pop("forecast_error", None)
+    current.interrupt()
+    for _ in range(2):
+        replay = learning._ThermalReplay(current)
+        observe(replay, shift)
+        assert replay.apply(current, 0)["cooling_recalculated"] == 12
+        assert not current.last_recalculation["cooling_skipped"]
+        assert len(current.history["cooling"]) == 12
+        assert current.summary()["diagnostics"]["cooling"]["checked"] == 7
+        assert len(current.history["cooling_checks"]) == 1
+        assert current.history["cooling"][0]["time"] == DAY + 90 * MINUTE + shift
+
+
+def test_replay_does_not_shift_into_a_retained_neighbour():
+    windows = [
+        dict(time=DAY + 3600 * i, rate=0.25, air=20, outdoor=5) for i in range(4)
+    ]
+    current = RoomModel({"cooling": windows})
+    replay = learning._ThermalReplay(current)
+    replay.history["cooling"] = [
+        dict(row, time=row["time"] + 2) for row in windows[:-1]
+    ]
+    assert replay.apply(current, 0)["cooling_recalculated"] == 0
+    assert current.history["cooling"] == windows
+    assert current.last_recalculation["cooling_skipped"] == {"overlap": 3}
+
+
+def test_partial_replay_keeps_heating_forecasts_and_uses_only_earlier_cycles():
+    def heat(model, day, shift=0):
+        for minute in range(0, 61, 15):
+            model.observe(
+                Reading(
+                    day * DAY + minute * MINUTE + shift,
+                    18 + minute / 50,
+                    20,
+                    minute < 60,
+                    5,
+                )
+            )
+
+    current = RoomModel()
+    for day in range(1, 12):
+        heat(current, day)
+    current.interrupt()
+    before = current.summary()["diagnostics"]["heating"]
+    assert before["checked"] == 6 and before["error"] == 0
+    replay = learning._ThermalReplay(current)
+    for day in range(7, 12):
+        heat(replay, day, 2)
+    assert replay.apply(current, 0)["recalculated"] == 5
+    after = current.summary()["diagnostics"]["heating"]
+    assert after["checked"] == 6 and after["error"] == 0
+    assert after["error_60"]["count"] == 6
+    assert len(current.history["heating"]) == 11
+
+    # No warm-up available in this second replay, preserve the richer originals.
+    replay = learning._ThermalReplay(current)
+    replay.completed.append(
+        (7 * DAY + 2, 7 * DAY + 3602, old_cycle(7 * DAY + 2, 60), True)
+    )
+    assert replay.apply(current, 0)["recalculated"] == 0
+    assert current.last_recalculation["heating_skipped"] == {"richer": 1}
+    assert current.summary()["diagnostics"]["heating"] == after
+
+    full = learning._ThermalReplay(current)
+    for day in range(1, 12):
+        heat(full, day)
+    assert "forecast_error" not in full.completed[4][2]
+    assert full.completed[5][2]["forecast_error"] == 0
+
+
+def test_replay_preserves_the_original_verification_of_unchanged_measurements():
+    heat = dict(old_cycle(DAY), net_error=0.21)
+    cool = dict(time=2 * DAY, air=20, outdoor=5, rate=0.3, forecast_error=0.14)
+    current = RoomModel({"heating": [heat], "cooling": [cool]})
+    replay = learning._ThermalReplay(current)
+    replay.completed.append((DAY, heat["time"], dict(heat, net_error=0.05), True))
+    replay.history["cooling"] = [dict(cool, forecast_error=0.07)]
+    replay.apply(current, 0)
+    assert current.history["heating"] == [heat]
+    assert current.history["cooling"] == [cool]
+    replay = learning._ThermalReplay(current)
+    replay.completed.append((DAY, heat["time"], None, True))
+    assert replay.apply(current, 0)["maintenance"] == 0
+    assert current.history["heating"] == [heat]

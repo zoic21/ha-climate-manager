@@ -75,8 +75,9 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | --- | --- |
 | `loading`, `observing`, `activity_known` | Chargement initial de l’historique, observation autorisée, activité signalée par le thermostat. |
 | `recalculating` | Recalcul du chauffage et du refroidissement en cours. Les mesures précédentes restent disponibles pendant la lecture. |
-| `diagnostics.heating`, `diagnostics.cooling` | Confiance de chaque mode (`level`) et motif (`reason`), mesures enregistrées (`total`), exploitables (`usable`), date de la dernière mesure (`last`), nombre de prévisions vérifiées (`checked`, au plus 10), erreur médiane (`error` en °C), dispersion corrigée et seuil de confiance faible (`spread` et `limit` en fractions). `heating.with_outdoor` indique si le modèle tient compte de l’extérieur. Quand la sonde extérieure est indisponible, `cooling.reason` indique `no_outdoor` et les statistiques historiques restent visibles. |
-| `diagnostics.last_recalculation` | Dernier recalcul manuel de la pièce, ou `null`. Contient `time`, les trois compteurs de `recalculate_learning`, les cycles retrouvés (`heating_found`, maintiens compris) et les intervalles de refroidissement retrouvés (`cooling_found`). Chaque série est limitée à 120 observations. |
+| `diagnostics.heating`, `diagnostics.cooling` | Confiance de chaque mode (`level`) et motif (`reason`), mesures enregistrées (`total`), exploitables (`usable`), date de la dernière mesure (`last`), nombre de prévisions vérifiées (`checked`, au plus 10), erreur médiane (`error` en °C), dispersion corrigée (`spread` en fraction) et score pondéré (`score` de 0 à 1 ou `null`, remplace `limit`). `heating.with_outdoor` indique si le modèle tient compte de l’extérieur. Quand la sonde extérieure est indisponible, `cooling.reason` indique `no_outdoor` et les statistiques historiques restent visibles. |
+| `error_30`, `error_60`, `arrival_error` dans chaque diagnostic | Objets optionnels avec la médiane pondérée des erreurs absolues (`median`) et leur nombre (`count`, 1 à 10). Unités en °C à 30 et 60 minutes et en minutes pour l’arrivée à la consigne. |
+| `diagnostics.last_recalculation` | Dernier recalcul manuel de la pièce, ou `null`. Contient `time`, les trois compteurs de `recalculate_learning`, les cycles retrouvés (`heating_found`, maintiens compris) et les intervalles de refroidissement retrouvés (`cooling_found`). Les compteurs de `heating_skipped` et `cooling_skipped` ne contiennent que les motifs rencontrés. Les clés sont `boundary` (période incomplète ou en cours), `live` (mesure en direct protégée), `overlap` (correspondance incertaine), `richer` (données enregistrées plus complètes) et `capacity` (limite de conservation). Chaque série est limitée à 120 observations. |
 | `pause_reason` | Motif de la suspension en cours, sinon `null`. Pendant une pause, `observing` vaut `false`. La pause conserve les cycles mesurés et le statut d’apprentissage. |
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |
 | `started`, `live_heat` | Début et progression de la montée en cours. L’objet contient `minutes`, `gain` et `speed`. Cette vitesse est la variation depuis le début divisée par le temps écoulé jusqu’au dernier relevé, disponible dès la première mesure validée (+0,5 °C ou 15 minutes de chauffe continue). |
@@ -105,19 +106,17 @@ La confiance du modèle exige au moins cinq montées ou cinq mesures de refroidi
 
 Chaque chauffe continue terminée de quatre heures au plus et chaque intervalle de refroidissement avec sonde extérieure comptent au maximum une fois. Le modèle du début de l’intervalle estime la variation sur sa durée effective, avant intégration du résultat dans l’apprentissage. La chauffe conserve séparément l’erreur avec correction extérieure (`forecast_error`) et sans correction (`net_error`). Le refroidissement utilise `forecast_error`. Les mesures sans prévision restent valides et ne comptent pas comme des erreurs nulles.
 
-Les seuils dépendent des dix dernières prévisions vérifiées de chaque mode. Avant cinq vérifications, la dispersion maximale vaut 25 % pour `medium` et 10 % pour `high`. Le niveau `high` exige toujours au moins dix observations exploitables.
+Le score est une interpolation linéaire entre deux pondérations. La progression vaut zéro avant cinq vérifications, puis `p = (checked − 4) / 6` jusqu’à dix vérifications. Le score vaut `(1 − p) × score initial + p × score vérifié`.
 
-De cinq à dix vérifications, le poids `p = (checked − 4) / 6` augmente à chaque comparaison. Pour une erreur absolue médiane de 0,10 °C ou moins, le seuil de dispersion vaut `25 % + 25 % × p` pour `medium` et `10 % + 15 % × p` pour `high`. Au-dessus de 0,10 °C, les seuils décroissent linéairement.
+| Composante | Valeur entre 0 et 1 | Poids initial | Poids après 10 vérifications |
+| --- | --- | --- | --- |
+| Quantité | `min(1, usable / 10)` | 40 % | 20 % |
+| Régularité | `max(0, 1 − spread / 0.50)` | 60 % | 10 % |
+| Précision | `max(0, 1 − max(0, error − 0.10) / 0.25)` dès cinq vérifications | 0 % | 70 % |
 
-| Erreur médiane | Dispersion maximale pour `medium` | Dispersion maximale pour `high` |
-| --- | --- | --- |
-| 0,10 °C ou moins, 7 vérifications | 37,5 % | 17,5 % |
-| 0,10 °C ou moins, 10 vérifications | 50 % | 25 % |
-| 0,12 °C, 10 vérifications | 46,67 % | 15 % |
-| 0,175 °C, 10 vérifications | 37,5 % | Niveau indisponible |
-| 0,25 °C, 5 à 10 vérifications | 25 % | Niveau indisponible |
+Le niveau passe à `medium` dès 0,50 et à `high` dès 0,90 avec au moins dix observations exploitables. Les garde-fous restent prioritaires. Une erreur médiane supérieure à 0,25 °C impose `low` avec le motif `forecast_error`. Seuls les niveaux `medium` et `high` permettent de démarrer une anticipation dans le mode concerné.
 
-Le seuil de `high` descend jusqu’à zéro à 0,15 °C et ce niveau devient indisponible dès cette valeur. Le seuil de `medium` revient à 25 % à 0,25 °C. Une dispersion au-dessus de ce seuil donne `variable`. Une erreur supérieure à 0,25 °C impose `low` avec le motif prioritaire `forecast_error`. Seuls les niveaux `medium` et `high` permettent de démarrer une anticipation dans le mode concerné.
+Les trois écarts complémentaires utilisent la première prévision disponible pour la phase observée, à consigne constante. Les températures aux horizons fixes et l’instant du premier franchissement sont interpolés entre deux relevés consécutifs valides. Une interruption, un changement de sondes ou de consigne annule les vérifications restantes. Une valeur absente est omise. Les médianes de ces trois séries sont indépendantes du score.
 
 Au repos, le modèle estime la décroissance de l’écart intérieur–extérieur après le pic d’inertie. Sans coefficient de perte ou sans température extérieure, il utilise la médiane de refroidissement avec une confiance faible. Une cible inférieure ou égale à la température extérieure, une observation suspendue ou un apport détecté donne `current: null`.
 

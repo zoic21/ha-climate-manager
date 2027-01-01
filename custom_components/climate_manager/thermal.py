@@ -4,7 +4,15 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from math import ceil, isfinite
 
-from .physics import MIN_MATCHES, Balance, Confidence, confidence, fit, recent
+from .physics import (
+    CHECK_WINDOW,
+    MIN_MATCHES,
+    Balance,
+    Confidence,
+    confidence,
+    fit,
+    recent,
+)
 
 MINUTE = 60
 HOUR = 3600
@@ -20,6 +28,8 @@ HOLD_SPAN = 0.1
 CONFIRMATION = 5 * MINUTE
 MAX_RECORDS = 120
 SERIES = ("heating", "peaks", "cooling")
+MATCH_TOLERANCE = 5 * MINUTE  # One live update interval.
+METRICS = ("error_30", "error_60", "arrival_error")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +57,61 @@ class Reading:
             and 0 <= self.time - previous.time <= MAX_GAP
             and 0 <= self.observed - previous.observed <= MAX_GAP
         )
+
+
+@dataclass(slots=True)
+class ForecastTrial:
+    """One frozen prediction per uninterrupted request, independent of training."""
+
+    start: Reading
+    curve: list
+    arrival: float | None
+    errors: dict = field(default_factory=dict)
+
+    @classmethod
+    def begin(cls, model, point, stopped):
+        air, target, outdoor = point.air, point.target, point.outdoor
+        if point.heating:
+            if not model.learned:
+                return None
+            arrival = model.warmup(air, target, outdoor)
+        else:
+            if not model.loss:
+                return None
+            arrival = model.cooldown(air, target, outdoor, stopped)
+        curve = model.projection(60, air, target, outdoor, stopped=stopped)
+        return cls(point, curve, arrival) if curve else None
+
+    def observe(self, previous, point):
+        """Interpolate only between consecutive real air reports, never beyond them."""
+        left = max(previous.observed, self.start.time)
+        right = point.observed
+        if right <= left:
+            return False
+        before = len(self.errors)
+        change = point.air - previous.air
+        for minutes in (30, 60):
+            at = self.start.time + minutes * MINUTE
+            if left < at <= right:
+                actual = previous.air + change * (at - left) / (right - left)
+                self.errors[f"error_{minutes}"] = round(
+                    abs(self.curve[minutes] - actual), 4
+                )
+        if self.arrival is not None and change and "arrival_error" not in self.errors:
+            fraction = (self.start.target - previous.air) / change
+            if 0 < fraction <= 1:
+                reached = (left + fraction * (right - left) - self.start.time) / MINUTE
+                self.errors["arrival_error"] = round(abs(self.arrival - reached), 2)
+        return len(self.errors) != before
+
+
+def _validation(rows):
+    result = {}
+    for key in METRICS:
+        values = [(r["time"], r[key]) for r in rows if key in r][-CHECK_WINDOW:]
+        if values:
+            result[key] = {"median": recent(values), "count": len(values)}
+    return result
 
 
 def _median(rows, key):
@@ -395,6 +460,7 @@ def _restore(rows, series):
         return type(x) in (float, int) and isfinite(x)
 
     required = {
+        "checks": (),
         "heating": ("started", "minutes", "gain", "speed"),
         "peaks": ("gain", "lag"),
         "cooling": ("rate",),
@@ -418,6 +484,11 @@ def _restore(rows, series):
         ):
             continue
         if not 0 <= row["time"] < 253_402_300_800:
+            continue
+        if series == "checks":
+            errors = {k: row[k] for k in METRICS if number(row.get(k)) and row[k] >= 0}
+            if errors:
+                valid.append({"time": row["time"], **errors})
             continue
         if series == "cooling" and (
             not 0 < (row.get("hours", 1) or 0) <= 24 or row["rate"] < 0
@@ -469,6 +540,9 @@ class RoomModel:
             previous = "previous_" + series
             if saved.get(previous):
                 self.history[previous] = _restore(saved[previous], series)
+            key = series + "_checks"
+            if checks := _restore(saved.get(key), "checks"):
+                self.history[key] = checks
         self.last_recalculation = None
         self._measured = None
         self._restored = bool(self.history["heating"])
@@ -482,6 +556,7 @@ class RoomModel:
             self.pending_heat = self.previous
         elif not pending:
             self.pending_heat = None
+        self.trial = None
         self.previous = self.rest = self.check = self.slow_heating = None
         if not pending:
             self.heating = None
@@ -507,9 +582,52 @@ class RoomModel:
                 earlier = [row for row in earlier if row["time"] < cutoff]
             self.history[series] = (earlier + live)[-MAX_RECORDS:]
 
+        self.merge_checks(past, heating_only=heating_only)
+
+    def merge_checks(self, past, *, heating_only=False):
+        """Fill missing checks, preserving live outcomes and one vote per episode."""
+        for mode in ("heating",) if heating_only else ("heating", "cooling"):
+            key = mode + "_checks"
+            saved = self.history.get(key, [])
+            extra = [
+                row
+                for row in past.history.get(key, [])
+                if not any(
+                    abs(row["time"] - old["time"]) <= MATCH_TOLERANCE for old in saved
+                )
+                and (
+                    not self.trial
+                    or row["time"] < self.trial.start.time - MATCH_TOLERANCE
+                )
+            ]
+            if extra:
+                self.history[key] = sorted(saved + extra, key=lambda row: row["time"])[
+                    -MAX_RECORDS:
+                ]
+
+    def _start_trial(self, point):
+        """Freeze the first usable prediction for this activity and target."""
+        if point.time - point.observed > MATCH_TOLERANCE:
+            return None
+        if point.heating:
+            if (
+                point.gap <= 0
+                or self.heating.start is not point
+                or not self.heating.uninterrupted
+            ):
+                return None
+        elif (
+            point.gap >= 0
+            or point.outdoor is None
+            or len(self.history["cooling"]) < MIN_MATCHES
+        ):
+            return None
+        return ForecastTrial.begin(self._balance(), point, self._stopped(point))
+
     def _record(self, series, row):
-        rows = self.history[series]
-        if series == "heating" and rows and rows[-1]["started"] == row["started"]:
+        rows = self.history.setdefault(series, [])
+        identity = "started" if series == "heating" else "time"
+        if rows and rows[-1][identity] == row[identity]:
             rows[-1] = row
         else:
             rows.append(row)
@@ -653,6 +771,15 @@ class RoomModel:
             self.previous = point
             return False
         changed = False
+        if (
+            self.trial
+            and previous
+            and previous.target == point.target
+            and self.trial.observe(previous, point)
+        ):
+            key = "heating_checks" if previous.heating else "cooling_checks"
+            self._record(key, {"time": self.trial.start.time, **self.trial.errors})
+            changed = True
         rows = self.history["heating"]
         if previous and self.heating:
             if row := self.heating.measure(previous, point):
@@ -695,6 +822,16 @@ class RoomModel:
                 # A valve can acknowledge the new target and idle together.
                 # Never add the acknowledgement interval to the measured rise.
                 self.rest = Rest(point, last.target if last and last.heating else None)
+        if (
+            not previous
+            or previous.heating != point.heating
+            or previous.target != point.target
+        ):
+            self.trial = None
+        # A long idle spell can become predictable once five full windows
+        # have elapsed. Start at the first forecast we can actually issue.
+        if self.trial is None:
+            self.trial = self._start_trial(point)
         self.pending_heat = None
         self._restored = False
         self._check_heat(previous, point)
@@ -732,6 +869,7 @@ class RoomModel:
         diagnostics = {
             "heating": {
                 **asdict(quality),
+                **_validation(self.history.get("heating_checks", [])),
                 "level": status["heating_confidence"],
                 "total": len(rows),
                 "with_outdoor": model.reference is not None and not no_outdoor,
@@ -739,6 +877,7 @@ class RoomModel:
             },
             "cooling": {
                 **asdict(model.cooling_quality),
+                **_validation(self.history.get("cooling_checks", [])),
                 "level": status["cooling_confidence"],
                 "reason": cooling_quality.reason,
                 "total": len(cooling),

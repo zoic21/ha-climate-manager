@@ -755,6 +755,15 @@ function thermalDiagnostics(panel, ui, data) {
   const percent = (value) => number(100 * value, "%");
   const stat = (name, value, cls = "") => el("div", "thermal-stat " + cls,
     el("span", "", name), el("strong", "", value));
+  const skips = {
+    boundary: "Période incomplète ou en cours",
+    live: "Observation en direct conservée",
+    overlap: "Correspondance incertaine",
+    richer: "Historique plus complet conservé",
+    capacity: "Limite de 120 observations",
+  };
+  const errorStat = (label, metric, unit) => metric
+    ? stat(label + " (" + metric.count + ")", number(metric.median, unit)) : null;
   function section(q, cool) {
     const title = cool ? "Refroidissement" : "Chauffage";
     const reason = !q.total ? (cool ? "En attente d’une première mesure sans chauffage." : "En attente d’un premier cycle de chauffe.")
@@ -766,6 +775,7 @@ function thermalDiagnostics(panel, ui, data) {
     const checks = q.checked < 5 ? q.checked + " (min. 5)" : q.checked;
     const found = cool ? last?.cooling_found : last?.heating_found;
     const applied = cool ? last?.cooling_recalculated : last?.recalculated;
+    const skipped = cool ? last?.cooling_skipped : last?.heating_skipped;
     return el("section", cool ? "thermal-cooling" : "thermal-heating",
       el("div", "diagnostic-title", icon(cool ? "mdi:trending-down" : "mdi:fire"), el("h3", "", title),
         el("span", "diagnostic-level", confidenceBars(el, q.level),
@@ -774,21 +784,28 @@ function thermalDiagnostics(panel, ui, data) {
       stat(cool ? "Mesures exploitables" : "Montées exploitables", q.total ? q.usable + " sur " + q.total : 0),
       !cool && q.total ? stat("Température extérieure", q.with_outdoor ? "Prise en compte" : "Non utilisée") : null,
       rate == null ? null : stat(cool ? "Baisse médiane" : "Vitesse médiane", number(rate, "°C/h")),
+      q.spread == null ? null : stat("Dispersion corrigée", percent(q.spread)),
       stat("Prévisions vérifiées", checks),
       q.error == null ? null : stat("Erreur médiane", forecastError(q.error)),
-      q.spread == null ? null : stat("Dispersion corrigée", percent(q.spread) + " · seuil " + percent(q.limit)),
+      q.score == null || q.reason === "no_outdoor" || q.error > 0.25 ? null
+        : stat("Score de confiance", number(100 * q.score, "/ 100")),
+      q.error_30 || q.error_60 || q.arrival_error ? note("Écarts médians · nombre de prévisions entre parenthèses") : null,
+      errorStat("À 30 min", q.error_30, "°C"),
+      errorStat("À 60 min", q.error_60, "°C"),
+      errorStat("Arrivée à la consigne", q.arrival_error, "min"),
       q.last == null ? null : stat("Dernière mesure", date(q.last)),
       last ? stat(cool ? "Mesures recalculées" : "Cycles recalculés",
         found ? applied + " sur " + found + (cool ? " retrouvée" : " retrouvé") + (found > 1 ? "s" : "")
           : cool ? "Aucune mesure retrouvée" : "Aucun cycle retrouvé", "diagnostic-replay") : null,
-      !cool && last?.maintenance ? stat("Maintiens écartés", last.maintenance) : null);
+      !cool && last?.maintenance ? stat("Maintiens écartés", last.maintenance) : null,
+      ...Object.entries(skips).map(([key, label]) => skipped?.[key] ? stat(label, skipped[key]) : null));
   }
   const observation = observationNote(data);
   return el("div", "thermal-diagnostics",
     data.loading || data.recalculating ? note("Lecture de l’historique en cours…")
       : last ? note("Dernier recalcul sur 14 jours · " + date(last.time)) : null,
     observation ? note(observation) : null, section(heating, false), section(cooling, true),
-    note("De 5 à 10 prévisions vérifiées, leur précision compte de plus en plus. Au-delà de 0,25 °C d’erreur médiane, la confiance reste faible."));
+    note("La précision pèse jusqu’à 70 % du score après 10 vérifications. Au-delà de 0,25 °C d’erreur médiane, la confiance reste faible."));
 }
 
 function learningStatus(data) {

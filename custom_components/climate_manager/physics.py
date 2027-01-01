@@ -7,7 +7,6 @@ MIN_MATCHES = 5
 HALF_LIFE = 30 * 86400
 CHECK_WINDOW = 10
 ACCURATE_ERROR = 0.10
-HIGH_CONFIDENCE_CUTOFF = 0.15
 MAX_ERROR = 0.25
 
 
@@ -34,24 +33,22 @@ class Confidence:
     checked: int = 0
     usable: int = 0
     spread: float | None = None
-    limit: float | None = None
+    score: float | None = None
 
 
-def _spread_limits(checked, error):
-    """Maximum relative scatter for medium and high confidence, respectively."""
-    if error is None:
-        return 0.25, 0.10
-
-    # Each verified forecast from the fifth through the tenth adds one step.
-    weight = (checked - MIN_MATCHES + 1) / (CHECK_WINDOW - MIN_MATCHES + 1)
-
-    def accuracy(cutoff):
-        # Taper the credit instead of losing it all just above 0.10 °C.
-        return max(0, min(1, (cutoff - error) / (cutoff - ACCURATE_ERROR)))
-
-    medium = 0.25 + 0.25 * weight * accuracy(MAX_ERROR)
-    high = (0.10 + 0.15 * weight) * accuracy(HIGH_CONFIDENCE_CUTOFF)
-    return medium, high
+def _score(count, spread, checked, error):
+    """Blend coverage and regularity with independent, out-of-sample accuracy."""
+    volume = min(1, count / 10)
+    regularity = max(0, 1 - spread / 0.50)
+    # No accuracy credit until five checks. Each of checks 5..10 moves
+    # one sixth of the way from 40/60/0 to 20/10/70.
+    progress = max(0, checked - MIN_MATCHES + 1) / (CHECK_WINDOW - MIN_MATCHES + 1)
+    accuracy = (
+        0 if error is None else max(0, 1 - max(0, error - ACCURATE_ERROR) / MAX_ERROR)
+    )
+    prior = 0.40 * volume + 0.60 * regularity
+    verified = 0.20 * volume + 0.10 * regularity + 0.70 * accuracy
+    return round(prior + progress * (verified - prior), 6)
 
 
 def confidence(samples, rate, count, checks=None):
@@ -73,15 +70,24 @@ def confidence(samples, rate, count, checks=None):
         return Confidence("low", "no_change", checked=len(errors), usable=count)
     spread = recent(deviations) / rate
     error = recent(errors) if len(errors) >= MIN_MATCHES else None
-    limit, high_limit = _spread_limits(len(errors), error)
-    high = count >= 10 and high_limit > 0 and spread <= high_limit
+    if checks is None:
+        # Descriptive chart bands have no independent forecast history.
+        high = count >= 10 and spread <= 0.10
+        level = "low" if spread > 0.25 else "high" if high else "medium"
+        return Confidence(level, usable=count, spread=spread)
+    score = _score(count, spread, len(errors), error)
     reason = None
     if error is not None and error > MAX_ERROR:
         reason = "forecast_error"
-    elif spread > limit:
-        reason = "variable"
+    elif score < 0.50:
+        reason = (
+            "forecast_error"
+            if error is not None and error > ACCURATE_ERROR
+            else "variable"
+        )
+    high = count >= 10 and score >= 0.90
     level = "low" if reason else "high" if high else "medium"
-    return Confidence(level, reason, error, len(errors), count, spread, limit)
+    return Confidence(level, reason, error, len(errors), count, spread, score)
 
 
 def _rounding(row, change):

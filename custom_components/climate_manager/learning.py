@@ -26,7 +26,15 @@ from .const import DOMAIN, OUTDOOR, device_key
 from .measurements import degrees as _degrees
 from .measurements import measure, probes
 from .preheat import Comfort
-from .thermal import HOUR, MAX_GAP, MAX_RECORDS, MINUTE, Reading, RoomModel
+from .thermal import (
+    HOUR,
+    MATCH_TOLERANCE,
+    MAX_GAP,
+    MAX_RECORDS,
+    MINUTE,
+    Reading,
+    RoomModel,
+)
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_thermal"
@@ -172,6 +180,9 @@ def _reading(room, config, get, stamp, target, live):
     ), None
 
 
+SKIP_REASONS = ("boundary", "live", "overlap", "richer", "capacity")
+
+
 def _recalculation_summary(saved):
     """Only restore the bounded counters exposed to the room panel."""
     if not isinstance(saved, dict):
@@ -187,7 +198,16 @@ def _recalculation_summary(saved):
     for key, limit in limits.items():
         if type(saved.get(key)) is not int or not 0 <= saved[key] <= limit:
             return None
-    return {key: saved[key] for key in limits}
+    result = {key: saved[key] for key in limits}
+    for key in ("heating_skipped", "cooling_skipped"):
+        counts = saved.get(key)
+        if isinstance(counts, dict):
+            result[key] = {
+                k: v
+                for k, v in counts.items()
+                if k in SKIP_REASONS and type(v) is int and 0 < v <= MAX_RECORDS
+            }
+    return result
 
 
 def _cooling_start(row):
@@ -198,6 +218,27 @@ def _cooling_cutoff(model):
     if model.rest and model.rest.baseline:
         return model.rest.baseline.observed
     return float("inf")
+
+
+def _replacement(old, row):
+    """Do not downgrade context or re-grade an unchanged measurement."""
+    keys = ("net_error", "forecast_error")
+    if any(old.get(k) is not None and row.get(k) is None for k in ("outdoor", *keys)):
+        return None
+    if all(
+        old.get(k) == row.get(k)
+        for k in ("air", "outdoor", "gain", "minutes", "rate", "hours")
+    ):
+        return {**row, **{k: old[k] for k in keys if k in old}}
+    return row
+
+
+def _overlap(first, second):
+    # Shared endpoints and sub-second timestamp differences are harmless.
+    return (
+        first["time"] > _cooling_start(second) + 1
+        and second["time"] > _cooling_start(first) + 1
+    )
 
 
 class _ThermalReplay(RoomModel):
@@ -216,8 +257,24 @@ class _ThermalReplay(RoomModel):
         if rows and "durations" in rows[-1]:
             self.active = rows[-1]["started"]
         self.from_idle = False
+        self.first = None
+        self.skipped = {"heating": defaultdict(int), "cooling": defaultdict(int)}
 
     def observe(self, point):
+        if self.first is None:
+            # Warm-start only from observations completed before the first
+            # usable Recorder sample. Never let a cycle predict itself.
+            self.first = min(point.time, point.observed) - MATCH_TOLERANCE
+            self.history["heating"] = [
+                r
+                for r in self.originals.values()
+                if r["time"] < self.first
+                and "durations" not in r
+                and r["started"] != self.active
+            ]
+            self.history["cooling"] = [
+                r for r in self.original_cooling.values() if r["time"] < self.first
+            ]
         heat, previous = self.heating, self.previous
         continuous = previous is not None and point.follows(previous)
         changed = super().observe(point)
@@ -237,7 +294,13 @@ class _ThermalReplay(RoomModel):
         return changed
 
     def apply(self, current, since, *, upgrade=False):
-        result = self._apply_heating(current, since, upgrade)
+        if self.first is not None:
+            # Seed data is context only, never a recovered window.
+            self.history["cooling"] = [
+                r for r in self.history["cooling"] if r["time"] >= self.first
+            ]
+        result = self._apply_heating(current, since)
+        current.merge_checks(self)
         if upgrade:
             # The old store already contains valid observations. Fill gaps from
             # Recorder without duplicating intervals or touching the live tail.
@@ -258,121 +321,130 @@ class _ThermalReplay(RoomModel):
                 "time": int(dt_util.utcnow().timestamp()),
                 "heating_found": len(self.completed),
                 "cooling_found": len(self.history["cooling"]),
+                "heating_skipped": dict(self.skipped["heating"]),
+                "cooling_skipped": dict(self.skipped["cooling"]),
             }
         return result
 
     def _apply_cooling(self, current, since):
-        """Refit complete windows and fill gaps without counting an interval twice."""
+        """Replace shifted neighbours together, keeping live/partial windows intact."""
         saved = current.history["cooling"]
         cutoff = min(self.cooling_cutoff, _cooling_cutoff(current))
-        updated = saved.copy()
-        applied = set()
+        skipped = self.skipped["cooling"]
+        replacements = {}
+        extra = []
         for row in self.history["cooling"]:
             start, end = _cooling_start(row), row["time"]
             if start < since or end > cutoff + 1:
+                skipped["boundary"] += 1
                 continue
-            # Consecutive windows can share an endpoint. Allow the same
-            # sub-second Recorder timestamp skew as for heating cycles.
+            matches = [
+                i
+                for i, old in enumerate(saved)
+                if abs(_cooling_start(old) - start) <= MATCH_TOLERANCE
+                and abs(old["time"] - end) <= MATCH_TOLERANCE
+            ]
+            if not matches and not any(_overlap(row, old) for old in saved):
+                extra.append(row)
+                continue
+            if len(matches) != 1 or matches[0] in replacements:
+                skipped["overlap"] += 1
+                continue
+            i = matches[0]
+            old = saved[i]
+            if self.original_cooling.get(old["time"]) is not old:
+                skipped["live"] += 1
+            elif replacement := _replacement(old, row):
+                replacements[i] = replacement
+            else:
+                skipped["richer"] += 1
+
+        # A retained neighbour can invalidate a whole chain of shifted
+        # windows. Recorder windows are disjoint from each other by construction.
+        retained = [old for i, old in enumerate(saved) if i not in replacements]
+        while retained and replacements:
+            conflicts = [
+                i
+                for i, row in replacements.items()
+                if any(_overlap(row, old) for old in retained)
+            ]
+            retained = [saved[i] for i in conflicts]
+            for i in conflicts:
+                del replacements[i]
+                skipped["overlap"] += 1
+        updated = [replacements.get(i, old) for i, old in enumerate(saved)]
+        return self._commit(
+            current, "cooling", updated + extra, [*replacements.values(), *extra]
+        )
+
+    def _apply_heating(self, current, since):
+        """Match independent completed runs, or fill a fully observed gap."""
+        saved = current.history["heating"]
+        skipped = self.skipped["heating"]
+        updated = saved.copy()
+        applied = []
+        maintenance = 0
+        cutoff = min(
+            self.active if self.active is not None else float("inf"),
+            current.heating.cycle if current.heating else float("inf"),
+        )
+        for begin, end, row, from_idle in self.completed:
+            if begin <= since or end >= cutoff:
+                skipped["boundary"] += 1
+                continue
             overlaps = [
                 i
-                for i, old in enumerate(updated)
-                if old["time"] > start + 1 and _cooling_start(old) < end - 1
+                for i, old in enumerate(saved)
+                if begin < old["time"] and end >= old["started"]
             ]
-            if not overlaps:
+            if (
+                not overlaps
+                and from_idle
+                and row
+                and all(abs(begin - old["started"]) > MATCH_TOLERANCE for old in saved)
+            ):
                 updated.append(row)
-            elif len(overlaps) == 1:
-                i = overlaps[0]
-                old = updated[i]
-                if (
-                    self.original_cooling.get(old["time"]) is not old
-                    or abs(old["time"] - end) > 1
-                    or abs(_cooling_start(old) - start) > 1
-                    or (old.get("outdoor") is not None and row["outdoor"] is None)
-                    or ("forecast_error" in old and "forecast_error" not in row)
-                ):
-                    continue
-                updated[i] = row
-            else:
+                applied.append(row)
                 continue
-            applied.add(end)
+            if len(overlaps) != 1:
+                skipped["overlap"] += 1
+                continue
+            i = overlaps[0]
+            old = saved[i]
+            start = old["started"]
+            if start <= since:
+                skipped["boundary"] += 1
+            elif "durations" in old or self.originals.get(start) is not old:
+                skipped["live"] += 1
+            elif (
+                updated[i] is not old
+                or abs(begin - start) > MATCH_TOLERANCE
+                or not -MATCH_TOLERANCE <= end - old["time"] <= MAX_GAP
+            ):
+                skipped["overlap"] += 1
+            elif row is None and "net_error" not in old and "forecast_error" not in old:
+                updated[i] = None
+                maintenance += 1
+            elif row and (replacement := _replacement(old, row)):
+                updated[i] = replacement
+                applied.append(replacement)
+            else:
+                skipped["richer"] += 1
+        count = self._commit(current, "heating", [r for r in updated if r], applied)
+        return {"recalculated": count, "maintenance": maintenance}
 
-        updated.sort(key=lambda r: r["time"])
-        updated = updated[-MAX_RECORDS:]
+    def _commit(self, current, series, rows, applied):
+        saved = current.history[series]
+        updated = sorted(rows, key=lambda row: row["time"])[-MAX_RECORDS:]
         if updated != saved:
             if saved:
-                current.history["previous_cooling"] = [r.copy() for r in saved]
-            current.history["cooling"] = updated
-        return sum(row["time"] in applied for row in updated)
-
-    def _apply_heating(self, current, since, upgrade):
-        """Replace only unambiguous, fully covered cycles, never append duplicates."""
-        rows = current.history["heating"]
-        if not self.originals:
-            # Explicit recovery of an empty room. Leave the live tail untouched.
-            cutoff = rows[0]["started"] if rows else float("inf")
-            if current.heating:
-                cutoff = min(cutoff, current.heating.cycle)
-            if self.active is not None:
-                cutoff = min(cutoff, self.active)
-            past = [
-                row
-                for start, end, row, from_idle in self.completed
-                if from_idle and start > since and end < cutoff and row
-            ]
-            merged = (past + rows)[-MAX_RECORDS:]
-            current.history["heating"] = merged
-            return {"recalculated": len(merged) - len(rows), "maintenance": 0}
-
-        updated = []
-        recalculated = maintenance = 0
-        for i, old in enumerate(rows):
-            start = old["started"]
-            if (
-                start <= since
-                or start == self.active
-                or "durations" in old
-                or self.originals.get(start) is not old
-            ):
-                updated.append(old)
-                continue
-            # Recorder and the live callback can timestamp the same event a
-            # fraction of a second apart. Never join two separate cycles.
-            stop = rows[i + 1]["started"] if i + 1 < len(rows) else float("inf")
-            matches = [
-                row
-                for begin, end, row, _ in self.completed
-                if abs(begin - start) <= 1
-                and end < stop
-                and -1 <= end - old["time"] <= MAX_GAP
-            ]
-            if len(matches) != 1:
-                updated.append(old)
-            elif matches[0] is None:
-                maintenance += 1
-            else:
-                updated.append(matches[0])
-                recalculated += 1
-        if upgrade:
-            # Recover missing independent runs in addition to enriching the
-            # matched ones. Compare against original intervals, including live data.
-            for start, end, row, from_idle in self.completed:
-                if (
-                    row
-                    and from_idle
-                    and start > since
-                    and (self.active is None or end < self.active)
-                    and all(
-                        end < old["started"] - 1 or start > old["time"] + 1
-                        for old in rows
-                    )
-                ):
-                    updated.append(row)
-                    recalculated += 1
-            updated = sorted(updated, key=lambda r: r["started"])[-MAX_RECORDS:]
-        if updated != rows:
-            current.history["previous_heating"] = [row.copy() for row in rows]
-            current.history["heating"] = updated
-        return {"recalculated": recalculated, "maintenance": maintenance}
+                current.history["previous_" + series] = [r.copy() for r in saved]
+            current.history[series] = updated
+        kept = {id(row) for row in updated}
+        count = sum(id(row) in kept for row in applied)
+        if count < len(applied):
+            self.skipped[series]["capacity"] += len(applied) - count
+        return count
 
 
 def _replay_day(hass, config, specs, models, states, start, end):

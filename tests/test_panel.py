@@ -3440,13 +3440,29 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await page.screenshot(path=tmp_path / "diagnostics.png")
         # Live updates must not reset scroll or replace the drawer.
         model.last_recalculation.update(
-            recalculated=2, heating_found=3, cooling_recalculated=1, cooling_found=1
+            recalculated=2,
+            heating_found=3,
+            cooling_recalculated=1,
+            cooling_found=1,
+            heating_skipped={"overlap": 1},
         )
         manager.learning.changed()
         await expect(diagnostic.locator(".diagnostic-replay strong")).to_have_text(
             ["2 sur 3 retrouvés", "1 sur 1 retrouvée"]
         )
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text("7 sur 7")
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "Correspondance incertaine"
+        )
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "À 30 min (2)"
+        )
+        await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
+            "Arrivée à la consigne (2)"
+        )
+        await expect(diagnostic.locator(".thermal-heating")).not_to_contain_text(
+            "À 60 min"
+        )
         await page.keyboard.press("Escape")
         await expect(diagnostic).to_have_count(0)
         await expect(opened).to_have_count(0)
@@ -3707,7 +3723,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             "0,1001 °C"
         )
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
-            "seuil 29,16 %"
+            "Score de confiance"
         )
         await expect(reason).to_contain_text("Écart médian de 0,1001 °C")
         second.history["heating"] = [

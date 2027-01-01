@@ -106,34 +106,32 @@ def test_verified_forecasts_gradually_offset_dispersion():
         checks = [(0, error if i >= 18 - checked else None) for i in range(18)]
         return confidence(samples, 1, len(samples), checks)
 
-    # No extra credit from absent errors. Each additional check moves the
-    # limit by the same amount, with no further increase after ten.
     results = [quality(0.3245, n, 0.1) for n in range(4, 12)]
     assert results[0].error is None
-    assert [q.limit for q in results] == pytest.approx(
-        [0.25, 7 / 24, 8 / 24, 9 / 24, 10 / 24, 11 / 24, 0.50, 0.50]
+    # Regularity is 35.1%. Without verified forecasts it has a 60% weight,
+    # after ten checks it has a 10% weight. Prior and final scores are 61.06 and 93.51.
+    assert [q.score for q in results] == pytest.approx(
+        [0.6106 + (0.9351 - 0.6106) * min(i, 6) / 6 for i in range(8)], abs=1e-6
     )
-    assert [q.level for q in results] == ["low"] * 2 + ["medium"] * 6
-    assert quality(0.20, 7, 0.10).level == "medium"
-    assert quality(0.20, 9, 0.1001).level == "high"
-    assert quality(0.20, 10, 0.12).level == "medium"
-    assert quality(0.51, 10, 0).level == "low"
+    assert [q.level for q in results] == ["medium"] * 6 + ["high"] * 2
+    assert quality(0.6541, 4, 0).level == "low"
+    assert quality(0.6541, 10, 0.05).level == "high"
     assert quality(0.01, 10, 0.25).level == "medium"
     assert quality(0.01, 10, 0.2501).reason == "forecast_error"
 
 
 @pytest.mark.parametrize(
-    ("error", "limit", "reason"),
+    ("error", "score", "level"),
     [
-        (0.10, 0.50, None),
-        (0.1001, 0.4998333333, None),
-        (0.1049, 0.4918333333, None),
-        (0.175, 0.375, None),
-        (0.25, 0.25, "variable"),
-        (0.2501, 0.25, "forecast_error"),
+        (0.10, 0.9351, "high"),
+        (0.1001, 0.93482, "high"),
+        (0.1036, 0.92502, "high"),
+        (0.175, 0.7251, "medium"),
+        (0.25, 0.5151, "medium"),
+        (0.2501, 0.51482, "low"),
     ],
 )
-def test_heating_and_cooling_use_the_same_accuracy_after_restart(error, limit, reason):
+def test_heating_and_cooling_use_the_same_accuracy_after_restart(error, score, level):
     # Known median rates of 1 °C/h and 0.03/h with 32.45% relative scatter.
     # Use full-precision samples so probe rounding does not affect the test.
     heating, cooling, peaks = [], [], []
@@ -163,14 +161,14 @@ def test_heating_and_cooling_use_the_same_accuracy_after_restart(error, limit, r
 
     room = RoomModel(dict(heating=heating, cooling=cooling, peaks=peaks))
     data = room.summary()
-    allowed = reason is None
+    allowed = level != "low"
     for mode in ("heating", "cooling"):
         q = data["diagnostics"][mode]
         assert q["spread"] == pytest.approx(0.3245)
         assert q["checked"] == 10 and q["error"] == error
-        assert q["level"] == ("medium" if allowed else "low")
-        assert q["limit"] == pytest.approx(limit)
-        assert q["reason"] == reason
+        assert q["level"] == level
+        assert q["score"] == pytest.approx(score)
+        assert q["reason"] == (None if allowed else "forecast_error")
     assert data["ready"] is allowed
     assert room.predict(Reading(19 * DAY, 18, 19, False)) == (60 if allowed else None)
     point = Reading(19 * DAY, 20.9, 21, True, 1)
@@ -255,7 +253,7 @@ def test_weather_errors_and_fallback_are_separate_and_optional_on_restore():
     restored.observe(Reading(13 * DAY, 18, 21, True, 5))
     data = restored.summary()
     assert data["count"] == 12 and data["confidence_checks"] == 6
-    assert data["confidence_error"] == 0.15 and data["heating_confidence"] == "medium"
+    assert data["confidence_error"] == 0.15 and data["heating_confidence"] == "high"
     restored.observe(Reading(13 * DAY + MINUTE, 18, 21, True))
     data = restored.summary()
     assert (
@@ -291,7 +289,7 @@ def test_cooling_accuracy_is_independent_of_heat_and_requires_outdoor():
             room.observe(Reading(day * DAY + minute * MINUTE, air, 17, False, 5))
         if day == 14:
             data = room.summary()
-            assert data["cooling_confidence"] == "medium"
+            assert data["cooling_confidence"] == "high"
             assert data["confidence_checks"] == 10 and data["confidence_error"] == 0.1
     data = room.summary()
     assert data["heating_confidence"] is None
@@ -305,7 +303,7 @@ def test_cooling_accuracy_is_independent_of_heat_and_requires_outdoor():
     assert details["cooling"]["reason"] == "no_outdoor"
     assert details["cooling"]["checked"] == 10
     assert details["cooling"]["error"] == data["confidence_error"]
-    assert details["cooling"]["limit"] == 0.25
+    assert details["cooling"]["score"] < 0.50
     assert details["cooling"]["usable"] == 20
 
 
@@ -539,3 +537,75 @@ def test_stale_wall_sample_cannot_confirm_a_thermal_arrival():
         )
     assert log.observe(stamp + MINUTE, status, Reading(stamp + MINUTE, 20, 20, False))
     assert log.rows[-1].arrival == DAY + 10 * MINUTE
+
+
+def test_slow_irregular_cooling_can_be_accurate():
+    room = RoomModel()
+    for day, drop in enumerate([0.01, 0.06, 0.11] * 6):
+        for minute in (0, 30, 60, 90):
+            air = 20 - drop * max(0, minute - 30) / 60
+            room.observe(Reading(day * DAY + minute * MINUTE, air, 17, False, 5))
+    quality = room.summary()["diagnostics"]["cooling"]
+    assert quality["spread"] == pytest.approx(0.7504, abs=0.0001)
+    assert quality["error"] == 0.05 and quality["checked"] == 10
+    assert quality["score"] == 0.90 and quality["level"] == "high"
+
+
+def test_frozen_heating_projection_and_first_crossing_are_interpolated():
+    room = RoomModel()
+    for day in range(5):
+        room.observe(Reading(day * DAY, 18, 21, True))
+        room.observe(Reading(day * DAY + 30 * MINUTE, 18.5, 21, False))
+    # Frozen rate of 1 °C/h. Measure 0.8 °C/h instead, with no report at
+    # either horizon. The new cycle dominates any refit after it starts.
+    for minute in (0, 20, 40, 70, 80, 90):
+        room.observe(
+            Reading(120 * DAY + minute * MINUTE, 18 + minute / 75, 19, minute < 90)
+        )
+    for model in (room, RoomModel(room.history)):
+        q = model.summary()["diagnostics"]["heating"]
+        assert q["error_30"] == {"median": 0.1, "count": 1}
+        assert q["error_60"] == {"median": 0.2, "count": 1}
+        assert q["arrival_error"] == {"median": 15, "count": 1}
+        assert q["checked"] == 1
+
+
+def test_cooling_forecast_tracks_arrival_beyond_first_hour():
+    # The measured room loses 0.5 °C per hour. Predicted hourly decay
+    # from 20 °C outdoors at 5 °C is 1 °C in the first hour.
+    room = RoomModel(
+        {"cooling": [dict(time=i * DAY, air=20, outdoor=5, rate=1) for i in range(5)]}
+    )
+    for minute in (0, 15, 45, 80, 100, 125):
+        room.observe(
+            Reading(6 * DAY + minute * MINUTE, 20 - minute / 120, 19, minute == 125, 5)
+        )
+    q = RoomModel(room.history).summary()["diagnostics"]["cooling"]
+    assert q["error_30"]["median"] == pytest.approx(
+        abs(5 + (14 * 15) ** 0.5 - 19.75), abs=0.0001
+    )
+    assert q["error_60"] == {"median": 0.5, "count": 1}
+    assert q["arrival_error"] == {"median": 60, "count": 1}
+
+
+@pytest.mark.parametrize("interrupt", ["target", "gap", "sources", "pause"])
+def test_no_extrapolation_past_interruption(interrupt):
+    room = RoomModel()
+    for day in range(5):
+        room.observe(Reading(day * DAY, 18, 21, True))
+        room.observe(Reading(day * DAY + 30 * MINUTE, 18.5, 21, False))
+    start = 6 * DAY
+    room.observe(Reading(start, 18, 19, True))
+    room.observe(Reading(start + 10 * MINUTE, 18.5, 19, True))
+    if interrupt == "pause":
+        room.interrupt()
+    room.observe(
+        Reading(
+            start + (56 if interrupt == "gap" else 40) * MINUTE,
+            19.2,
+            20 if interrupt == "target" else 19,
+            False,
+            sources=("other",) if interrupt == "sources" else (),
+        )
+    )
+    assert "heating_checks" not in room.history
