@@ -131,12 +131,8 @@ const css = `
 .confidence-bars i:last-child{height:15px}
 .confidence-bars.low i:not(:first-child),.confidence-bars.medium i:last-child{background:var(--divider-color)}
 .learning-list{--column:clamp(54px,17cqi,76px);--mdc-icon-size:18px}
-.learning-list h3{margin:4px 0 12px;font-size:14px;font-weight:500}
-.confidence-key,.confidence-key>span,.confidence-columns,.confidence-scores{display:flex;align-items:center}
-.confidence-key,.confidence-columns,.learning-list .muted{color:var(--secondary-text-color);font-size:12px;line-height:1.45}
-.confidence-key{justify-content:space-between;flex-wrap:wrap;gap:7px;margin-bottom:15px}
-.confidence-key>span{gap:5px}
-.confidence-key>span:not(:last-child){text-transform:capitalize}
+.confidence-columns,.confidence-scores{display:flex;align-items:center}
+.confidence-columns,.learning-list .muted{color:var(--secondary-text-color);font-size:12px;line-height:1.45}
 .confidence-columns{padding-inline-end:18px}
 .confidence-columns span:first-child{margin-inline-end:auto}
 .confidence-columns span:not(:first-child),.confidence-scores .confidence-bars{width:var(--column);text-align:center}
@@ -146,7 +142,6 @@ const css = `
 .learning-list .muted{padding-top:12px;border-top:1px solid var(--divider-color)}
 @container(max-width:330px){
  .learning-list .room-symbol{display:none}
- .confidence-key{font-size:11px}
 }
 .learning-list button+button{border-top:1px solid var(--divider-color)}
 .learning-list .learning-state{display:flex;align-items:center;gap:5px;font-size:13px;margin-top:3px;--mdc-icon-size:16px;color:var(--secondary-text-color)}
@@ -1252,9 +1247,6 @@ function showHeating(panel, host, signal, ui) {
   const buffers = new Map();
   const total = el("strong", "", "Chargement…");
   const list = el("div", "learning-list",
-    el("h3", "", "Confiance par pièce"),
-    el("div", "confidence-key", ...["low", "medium", "high", null].map(level =>
-      el("span", "", confidenceBars(el, level), level ? ui.confidence[level] : "Sans mesure"))),
     el("div", "confidence-columns", el("span", "", "Apprentissage"),
       el("span", "", "Chauffe"), el("span", "", "Au repos")));
   const inspect = inspector(panel, ui, signal, "Apprentissage thermique", list);
