@@ -1518,7 +1518,13 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
     hass.states.async_set(
         climate,
         "heat",
-        dict(temperature=18, current_temperature=19, current_humidity=50),
+        dict(
+            temperature=18,
+            current_temperature=19,
+            current_humidity=50,
+            hvac_modes=["heat", "off"],
+            supported_features=1,
+        ),
     )
     for key in ("first", "second"):
         probe = registry.async_get_or_create(
@@ -1532,6 +1538,21 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         "device_class": "temperature",
         "unit_of_measurement": "°C",
     }
+    hass.states.async_set(
+        "sensor.table", "19.5", {**air, "friendly_name": "Sonde table"}
+    )
+    received = []
+
+    async def external(call):
+        received.append((call.data["entity_id"], call.data["value"]))
+
+    hass.services.async_register("number", "set_value", external)
+    for side in ("gauche", "droite"):
+        hass.states.async_set(
+            "number." + side,
+            "18",
+            {**air, "friendly_name": "Vanne " + side, "step": 0.1},
+        )
     hass.states.async_set("sensor.wall", "20.5", air)
     hass.states.async_set(
         "sensor.wet",
@@ -1566,7 +1587,7 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         await expect(wet).to_be_disabled()
         await detail.get_by_role("button", name="Réglages").click()
         await panel.get_by_role("button", name="Mesures").click()
-        pickers = panel.locator(".drawer ha-entity-picker")
+        pickers = panel.locator(".drawer ha-entity-picker:visible")
         await expect(pickers).to_have_count(2)
         warning = panel.get_by_text("repartira de zéro", exact=False)
         await expect(warning).to_be_hidden()
@@ -1620,6 +1641,51 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         await expect(wet).to_have_text("65 %")
         assert "temperature_sensor" not in manager.config["rooms"][0]
         assert manager.config["rooms"][0]["humidity_sensor"] == "sensor.wet"
+        assert not received
+        await detail.get_by_role("button", name="Réglages").click()
+        await panel.get_by_role("button", name="Mesures").click()
+        drawer = panel.locator(".drawer")
+        selectors = drawer.locator("ha-entities-picker")
+
+        async def select_two(group, labels):
+            pickers = group.locator("ha-entity-picker")
+            for i, label in enumerate(labels):
+                add = pickers.last
+                if i:
+                    await add.get_by_role("button", name="Ajouter une entité").click()
+                    if width < 600:
+                        await expect(
+                            add.locator("ha-bottom-sheet dialog.open:not(.show)")
+                        ).to_be_visible()
+                    await (
+                        add.get_by_role("option").get_by_text(label, exact=True).click()
+                    )
+                else:
+                    await select_entity(add, label, mobile=width < 600)
+                await expect(pickers).to_have_count(i + 2)
+                await expect(add.get_by_role("option").first).to_be_hidden()
+                await expect(add.locator("ha-bottom-sheet dialog[open]")).to_be_hidden()
+
+        await select_two(selectors.first, ["Sonde murale", "Sonde table"])
+        await drawer.get_by_role("spinbutton", name="Âge maximal").fill("90")
+        await drawer.locator("ha-switch").click()
+        await select_two(selectors.last, ["Vanne gauche", "Vanne droite"])
+        await fits(panel)
+        await panel.get_by_role("button", name="Valider", exact=True).click()
+        assert not received
+        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
+        await panel.locator('nav a[href="/climate-manager/overview"]').click()
+        await expect(measured).to_have_text("20,5 °C")
+        assert manager.config["rooms"][0]["temperature_max_age"] == 90
+        assert sorted(received) == [("number.droite", 20.5), ("number.gauche", 20.5)]
+        hass.states.async_set("sensor.table", "unavailable", air)
+        await expect(measured).to_have_text("21,5 °C")
+        hass.states.async_set("sensor.wall", "unknown", air)
+        await expect(measured).to_have_text("—")
+        await expect(card.locator(".reason")).to_contain_text("Sonde indisponible")
+        await open_room(panel, card)
+        await expect(detail.get_by_text("Aucune température valide.")).to_be_visible()
         assert calls.empty()
         await browser.close()
 

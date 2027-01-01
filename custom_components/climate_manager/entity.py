@@ -132,3 +132,16 @@ class ManagerEntity(Entity):
                 yield ctrl
             except (ValueError, OSError) as exc:
                 raise HomeAssistantError(str(exc)) from exc
+
+
+class MeasurementEntity(ManagerEntity):
+    """Update room measurements without refreshing the entire decision panel."""
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, f"{DOMAIN}_measurement_{self.key}", self.refresh
+            )
+        )
+        self.refresh()

@@ -33,9 +33,10 @@ const pilotState = (status) => {
   if (!status.enabled) return sources.disabled;
   return status.manual ? "Pilotage manuel" : "Pilotage actif";
 };
+const probes = (room) => room.temperature_sensors ?? (room.temperature_sensor ? [room.temperature_sensor] : []);
 // Same identity as learning._identity. Display names and contact order are cosmetic.
 const learningKey = (room) => JSON.stringify([
-  room.climate, room.temperature_sensor || "", [...(room.contacts || [])].sort(),
+  room.climate, [...probes(room)].sort(), [...(room.contacts || [])].sort(),
 ]);
 const resetWarning = "L’apprentissage de cette pièce repartira de zéro à l’enregistrement.";
 const heatingProfile = (name, temperature) => ({ name, temperature, tolerance: 0 });
@@ -1461,7 +1462,7 @@ class ClimateManagerPanel extends HTMLElement {
       // thermostat updates, but rebuild it if the visible entities change.
       const keepChart = !this.admin && this.tab === 2 && update.revision === this.revision &&
         update.rooms.length === this.config.rooms.length && update.rooms.every((room, i) =>
-          ["id", "climate", "temperature_sensor", "humidity_sensor", "decision_sensor"]
+          ["id", "climate", "temperature_sensor", "ambient_sensor", "humidity_sensor", "decision_sensor"]
             .every((key) => room[key] === this.config.rooms[i][key]));
       this.load(update);
       if (!keepChart) this.render();
@@ -1973,7 +1974,17 @@ class ClimateManagerPanel extends HTMLElement {
       );
       return matches?.length === 1 ? matches[0] : null;
     };
-    return { temperature: select("temperature"), humidity: includeHumidity ? select("humidity") : null };
+    const external = !!room.ambient_sensor || probes(room).length > 0;
+    const info = this.analysisInfo?.[room.id];
+    // Newly saved entities can reach the HA state stream after the save reply.
+    const find = (key) => Object.values(this.ha.states).find(
+      (s) => s.attributes[key] === room.id && this.ha.entities?.[s.entity_id]?.platform === "climate_manager",
+    )?.entity_id;
+    const temperature = external
+      ? room.ambient_sensor || info?.ambient_sensor || (this.admin ? find("ambient_room") : room.temperature_sensor)
+      : select("temperature");
+    const fault = external && this.admin ? info?.measurement_fault || find("measurement_room") : null;
+    return { temperature, fault, external, humidity: includeHumidity ? select("humidity") : null };
   }
   clearAdjustment(id) {
     clearTimeout(this.adjustments.get(id)?.timer);
@@ -2165,10 +2176,11 @@ class ClimateManagerPanel extends HTMLElement {
       }
       reason.title = (issue || caption) + " · " + r.name;
     };
-    this.watchRoom(r, s, setpoint, views, (available, mismatch) => {
+    this.watchRoom(r, s, setpoint, views, (available, mismatch, issue) => {
       if (!available) return status("Vanne hors ligne", "wifi-off", "fault");
       if (this.adjustmentErrors.has(r.id)) return status("Échec de commande", "alert-outline", "fault");
       if (s.fault) return status("Défaut de pilotage", "alert-outline", "fault");
+      if (issue) return status(issue, "thermometer-alert", "fault");
       if (!mismatch || contact || until) return status("");
       if (this.adjustments.has(r.id)) return status("En attente", "clock-outline", "warning");
       status("Écart de consigne", "alert-outline", "warning");
@@ -2209,7 +2221,7 @@ class ClimateManagerPanel extends HTMLElement {
     const update = (previous) => {
       const next = this.measurementSensors(r, includeHumidity);
       if (previous && next.temperature === sensors.temperature && next.humidity === sensors.humidity &&
-          [r.climate, next.temperature, next.humidity].every((id) => !id || this.ha.states[id] === previous.states[id]))
+          next.fault === sensors.fault && [r.climate, next.temperature, next.humidity, next.fault].every((id) => !id || this.ha.states[id] === previous.states[id]))
         return;
       sensors = next;
       const device = this.ha.states[r.climate];
@@ -2217,16 +2229,30 @@ class ClimateManagerPanel extends HTMLElement {
       const heat = heatingAction(device?.state, device?.attributes.hvac_action);
       const probe = this.ha.states[sensors.temperature];
       const degrees = sensorTemperature(probe?.state, probe?.attributes);
-      const temperature = degrees ?? (available ? device.attributes.current_temperature : null);
+      const temperature = degrees ?? (!sensors.external && available ? device.attributes.current_temperature : null);
+      const diagnostics = this.ha.states[sensors.fault]?.attributes;
+      const valves = Object.entries(diagnostics?.valve_errors || {});
+      const issue = sensors.external && degrees === null ? "Sonde indisponible" : valves.length ? "Échec de transmission" : "";
+      const messages = [
+        ...(sensors.external && degrees === null ? ["Aucune température valide."] : []),
+        ...Object.entries(diagnostics?.excluded_sensors || {}).concat(valves).map(
+          ([id, reason]) => (this.ha.states[id]?.attributes.friendly_name || id) + " · " + reason,
+        ),
+      ];
       const focused = this.shadowRoot.activeElement;
-      for (const { control, measured, air, wet, percent, mark, activity, valve, wave } of views) {
+      for (const { control, measured, air, wet, percent, mark, activity, valve, wave, diagnostic } of views) {
         const displayed = control.refresh?.() ?? setpoint;
         const mismatch = available && s.actual != null && displayed != null && s.actual !== displayed;
         if (valve) valve.hidden = !mismatch;
-        else updateStatus(available, mismatch);
+        else updateStatus(available, mismatch, issue);
+        if (diagnostic) {
+          diagnostic.hidden = !messages.length;
+          diagnostic.alertType = issue ? "error" : "warning";
+          diagnostic.replaceChildren(...messages.map((text) => el("div", "", text)));
+        }
         // Only independent probes have their own HA dialog.
         measured.textContent = temp(typeof temperature === "number" ? Math.round(temperature * 10) / 10 : null);
-        linkReading(air, "Température mesurée", degrees === null ? null : sensors.temperature);
+        linkReading(air, "Température mesurée", degrees === null ? null : r.temperature_sensor || sensors.temperature);
         if (wet) {
           const percentValue = humidity(this.ha.states[sensors.humidity]?.state);
           const rh = percentValue ?? (available ? humidity(device.attributes.current_humidity) : null);
@@ -2342,6 +2368,11 @@ class ClimateManagerPanel extends HTMLElement {
     view.activity = el("div", "activity");
     const body = el("div", "room-body", this.roomMeasurements(r, view, dialog));
     if (s.fault && s.error) body.append(alertBox(s.error));
+    if (r.ambient_sensor || probes(r).length) {
+      view.diagnostic = alertBox("");
+      view.diagnostic.style.overflowWrap = "anywhere";
+      body.append(view.diagnostic);
+    }
     if (this.adjustmentErrors.has(r.id)) {
       const modeLabel = s.manual ? "Manuel" : "Auto";
       const error = alertBox(this.adjustmentErrors.get(r.id) +
@@ -2760,6 +2791,7 @@ class ClimateManagerPanel extends HTMLElement {
     const update = (values) => {
       const draft = { ...room };
       for (const { name } of fields) draft[name] = values[name];
+      if ("temperature_sensors" in draft) delete draft.temperature_sensor;
       warning.hidden = !this.resetsLearning(draft);
     };
     update(data);
@@ -2853,24 +2885,71 @@ class ClimateManagerPanel extends HTMLElement {
     );
   }
   measurements(r) {
-    const fields = [
-      sensorField("temperature_sensor", "Capteur de température"),
-      sensorField("humidity_sensor", "Capteur d’humidité", "humidity"),
-    ];
-    let draft = {};
-    for (const { name } of fields) if (r[name]) draft[name] = r[name];
+    const excluded = Object.keys(this.ha.entities || {}).filter((id) =>
+      this.ha.entities[id].platform === "climate_manager");
+    const sensors = sensorField("temperature_sensors", "Sondes de température");
+    Object.assign(sensors.selector.entity, { multiple: true, exclude_entities: excluded });
+    const outputs = entityField("temperature_outputs", "Entrées de température externe", "number", true);
+    outputs.selector.entity.exclude_entities = excluded;
+    let ids = [...probes(r)], humiditySensor = r.humidity_sensor;
+    let age = r.temperature_max_age ?? 60, send = !!r.send_temperature;
+    let valves = [...(r.temperature_outputs || [])];
     this.openDetail(
       "Mesures",
-      () => [
-        this.learningForm(r, fields, { ...draft }, (data) => { draft = data; }),
-        note("Laissez vide pour détecter une sonde unique sur l’appareil du thermostat."),
-      ],
       () => {
-        for (const { name } of fields) {
-          if (draft[name]) r[name] = draft[name];
-          else delete r[name];
-        }
+        const maximum = field("Âge maximal des mesures (min)", age, (v) => (age = v), {
+          type: "number", min: 1, max: 1440, step: 1, required: true,
+        });
+        const help = note("Sans sélection, la carte recherche une sonde sur le thermostat.");
+        const average = note("La pièce utilise la moyenne des sondes disponibles et à jour.");
+        const sync = () => {
+          help.hidden = !!ids.length;
+          maximum.hidden = average.hidden = !help.hidden;
+        };
+        sync();
+        const targets = el("div", "learning-form",
+          note("Activez la source externe sur chaque vanne. Sélectionnez uniquement les entrées en °C destinées à la mesure ambiante."),
+          this.form([outputs], { temperature_outputs: valves }, (data) => {
+            valves = data.temperature_outputs || [];
+          }),
+          note("Envoi à chaque changement et toutes les 30 min. Sans mesure valide, les envois s’arrêtent."),
+        );
+        targets.hidden = !send;
+        return [
+          this.learningForm(r, [sensors], { temperature_sensors: ids }, (data) => {
+            ids = data.temperature_sensors || [];
+            sync();
+          }),
+          help, average, maximum,
+          this.selector("Transmettre la température aux vannes", { boolean: {} }, send, (value) => {
+            send = value;
+            targets.hidden = !send;
+          }),
+          targets,
+          this.form([sensorField("humidity_sensor", "Capteur d’humidité", "humidity")],
+            { humidity_sensor: humiditySensor }, (data) => { humiditySensor = data.humidity_sensor; }),
+        ];
       },
+      () => {
+        if (send && (!ids.length || !valves.length)) return "Choisissez au moins une sonde et une entrée de vanne.";
+        if (send && this.config.rooms.some((o) => o !== r && o.send_temperature &&
+            o.temperature_outputs.some((id) => valves.includes(id)))) return "Cette entrée de vanne appartient déjà à une pièce.";
+        if (ids.length && (!Number.isInteger(age) || age < 1 || age > 1440))
+          return "Indiquez un âge maximal de 1 à 1 440 minutes.";
+        if (ids.length === 1) r.temperature_sensor = ids[0];
+        else delete r.temperature_sensor;
+        if (ids.length > 1) r.temperature_sensors = ids;
+        else delete r.temperature_sensors;
+        if (ids.length && age !== 60) r.temperature_max_age = age;
+        else delete r.temperature_max_age;
+        if (humiditySensor) r.humidity_sensor = humiditySensor;
+        else delete r.humidity_sensor;
+        if (send) r.send_temperature = true;
+        else delete r.send_temperature;
+        if (valves.length) r.temperature_outputs = valves;
+        else delete r.temperature_outputs;
+      },
+      { expanded: true },
     );
   }
   openings(r) {
@@ -3811,7 +3890,10 @@ class ClimateManagerPanel extends HTMLElement {
             listEntry(symbol("mdi:tune-variant"), "Pilotage", device + " · " + anticipation, () => this.pilot(r)),
             listEntry(
               symbol("mdi:thermometer-water"), "Mesures",
-              [r.temperature_sensor, r.humidity_sensor].filter(Boolean).map(
+              probes(r).length > 1 || r.send_temperature
+                ? probes(r).length + (probes(r).length > 1 ? " sondes" : " sonde") +
+                  (r.send_temperature ? " · " + r.temperature_outputs.length + (r.temperature_outputs.length > 1 ? " vannes" : " vanne") : "")
+                : [r.temperature_sensor, r.humidity_sensor].filter(Boolean).map(
                 (id) => this.ha.states[id]?.attributes.friendly_name || id,
               ).join(" · ") || "Détection automatique",
               () => this.measurements(r),

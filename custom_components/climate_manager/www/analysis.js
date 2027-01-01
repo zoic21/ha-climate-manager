@@ -1195,7 +1195,7 @@ function projectSeries(history, { room, sensors, humidity, inputs, target, start
   const readings = new Map([...inputs].map((id) => [id, pointsFor(history, id, (s) => numeric(s.s))]));
   const air = sensors.temperature
     ? pointsFor(history, sensors.temperature, (s) => ui.sensorTemperature(s.s, s.a))
-    : pointsFor(history, room.climate, (s) => numeric(s.a?.current_temperature));
+    : sensors.external ? [] : pointsFor(history, room.climate, (s) => numeric(s.a?.current_temperature));
   const wet = humidity
     ? pointsFor(history, humidity, (s) => numeric(s.s))
     : pointsFor(history, room.climate, (s) => numeric(s.a?.current_humidity));

@@ -4,6 +4,7 @@ import re
 
 from .conditions import entity_id, require
 from .const import OUTDOOR
+from .measurements import MEASUREMENT_FIELDS, SINGLE_SENSORS, probes
 from .strategy import STRATEGIES
 
 ROOM = {
@@ -17,7 +18,6 @@ ROOM = {
     "plans",
     "rules",
 }
-MEASUREMENTS = {"temperature_sensor", "humidity_sensor"}
 
 
 def _name(value):
@@ -33,7 +33,7 @@ def _validate_room(room):
     require(
         isinstance(room, dict)
         and room.keys()
-        - MEASUREMENTS
+        - MEASUREMENT_FIELDS
         - {"preheat", "preheat_max", "prestop", "manual_duration"}
         == ROOM,
         "Champs de pièce manquants ou inconnus",
@@ -44,14 +44,40 @@ def _validate_room(room):
     )
     require(_name(room["name"]), "Nom de pièce invalide")
     require(entity_id(room["climate"], "climate"), "Thermostat invalide")
-    for key in MEASUREMENTS:
+    for key in SINGLE_SENSORS:
         require(
             room.get(key, "") == "" or entity_id(room[key], "sensor"),
             "Capteur de mesure invalide",
         )
     require(
-        not room.get("temperature_sensor")
-        or room["temperature_sensor"] != room.get("humidity_sensor"),
+        not ("temperature_sensors" in room and room.get("temperature_sensor")),
+        "Utilisez une seule liste de sondes de température",
+    )
+    sensors = _list(probes(room))
+    require(
+        all(entity_id(sensor, "sensor") for sensor in sensors)
+        and len(sensors) == len(set(sensors)),
+        "Sondes de température invalides ou dupliquées",
+    )
+    if "temperature_max_age" in room:
+        age = room["temperature_max_age"]
+        require(
+            type(age) is int and 1 <= age <= 1440,
+            "Âge maximal attendu de 1 à 1 440 minutes",
+        )
+    outputs = _list(room.get("temperature_outputs", []))
+    require(
+        all(entity_id(output, "number") for output in outputs)
+        and len(outputs) == len(set(outputs)),
+        "Entrées de température invalides ou dupliquées",
+    )
+    transmit = room.get("send_temperature", False)
+    require(
+        type(transmit) is bool and (not transmit or (sensors and outputs)),
+        "Sélectionnez au moins une sonde et une entrée de vanne",
+    )
+    require(
+        room.get("humidity_sensor") not in sensors,
         "Choisissez deux capteurs distincts pour la température et l’humidité",
     )
     duration = room.get("manual_duration", "next")
@@ -292,10 +318,16 @@ def validate(config):
         config.get(OUTDOOR, "") == "" or entity_id(config[OUTDOOR], "sensor"),
         "Capteur de température extérieure invalide",
     )
-    rooms, thermostats = {}, set()
+    rooms, thermostats, outputs = {}, set(), set()
     for index, room in enumerate(_list(config["rooms"]), 1):
         try:
             _validate_room(room)
+            if room.get("send_temperature"):
+                require(
+                    outputs.isdisjoint(room["temperature_outputs"]),
+                    "Cette entrée de vanne appartient déjà à une pièce",
+                )
+                outputs.update(room["temperature_outputs"])
             require(room["id"] not in rooms, "Identifiant déjà utilisé")
             require(
                 room["climate"] not in thermostats,

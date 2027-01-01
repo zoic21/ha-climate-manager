@@ -24,6 +24,7 @@ from homeassistant.util.hass_dict import HassKey
 from .conditions import MISSING, local_rules, number
 from .const import DOMAIN
 from .engine import CHECKS, Planner, control
+from .measurements import MEASUREMENT_FIELDS, probes
 from .strategy import Command, Decision, profile_style, setpoint
 
 _LOGGER = logging.getLogger(__name__)
@@ -177,6 +178,7 @@ class Controller:
                 and all(
                     planner.room.get(k) == old.room.get(k)
                     for k in (planner.room.keys() | old.room.keys())
+                    - MEASUREMENT_FIELDS
                     - {"name", "manual_duration", "rules", "profiles"}
                 )
             ):
@@ -370,6 +372,12 @@ class Controller:
             self.hass.async_create_task(self._refresh(key), eager_start=False)
 
     @callback
+    def ambient_changed(self, key):
+        """Check comfort during an early stop, including on sensor expiry."""
+        if self.status.get(key, {}).get("source") == "prestop":
+            self._queue(key)
+
+    @callback
     def _change(self, event):
         e = event.data["entity_id"]
         old, new = event.data["old_state"], event.data["new_state"]
@@ -381,13 +389,10 @@ class Controller:
                 # Coalescing refreshes must not lose an intervening outage.
                 planner.observe_contact(e, new, event.time_fired_timestamp)
             # Restore comfort on the next ambient reading during an early drop.
-            probe = planner.room.get("temperature_sensor")
             coasting = self.status.get(key, {}).get("source") == "prestop"
             watch_air = e in planner.conditions.entities or (
-                coasting and e == (probe or planner.room["climate"])
+                coasting and not probes(planner.room) and e == planner.room["climate"]
             )
-            if e == probe and not watch_air:
-                continue
             if e == planner.room["climate"]:
                 if (
                     before == after

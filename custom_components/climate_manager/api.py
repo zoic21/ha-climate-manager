@@ -16,8 +16,8 @@ from .config_yaml import MAX_BYTES, export_rule, export_yaml, preview, preview_r
 from .const import DOMAIN, OUTDOOR, device_key
 from .formats import API_VERSION
 from .learning import SIGNAL, learning_entities
+from .measurements import SINGLE_SENSORS, probes
 from .strategy import profile_style
-from .validation import MEASUREMENTS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,9 +90,17 @@ def _panel_state(manager, user, *, live=False):
         key = room["id"]
         card = {field: room[field] for field in ("id", "name", "climate", "strategy")}
         card["can_control"] = _can_control(manager, user, room)
-        for field in MEASUREMENTS:
+        for field in SINGLE_SENSORS:
             if (sensor := room.get(field)) and allowed(sensor, POLICY_READ):
                 card[field] = sensor
+        if (inputs := probes(room)) and all(
+            allowed(entity, POLICY_READ) for entity in inputs
+        ):
+            sensor = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{device_key(manager.entry_id, key)}:ambient"
+            )
+            if sensor and allowed(sensor, POLICY_READ):
+                card["ambient_sensor"] = sensor
         # The decision history can include the name of the opening sensor.
         contacts_visible = all(
             allowed(entity, POLICY_READ) for entity in room["contacts"]

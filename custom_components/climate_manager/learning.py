@@ -21,8 +21,10 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .conditions import MISSING, number
+from .conditions import MISSING
 from .const import DOMAIN, OUTDOOR, device_key
+from .measurements import degrees as _degrees
+from .measurements import measure, probes
 from .preheat import Comfort
 from .thermal import MAX_GAP, MAX_RECORDS, Reading, RoomModel
 
@@ -40,20 +42,6 @@ def learning_store(hass, entry_id):
     )
 
 
-def _degrees(value, unit=None):
-    try:
-        n = number(value)
-    except ValueError:
-        return None
-    if unit == "°F":
-        n = (n - 32) / 1.8
-    elif unit == "K":
-        n -= 273.15
-    elif unit not in (None, "°C"):
-        return None
-    return round(n, 3) if -90 <= n <= 150 else None
-
-
 def _sensor(get, entity):
     state = get(entity) if entity else None
     return (
@@ -64,9 +52,10 @@ def _sensor(get, entity):
 
 
 def _identity(room):
+    sensors = sorted(probes(room))
     return [
         room["climate"],
-        room.get("temperature_sensor") or "",
+        sensors if len(sensors) > 1 else next(iter(sensors), ""),
         sorted(room["contacts"]),
     ]
 
@@ -74,8 +63,7 @@ def _identity(room):
 def learning_entities(room):
     """Room-specific observations used by the thermal model."""
     yield room["climate"]
-    if room.get("temperature_sensor"):
-        yield room["temperature_sensor"]
+    yield from probes(room)
     yield from room["contacts"]
 
 
@@ -158,21 +146,20 @@ def _observe(model, room, config, get, stamp, decision, *, live=False):
 
 def _reading(room, config, get, stamp, target, live):
     climate = get(room["climate"])
-    probe = room.get("temperature_sensor")
-    source = get(probe) if probe else climate
     if not climate or climate.state in MISSING:
         return None, "Thermostat indisponible"
-    if not source:
-        return None, "Sonde d’ambiance indisponible"
-    air = (
-        _sensor(get, probe)
-        if probe
-        else _degrees(climate.attributes.get("current_temperature"))
-    )
-    reported = source.last_reported if live else source.last_updated
+    sources = ()
+    if sensors := probes(room):
+        measurement = measure(room, get, stamp, live=live)
+        air = measurement.value
+        reported = measurement.reported
+        sources = tuple(sorted(set(sensors) - measurement.excluded.keys()))
+    else:
+        air = _degrees(climate.attributes.get("current_temperature"))
+        reported = (climate.last_reported if live else climate.last_updated).timestamp()
     if air is None or not -20 <= air <= 60:
         return None, "Température ambiante indisponible"
-    if stamp - reported.timestamp() > MAX_GAP:
+    if stamp - reported > MAX_GAP:
         return None, "Température ambiante non actualisée depuis plus de 45 min"
     return Reading(
         stamp,
@@ -180,7 +167,8 @@ def _reading(room, config, get, stamp, target, live):
         target,
         _activity(climate),
         _sensor(get, config.get(OUTDOOR)),
-        min(stamp, reported.timestamp()),
+        min(stamp, reported),
+        sources,
     ), None
 
 
@@ -483,7 +471,8 @@ class Learning:
                         self.backfill[key] = "all"
                 if self.backfill.get(key) in ("heating", "all"):
                     self.loading.add(key)
-            for entity in learning_entities(room):
+            # RoomTemperature also samples on expiry and identical reports.
+            for entity in (room["climate"], *room["contacts"]):
                 watched[entity].add(key)
         self.config, self.rooms, self.models = config, rooms, models
         self.comfort = comfort
@@ -504,11 +493,7 @@ class Learning:
                 if entity.startswith("binary_sensor."):
                     reason = _contact_reason(state)
                 elif not state or state.state in MISSING:
-                    reason = (
-                        "Thermostat indisponible"
-                        if entity.startswith("climate.")
-                        else "Température ambiante indisponible"
-                    )
+                    reason = "Thermostat indisponible"
                 if reason:
                     dirty = False
                     for key in keys:

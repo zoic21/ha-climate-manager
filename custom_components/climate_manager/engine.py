@@ -204,8 +204,6 @@ class Planner:
             room["climate"],
             *room["contacts"],
         }
-        if room.get("prestop") and room.get("temperature_sensor"):
-            self.entities.add(room["temperature_sensor"])
 
     def explain(self):
         """Snapshot the inputs and native outcomes behind this decision."""

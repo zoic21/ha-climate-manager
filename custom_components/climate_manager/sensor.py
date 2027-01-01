@@ -2,10 +2,16 @@
 
 from datetime import datetime
 
-from homeassistant.components.sensor import DOMAIN, SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import (
+    DOMAIN,
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.const import UnitOfTemperature
 
-from .entity import ManagerEntity, setup_entities
+from .entity import ManagerEntity, MeasurementEntity, setup_entities
+from .measurements import probes
 
 TOTALS = {
     "active": "Pièces pilotées",
@@ -27,9 +33,26 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 def sensors(entry, room):
+    if room and probes(room):
+        yield AmbientTemperature(entry, room, "ambient", "Température ambiante")
     fields = FIELDS if room else TOTALS
     for field, name in fields.items():
         yield DecisionSensor(entry, room, field, name)
+
+
+class AmbientTemperature(MeasurementEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def read(self, ctrl, status):
+        temperature = self.manager.temperatures.get(self.key)
+        value = temperature.reading.value if temperature else None
+        self._attr_native_value = value
+        self._attr_available = value is not None
+        self._attr_extra_state_attributes = {"ambient_room": self.key}
+        return value
 
 
 class DecisionSensor(ManagerEntity, SensorEntity):

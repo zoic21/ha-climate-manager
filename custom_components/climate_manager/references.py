@@ -64,6 +64,12 @@ def _fields(config):
         for key, label in _FIELDS.items():
             if value := room.get(key):
                 fields[(*path, key)] = (f"{name} · {label}", value)
+        for key, label in (
+            ("temperature_sensors", "Température"),
+            ("temperature_outputs", "Vanne"),
+        ):
+            for pos, entity in enumerate(room.get(key, [])):
+                fields[(*path, key, pos)] = (f"{name} · {label} {pos + 1}", entity)
         for pos, contact in enumerate(room["contacts"]):
             fields[(*path, "contacts", pos)] = (
                 f"{name} · Ouverture {pos + 1}",
@@ -113,8 +119,14 @@ class References:
         for path, value in changes.items():
             if path not in fields:
                 raise ValueError("Unknown reference")
-            if path[-1] in (OUTDOOR, "temperature_sensor", "humidity_sensor"):
-                kind = "humidity" if path[-1] == "humidity_sensor" else "temperature"
+            field = path[-2] if isinstance(path[-1], int) else path[-1]
+            if field in (
+                OUTDOOR,
+                "temperature_sensor",
+                "temperature_sensors",
+                "humidity_sensor",
+            ):
+                kind = "humidity" if field == "humidity_sensor" else "temperature"
                 state = manager.hass.states.get(value)
                 if not state or state.attributes.get("device_class") != kind:
                     raise ValueError("Incompatible sensor")

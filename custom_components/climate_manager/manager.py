@@ -14,6 +14,7 @@ from .const import DOMAIN, OUTDOOR, device_key
 from .controller import Controller, finish_mutation
 from .engine import RETRIES
 from .formats import API_VERSION, STORAGE_VERSION, read_storage
+from .measurements import RoomTemperature, check_external, listen, probes
 from .strategy import STRATEGIES
 from .vacation import Trip
 from .validation import validate
@@ -177,6 +178,9 @@ class Manager:
         self._writes = asyncio.Lock()
         self._notification = None
         self._published = {}
+        self.temperatures = {}
+        self._measurement_listeners = []
+        self._enabled = None
         self._context = None
         self.active = False
         self.config = {"common_rules": [], "rooms": []}
@@ -249,6 +253,10 @@ class Manager:
         self._notification = None
         # Status objects are replaced on changes. Configuration and startup
         # transitions still require a full refresh even with identical targets.
+        if self._enabled != self.ctrl.enabled:
+            self._enabled = self.ctrl.enabled
+            for temperature in self.temperatures.values():
+                temperature.refresh()
         context = self.revision, self.ctrl.startup_until
         status = self.ctrl.status
         changed = None
@@ -279,6 +287,14 @@ class Manager:
                 key: {
                     "sensor": registry.async_get_entity_id(
                         "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:source"
+                    ),
+                    "ambient_sensor": registry.async_get_entity_id(
+                        "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:ambient"
+                    ),
+                    "measurement_fault": registry.async_get_entity_id(
+                        "binary_sensor",
+                        DOMAIN,
+                        f"{device_key(self.entry_id, key)}:measurement_fault",
                     ),
                     "target_sensor": registry.async_get_entity_id(
                         "sensor", DOMAIN, f"{device_key(self.entry_id, key)}:target"
@@ -347,7 +363,7 @@ class Manager:
             await self.ctrl.async_recalculate(room["id"])
         self.notify()
 
-    async def start(self, activating=()):
+    async def start(self, activating=(), previous=None):
         try:
             self.ctrl.learning = getattr(self, "learning", None)
             if self.ctrl.learning and self.ctrl.learning.config is not self.config:
@@ -360,10 +376,26 @@ class Manager:
             await self.ctrl.async_stop()
             raise
         self.active = True
+        self._enabled = self.ctrl.enabled
+        self.temperatures = {
+            room["id"]: RoomTemperature(
+                self, room, previous and previous.get(room["id"])
+            )
+            for room in self.config["rooms"]
+            if probes(room)
+        }
+        if self.temperatures:
+            self._measurement_listeners = listen(self.hass, self.temperatures.values())
         self.notify()
 
     async def stop(self):
         self.active = False
+        for cancel in self._measurement_listeners:
+            cancel()
+        self._measurement_listeners.clear()
+        for temperature in self.temperatures.values():
+            await temperature.stop()
+        self.temperatures = {}
         self._context = None
         self._published.clear()
         if self._notification is not None:
@@ -378,6 +410,9 @@ class Manager:
                 "Configuration modifiée ailleurs. Rechargez avant de reprendre."
             )
         validate(config)
+        for room in config["rooms"]:
+            if probes(room) or room.get("temperature_outputs"):
+                check_external(self.hass, room)
         if config == self.config:
             return
         if all(
@@ -408,6 +443,7 @@ class Manager:
         await finish_mutation(self._activate(candidate, old, kept, activating))
 
     async def _activate(self, candidate, old, kept, activating):
+        temperatures = self.temperatures
         await self.stop()
         previous = self.config, self.memory, self.revision
         stopped = self.ctrl
@@ -440,4 +476,4 @@ class Manager:
             await self.start()
             raise
         self.ctrl.inherit_holds(stopped, kept)
-        await self.start(activating)
+        await self.start(activating, temperatures)

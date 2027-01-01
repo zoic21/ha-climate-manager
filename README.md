@@ -184,9 +184,21 @@ Dans la fiche, la température ambiante et l’humidité figurent sous le nom de
 
 Toucher la température ou l’humidité ouvre la fiche native Home Assistant du capteur qui fournit la mesure. Toucher la consigne ouvre la fiche du thermostat, en **Auto** comme en **Manuel**, sans modifier le réglage.
 
-Dans **Réglages → Mesures**, choisir si besoin une sonde de température et une sonde d’humidité, puis valider et enregistrer. Laisser un champ vide pour détecter automatiquement le capteur de ce type sur l’appareil du thermostat. Cette détection exige un seul capteur correspondant. Les deux choix sont indépendants et ne changent aucune règle de chauffage. Un avertissement signale quand un changement de thermostat, de sonde de température ou de contacts d’ouverture remettra à zéro l’apprentissage de la pièce et le suivi de ses anticipations à l’enregistrement.
+Dans **Réglages → Mesures**, choisir une ou plusieurs sondes de température et, si besoin, un capteur d’humidité. Valider puis enregistrer. Sans sélection, la carte recherche un capteur unique du même type sur l’appareil du thermostat, puis utilise la mesure du thermostat si nécessaire. L’apprentissage sans sonde sélectionnée utilise la température du thermostat.
 
-Si le capteur est indisponible ou que la détection ne permet pas de trancher, la carte affiche la mesure du thermostat (`current_temperature` ou `current_humidity`) sans lien. Si aucune mesure n’est disponible, un tiret remplace la température et l’humidité disparaît.
+Avec des sondes de température sélectionnées, le capteur **Température ambiante** donne la moyenne des mesures valides, après conversion en °C. La carte, l’analyse, l’apprentissage et l’anticipation utilisent cette référence. Une sonde déjà configurée reste sélectionnée. L’ajout ou le retrait d’une sonde réinitialise l’apprentissage à l’enregistrement. Changer leur ordre ou activer la transmission conserve l’apprentissage.
+
+L’**âge maximal** vaut 60 minutes par défaut. Choisir une durée supérieure à l’intervalle habituel entre deux remontées. Une température identique reçue à nouveau reste à jour. Une sonde indisponible, inconnue, invalide ou trop ancienne sort du calcul jusqu’à sa prochaine mesure valide. La fiche de la pièce indique à l’administrateur les sondes exclues et la raison. Sans mesure valide, le capteur devient indisponible et la carte affiche un tiret.
+
+**Partager la température entre plusieurs vannes**
+
+1. Dans l’intégration de chaque vanne, activer la source externe. Repérer l’entité `number` qui reçoit la température ambiante en °C. Pour une Sonoff TRV-ZBT sous ZHA, chercher **External temperature sensor value**. Écarter les réglages de consigne, de calibration ou de protection antigel.
+2. Dans **Réglages → Mesures**, sélectionner les sondes puis activer **Transmettre la température aux vannes**. Cette option est désactivée par défaut. Choisir l’entrée de chaque vanne, puis valider et enregistrer.
+3. Vérifier les valeurs reçues et le capteur **Défaut de mesure**. Par exemple, trois sondes à 19, 20 et 21 °C donnent 20 °C aux deux radiateurs. Quand la première expire, la moyenne passe à 20,5 °C.
+
+Chaque vanne conserve sa régulation locale. Climate Manager arrondit la mesure au pas de chaque entrée et l’envoie à chaque changement utile, au démarrage, au retour de la vanne et toutes les 30 minutes. La transmission reste active en Manuel. Le pilotage global arrêté suspend les envois. Climate Manager ne modifie ni la source des vannes ni les consignes pour compenser la température.
+
+Sans mesure valide, les envois et les rappels cessent. Le retour éventuel à une sonde interne dépend du firmware de chaque vanne. Dès qu’une mesure valide revient, Climate Manager la transmet même si sa valeur est inchangée. Un échec sur une vanne laisse les autres fonctionner et déclenche une nouvelle tentative après une minute.
 
 Toucher l’icône de la pièce change son mode de pilotage. Le badge à gauche affiche des flèches vertes en **Auto** et une main ambrée en **Manuel**. En **Manuel**, le temps restant apparaît à côté du libellé si une durée est définie. Lorsque le planning détermine le profil, son heure de fin apparaît dans la fiche de la pièce et, sur grand écran, sur la tuile.
 
@@ -258,6 +270,8 @@ Dans **Paramètres → Appareils et services → Climate Manager**, l’appareil
 
 | Appareil de la pièce | Type | Rôle |
 |---|---|---|
+| Température ambiante | `sensor` | Moyenne des sondes sélectionnées en °C. Disponible si au moins une mesure est valide. |
+| Défaut de mesure | `binary_sensor` | Attributs `excluded_sensors` et `valve_errors` par entité. Le code `error_code` vaut `no_valid_temperature` ou `temperature_sync_failed` en cas de défaut. |
 | Consigne calculée | `sensor` | Cible en °C. Sans cible numérique, le capteur vaut `unknown`. |
 | Profil actif | `sensor` | Clé stable du profil et nom dans l’attribut `profile_name`, `fixed` pour une valeur fixe ou `off` pour un arrêt sur ouverture. |
 | Origine de la consigne | `sensor` | Origine de la décision et détails utilisés dans Analyse, dont `target`, `actual` et `error_code`. |
@@ -312,7 +326,7 @@ Le graphique superpose la température mesurée et la consigne. En **Auto**, la 
 
 Les traits orange et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Les points gris indiquent le repos et les hachures une période sans données. La hauteur des traits est décorative. Leur espacement dépend de la largeur du graphique. Le cumul conserve les durées exactes, même pour les interruptions trop courtes pour être visibles. Toucher **Humidité** pour afficher sa courbe sous la température, avec sa propre échelle en pourcentage.
 
-Les graphiques utilisent en priorité les capteurs choisis dans **Mesures** ou détectés sur le même appareil. Sans capteur dédié, la température provient du thermostat et l’humidité de l’unique sonde d’humidité liée aux conditions de la pièce ou de `current_humidity`. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
+Avec des sondes sélectionnées, conserver **Température ambiante** dans Recorder pour afficher sa courbe. Sinon, les graphiques utilisent les capteurs détectés sur le même appareil. Sans capteur dédié, la température provient du thermostat et l’humidité de l’unique sonde d’humidité liée aux conditions de la pièce ou de `current_humidity`. Les séries indisponibles sont masquées. Toucher une légende pour masquer ou retrouver une courbe.
 
 L’historique suit le fuseau, les exclusions et la durée de conservation de Home Assistant. Pour retrouver les décisions, conserver dans **Recorder** le capteur **Origine de la consigne**, le thermostat et les sondes utiles, avec **Historique** activé. Si la définition des règles ou des variantes a changé, le panneau conserve les informations enregistrées sans leur appliquer les nouvelles conditions.
 
@@ -350,7 +364,7 @@ Pour chaque tranche sans mesure, Climate Manager utilise la vitesse médiane de 
 
 **Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Au premier chargement, Climate Manager peut reconstituer les sept derniers jours à partir de Recorder. Si une chauffe déjà mesurée est encore active à la reprise dans les 45 minutes, elle compte pour un seul cycle. La période sans observations est exclue du calcul.
 
-**Recalcul de la chauffe.** Climate Manager peut relire les sept derniers jours en arrière-plan pour la pièce sélectionnée. Dans **Analyse**, sélectionnez la pièce et choisissez **Recalculer** en bas de la carte **Apprentissage thermique**. Les boutons **Recalculer** et **Réinitialiser** restent visibles même lorsque les trois sections sont repliées. Recorder doit conserver le thermostat, le capteur **Origine de la consigne**, la sonde de température et les contacts éventuels.
+**Recalcul de la chauffe.** Climate Manager peut relire les sept derniers jours en arrière-plan pour la pièce sélectionnée. Dans **Analyse**, sélectionnez la pièce et choisissez **Recalculer** en bas de la carte **Apprentissage thermique**. Les boutons **Recalculer** et **Réinitialiser** restent visibles même lorsque les trois sections sont repliées. Recorder doit conserver le thermostat, le capteur **Origine de la consigne**, les sondes de température et les contacts éventuels.
 
 Seuls les cycles terminés que l’historique permet d’identifier sont recalculés. Les maintiens seuls sortent du calcul. Les cycles plus anciens, incomplets ou en cours restent inchangés, tout comme le refroidissement, l’inertie et le suivi de l’anticipation. Climate Manager garde une copie locale de la série de chauffe avant le dernier remplacement.
 

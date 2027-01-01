@@ -30,6 +30,7 @@ class Reading:
     heating: bool | None
     outdoor: float | None = None
     air_time: float | None = None
+    sources: tuple[str, ...] = ()
 
     @property
     def observed(self):
@@ -42,7 +43,8 @@ class Reading:
     def follows(self, previous):
         """Frequent valve events cannot fill a gap in wall sensor reports."""
         return (
-            0 <= self.time - previous.time <= MAX_GAP
+            self.sources == previous.sources
+            and 0 <= self.time - previous.time <= MAX_GAP
             and 0 <= self.observed - previous.observed <= MAX_GAP
         )
 
