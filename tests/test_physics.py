@@ -80,6 +80,26 @@ def test_full_output_balance_uses_current_weather_and_keeps_negative_net_rates(
     assert data["confidence_reason"] is None
 
 
+def test_learning_confidence_distinguishes_heat_rest_and_missing_samples():
+    room = RoomModel()
+    compact = room.summary(compact=True)
+    assert compact["heating_confidence"] is compact["cooling_confidence"] is None
+    room = train()
+    compact = room.summary(compact=True)
+    assert compact["heating_confidence"] == compact["cooling_confidence"] == "high"
+    room.observe(Reading(13 * DAY, 20, 19, False, 5))
+    assert room.summary()["current"]["confidence"] == compact["cooling_confidence"]
+    room.observe(Reading(13 * DAY + MINUTE, 20, 19, False))
+    compact = room.summary(compact=True)
+    assert compact["cooling_confidence"] == "low"
+    assert room.summary()["current"]["confidence"] == compact["cooling_confidence"]
+    # Without the outdoor correction the same 12 net speeds have ~14% spread.
+    assert compact["heating_confidence"] == "medium"
+    room.observe(Reading(13 * DAY + 2 * MINUTE, 20, 19, False, 5))
+    assert room.summary(compact=True)["heating_confidence"] == "high"
+    assert room.summary(compact=True)["cooling_confidence"] == "high"
+
+
 def test_missing_context_does_not_invent_zero_losses_or_deduct_them_twice():
     room = train(tau=0)
     room.observe(Reading(13 * DAY, 20, 19, False))

@@ -69,7 +69,7 @@ La réponse contient une courbe par départ, dans le même ordre. Une courbe don
 
 L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `room_id` limite le résultat à une pièce. L’objet est vide pour une pièce inconnue. Sans filtre, les clés sont les identifiants de toutes les pièces. Les températures sont en °C, les vitesses en °C/h, les durées en minutes et les dates en secondes Unix. Une valeur inconnue vaut `null`.
 
-Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `learned`, `ready`, `count`, `pause_reason`, `cooling_down`, `external_gain` et `slow_heating`. Leur sens est identique dans les deux formats.
+Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `learned`, `ready`, `count`, `pause_reason`, `cooling_down`, `external_gain`, `slow_heating`, `heating_confidence` et `cooling_confidence`. Leur sens est identique dans les deux formats.
 
 | Champs par pièce | Signification |
 | --- | --- |
@@ -84,6 +84,7 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | `reading` | Dernier relevé actif avec `air`, `outdoor`, `target`, `heating` et `time`. La température extérieure vaut `null` si elle manque. Le relevé entier vaut `null` pendant une suspension. |
 | `model` | `power` en °C/h à la température extérieure de référence `reference` en °C. Sans référence, vitesse nette estimée. `loss` en h⁻¹, `weather_slope` en (°C/h)/°C et constante de temps `inertia` en minutes. `inertia_samples` compte les cycles exploitables. En dessous de trois, la valeur interne zéro signifie que l’inertie reste à déterminer. |
 | `balance` | Vitesses en °C/h. `net` est la vitesse à pleine puissance, `power` l’apport brut ajusté à la météo, `loss` la perte actuelle positive ou nulle et `loss_per_10` la perte pour 10 °C d’écart. Chaque donnée indisponible vaut `null`. |
+| `heating_confidence`, `cooling_confidence` | Confiance en chauffe et au repos, indépendamment de la présence d’une heure estimée. Chaque valeur est `low`, `medium`, `high` ou `null` en l’absence de mesures pour ce mode. Sans température extérieure au dernier relevé, la chauffe utilise la vitesse nette et la confiance au repos est limitée à `low`. |
 | `confidence_reason` | Motif d’une confiance faible pour la chauffe ou, pendant une baisse, le refroidissement. Valeurs possibles `few_samples`, `no_change`, `variable` et `no_outdoor`. Sinon `null`. |
 | `learned` | Cinq montées indépendantes ou plus et vitesse nette médiane positive. |
 | `ready` | Modèle de chauffe exploitable dans les conditions actuelles. Chaque départ vérifie aussi le délai et la possibilité d’atteindre la consigne. |

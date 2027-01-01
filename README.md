@@ -310,25 +310,27 @@ Adaptez les identifiants aux entités de votre installation. Sans défaut, `erro
 
 Dans **Analyse → Toutes les pièces**, choisissez les **6 dernières heures**, les **24 dernières heures** ou les **7 derniers jours**. Plus les traits de l’onde sont hauts, plus il y a de pièces en chauffe simultanément. Faites glisser le curseur pour voir lesquelles chauffaient à cet instant. **Pic** sélectionne le premier instant où ce maximum a été atteint, même si la chauffe a été très brève. Touchez l’horloge à droite pour revenir à maintenant.
 
-Chaque tuile conserve le temps de chauffe de la période sélectionnée. Le petit repère sur la frise suit le curseur de l’onde. L’orange indique la chauffe, le gris le repos et les hachures les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage. Le compteur **Apprentissage** ouvre la liste des pièces avec leur état et, le cas échéant, la raison d’une pause. Il disparaît quand toutes les pièces ont terminé leur apprentissage. Une alerte de chauffe insuffisante reste visible sur la pièce concernée.
+Chaque tuile conserve le temps de chauffe de la période sélectionnée. Le petit repère sur la frise suit le curseur de l’onde. L’orange indique la chauffe, le gris le repos et les hachures les périodes sans données. Le pourcentage exclut ces périodes. Si aucune durée n’est connue, un tiret remplace le total et le pourcentage. Le compteur **Apprentissage** ouvre la liste des pièces avec leur état et, le cas échéant, la raison d’une pause. Il reste accessible même quand toutes les pièces ont terminé leur apprentissage. Les deux colonnes donnent la confiance **en chauffe** et **au repos**. Une, deux ou trois barres indiquent une confiance faible, moyenne ou élevée. Un tiret indique qu’aucune mesure n’est encore disponible pour ce mode. Une alerte de chauffe insuffisante reste visible sur la pièce concernée.
 
 Sélectionner une pièce puis toucher la date pour ouvrir le calendrier de Home Assistant. Sur écran large, les flèches permettent aussi de changer de jour.
 
 Le graphique, l’onde de chauffe et la frise des profils partagent le même axe horaire. La frise suit les décisions enregistrées, avec les couleurs et les icônes des profils. Toucher une heure du graphique ou un profil pour comprendre la consigne à cet instant. Toucher l’heure en haut du curseur pour revenir au dernier relevé. La durée de chauffe reste le cumul de la journée.
 
-La carte sous le graphique explique la consigne à l’heure sélectionnée. Si une règle la modifie, la carte compare la consigne du planning et celle retenue. Touchez un triangle sur la courbe pour consulter le défaut de pilotage correspondant. La prévision marquée **En direct** concerne toujours la situation actuelle.
+La carte sous le graphique explique la consigne à l’heure sélectionnée. Si une règle la modifie, la carte compare la consigne du planning et celle retenue. Touchez un triangle sur la courbe pour consulter un défaut de pilotage. En mode **Prévision**, ouvrez les alertes sous le graphique et choisissez une heure pour retrouver la décision correspondante. La prévision marquée **En direct** concerne toujours la situation actuelle.
 
 Ouvrez **Détail de la décision** pour examiner le relevé sélectionné. Sur grand écran, le volet se superpose à droite du graphique. Vous pouvez ajuster sa largeur sans déplacer la page. Les flèches parcourent les décisions enregistrées de la journée, y compris celles qui ont la même heure et la même minute. Le curseur du graphique suit la sélection. Sur mobile, une frise dans le volet indique la position de la décision dans la journée.
 
 Les administrateurs voient le détail des conditions des règles appliquées et peuvent déplier les autres règles pour savoir quelles conditions ont réussi, échoué ou été ignorées. Un groupe ET, OU ou NON affiche le résultat global renvoyé par Home Assistant.
 
-Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe en pointillés suit la consigne calculée par Climate Manager. En **Manuel**, sur une plage libre sans consigne ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
+Le graphique superpose la température mesurée et la consigne. En **Auto**, la courbe orange suit la consigne calculée par Climate Manager. En **Manuel**, sur une plage libre sans consigne ou quand le pilotage global est arrêté, elle suit la consigne relevée sur le thermostat. La température prévue par le planning reste indiquée dans le détail de la décision.
 
-Touchez **Prévision** pour afficher la courbe violette et choisir **1 h**, **2 h** (par défaut) ou **4 h** entre deux calculs. Le premier cercle marque le premier départ possible de la journée. Chaque changement de température de consigne interrompt la prévision et relance le décompte. Par exemple, avec **2 h**, une consigne modifiée à 8 h 30 donne un prochain départ à 10 h 30. Si elle change à 9 h 15, les départs passent à 9 h 15 puis 11 h 15.
+Touchez **Prévision** pour afficher la courbe violette et choisir **1 h**, **2 h** (par défaut) ou **4 h** au maximum entre deux calculs. Chaque changement de température de consigne interrompt la prévision et relance le décompte. Par exemple, avec **2 h**, une consigne modifiée à 8 h 30 donne un prochain départ à 10 h 30. Si elle change à 9 h 15, les départs passent à 9 h 15 puis 11 h 15.
 
 À chaque départ, le modèle utilise le dernier relevé intérieur connu depuis 45 minutes au plus, l’état de chauffe et la température extérieure disponible. Il suppose la température extérieure constante et la consigne maintenue une fois atteinte. Pour les jours passés, la simulation utilise les observations d’apprentissage encore conservées et datées au plus tard du départ. Des données manquantes peuvent laisser des blancs. La courbe du jour se complète au fil des relevés. Le graphique ne modifie ni le pilotage ni l’apprentissage.
 
-Le curseur indique l’heure du calcul et le temps écoulé depuis celui-ci. Un **écart positif** signifie que la pièce est plus chaude que prévu. L’**écart absolu moyen** compare la prévision à chaque relevé exploitable de la journée, avant arrondi. À une échéance, le relevé compte une seule fois, face à la prévision qui se termine. Le nouveau départ ne crée donc aucun zéro artificiel.
+Le bandeau indique l’**écart moyen** de la journée. Touchez-le pour voir le nombre de mesures comparées. Touchez la courbe pour comparer la température mesurée et la température prévue à un instant donné. **Prévoir jusqu’à** précise alors l’heure du calcul et le temps écoulé. La croix rétablit le résumé du jour.
+
+La moyenne utilise la valeur absolue de chaque écart avant arrondi. À une échéance, le relevé compte une seule fois, face à la prévision qui se termine. Le nouveau départ ne crée donc aucun zéro artificiel.
 
 Les traits orange et le cumul **Chauffe** correspondent aux périodes où le thermostat signale une chauffe ou un préchauffage (`hvac_action` à `heating` ou `preheating`). Les points gris indiquent le repos et les hachures une période sans données. La hauteur des traits est décorative. Leur espacement dépend de la largeur du graphique. Le cumul conserve les durées exactes, même pour les interruptions trop courtes pour être visibles. Toucher **Humidité** pour afficher sa courbe sous la température, avec sa propre échelle en pourcentage.
 
@@ -340,7 +342,7 @@ L’historique suit le fuseau, les exclusions et la durée de conservation de Ho
 
 L’apprentissage fonctionne en arrière-plan, en Auto, avec la consigne confirmée, les ouvrants fermés et une mesure d’ambiance récente. Aucun cycle de test n’est lancé.
 
-Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Lorsque le thermostat signale encore une chauffe au-dessus de la consigne, la carte indique le dépassement. La prévision de retour peut apparaître une fois le thermostat au repos.
+Dans **Analyse**, choisissez une pièce et la date du jour pour consulter l’heure estimée d’arrivée à la température cible et le niveau de confiance quand la prévision est disponible. Touchez le niveau de confiance pour afficher ou masquer son explication. Une confiance faible est expliquée par défaut. Lorsque le thermostat signale encore une chauffe au-dessus de la consigne, la carte indique le dépassement. La prévision de retour peut apparaître une fois le thermostat au repos.
 
 Les trois tuiles de la carte **Apprentissage thermique** sont repliées par défaut. Touchez une tuile pour voir son détail. Un second appui le referme. Ouvrir une autre tuile referme la précédente. Un tiret indique une valeur encore inconnue.
 
@@ -350,7 +352,7 @@ Les trois tuiles de la carte **Apprentissage thermique** sont repliées par déf
 
 Les barres orange et bleues comparent les vitesses observées sur la même échelle en °C/h. Une chauffe qui traverse plusieurs tranches compte une seule fois dans le total. La carte précise le motif d’une confiance faible.
 
-La pièce passe de **En attente** à **En apprentissage** dès le premier cycle mesuré. **Apprentissage terminé** indique au moins cinq montées indépendantes et une vitesse médiane positive. La confiance dépend de la régularité des mesures. Les barres par tranche décrivent les observations. Une tranche manquante n’empêche plus la prévision.
+Dans la liste, la pièce passe de **En attente** à **En cours** dès le premier cycle mesuré. **Terminé** indique au moins cinq montées indépendantes et une vitesse médiane positive. La confiance dépend de la régularité des mesures. Les barres par tranche décrivent les observations. Une tranche manquante n’empêche plus la prévision.
 
 Si l’observation est suspendue, le motif reste visible sous le statut, même lorsque les trois sections sont repliées. Un changement de règle conserve le cycle en cours si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 

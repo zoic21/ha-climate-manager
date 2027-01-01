@@ -924,6 +924,8 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
                     manual=manual,
                     profile_name="Éco" if minute else "Confort",
                     command=minute,
+                    fault=minute in (150, 420),
+                    error="Thermostat indisponible" if minute in (150, 420) else None,
                 ),
                 timestamp=ts,
             )
@@ -1001,8 +1003,10 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
 
         await expect(details).to_be_hidden()
         assert not calls()
-        await select(375)
         await toggle.click()
+        await expect(panel.locator(".incident")).to_have_count(0)
+        alerts = panel.locator(".forecast-alerts")
+        await expect(alerts.locator("summary")).to_have_text("2 alertes de pilotage")
         # Mean absolute errors from the continuous solution, 36 comparisons
         # per horizon. Only the starting conditions change between replays.
         for hours, error, origins in [
@@ -1016,25 +1020,55 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
                     .get_by_role("button", name=f"{hours} h")
                     .click()
                 )
-            await expect(details).to_contain_text("Écart absolu moyen " + error + " °C")
-            await expect(panel.locator(".cursor")).to_have_text("06:15")
+            await expect(details).to_contain_text(error + " °C d’écart en moyenne")
+            await expect(panel.locator(".cursor")).to_be_hidden()
+            await expect(details).to_contain_text("36 mesures comparées")
+            await expect(panel.locator(".forecast-legend span")).to_have_text(
+                ["Mesurée", "Prévue", "Consigne"]
+            )
             assert calls()[-1]["hours"] == hours
             points = calls()[-1]["origins"]
             assert [(p["at"] - ms) / 60000 for p in points] == origins
             assert [p["outdoor"] for p in points] == [4 + m / 60 for m in origins]
             assert await chart.evaluate("""el=> {
                 const s=el.data.find(s=>s.id==='forecast');
-                return s.data.filter(p=>p.symbol==='emptyCircle').map(p=>p.value);
+                return !s.showSymbol && s.data.filter((p,i)=>!i || s.data[i-1][1]===null);
             }""") == [[p["at"], p["air"]] for p in points]
             await fits(panel, editing=False)
             await page.wait_for_timeout(200)
             await page.screenshot(path=tmp_path / f"forecast-{width}-{hours}.png")
             if hours == 2:
+                await details.locator("button").click()
+                await expect(details.locator(".forecast-help")).to_be_visible()
+                await details.locator("button").click()
+                await select(0)
+                await expect(details).to_contain_text("prévision indisponible")
+                await select(150)
+                await expect(details).to_contain_text("comme prévu")
                 # The last forecast still owes its error at the exact reset.
                 await select(120)
-                await expect(details).to_contain_text("Écart -0,5 °C")
-                await expect(details).to_contain_text("Calcul de 00:00 · +2 h")
-                await select(375)
+                await expect(details).to_contain_text(
+                    "À 02:00, 0,5 °C de moins que prévu"
+                )
+                await panel.get_by_role("button", name="Prévoir jusqu’à").click()
+                await expect(panel.locator(".forecast-controls")).to_contain_text(
+                    "Prévision de 00:00 pour 02:00 · 2 h"
+                )
+                await panel.get_by_role("button", name="Prévoir jusqu’à").click()
+                await select(374)
+                await expect(panel.locator(".cursor")).to_have_text("06:15")
+                await expect(details.locator(".forecast-air")).to_have_text(
+                    "Mesurée 19,8 °C"
+                )
+                await expect(details).to_contain_text("0,5 °C de plus que prévu")
+                await page.screenshot(path=tmp_path / "forecast-selected.png")
+                await details.locator("button").click()
+                await expect(details).to_contain_text(error + " °C d’écart en moyenne")
+                await alerts.locator("summary").click()
+                await expect(alerts.locator("button")).to_have_count(2)
+                await alerts.locator("button").first.click()
+                await expect(panel.locator(".cursor")).to_have_text("02:30")
+                await panel.locator(".cursor").click()
         if width == 390:
             await page.set_viewport_size({"width": 320, "height": 750})
             await wait_for_chart_size(chart)
@@ -1043,6 +1077,8 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
         assert len(calls()) == 3
         await toggle.click()
         await expect(details).to_be_hidden()
+        await expect(alerts).to_be_hidden()
+        await expect(panel.locator(".incident").first).to_be_visible()
         assert not await chart.evaluate("el=>el.data.some(s=>s.id==='forecast')")
         assert not errors
         await browser.close()
@@ -1120,7 +1156,12 @@ async def test_resume_analysis(climate_server, monkeypatch):
             rise(model, int(dt_util.now().timestamp() // 86400) - 7 + i, 45)
         manager.learning.changed()
         await expect(hint).to_have_text("1/1")
-        await expect(learning).to_be_hidden()
+        await expect(learning).to_be_visible()
+        await learning.click()
+        await expect(
+            panel.locator(".learning-list button .confidence-bars.medium")
+        ).to_be_visible()
+        await panel.locator(".drawer").get_by_role("button", name="Fermer").click()
         model.slow_heating = "slow"
         manager.learning.changed()
         await panel.locator(".heat-row .learning-status").click()

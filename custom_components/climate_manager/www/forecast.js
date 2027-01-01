@@ -61,15 +61,12 @@ export function compare(periods, curves, air) {
     const span = { origin, end, values };
     spans.push(span);
     const start = origin.at;
-    data.push({ value: [start, origin.air], symbolSize: 8, symbol: "emptyCircle" });
+    data.push([start, origin.air]);
     for (let t = start + MINUTE; t < end; t += MINUTE) {
       data.push([t, values[(t - start) / MINUTE]]);
     }
-    const finish = [end, valueAt(span, end)];
-    const next = periods[i + 1]?.origin;
-    // Keep an interrupted prediction visible alongside its new starting point.
-    const split = next?.at === end && Math.abs(next.air - finish[1]) > 0.15;
-    data.push(split ? { value: finish, symbol: "circle", symbolSize: 5 } : finish, [end, null]);
+    // Break the line before the next period starts at the actual reading.
+    data.push([end, valueAt(span, end)], [end, null]);
     while (probe < air.length && air[probe][0] <= end) {
       const [stamp, actual] = air[probe++];
       if (stamp <= start || actual == null) continue;
@@ -77,20 +74,36 @@ export function compare(periods, curves, air) {
       count++;
     }
   });
-  return { data, spans, error: count ? sum / count : null };
+  return { data, spans, count, error: count ? sum / count : null };
 }
 
-export function forecastView(panel, room, signal, { el, icon, temp }, time, refresh, repaint) {
+export function forecastView(panel, room, signal, { el, icon, temp }, time, refresh, repaint, clearSelection) {
   const view = panel.analysisView;
   let active = !!view.forecast, hours = view.hours ?? 2, request, result, message;
   const eye = icon(active ? "mdi:eye-outline" : "mdi:eye-off-outline");
-  const toggle = el("button", "forecast-toggle", el("span", "forecast-dash"), "Prévision", eye);
+  const toggle = el("button", "forecast-toggle", "Prévision", eye);
   const options = el("div", "forecast-options");
   options.setAttribute("role", "group");
   options.ariaLabel = "Intervalle maximal entre deux calculs";
-  const controls = el("div", "forecast-controls",
-    el("span", "", "Recalcul", el("span", "", " toutes les")), options);
-  const details = el("div", "forecast-details");
+  const help = el("button", "", "Prévoir jusqu’à", icon("mdi:information-outline"));
+  const origin = el("div");
+  const explanation = el("div", "forecast-help",
+    "La prévision repart de la température mesurée à chaque changement de consigne et à la fin de la durée choisie.", origin);
+  help.type = "button";
+  help.ariaExpanded = "false";
+  explanation.hidden = true;
+  help.onclick = () => {
+    explanation.hidden = !explanation.hidden;
+    help.ariaExpanded = String(!explanation.hidden);
+  };
+  const legend = el("div", "forecast-legend");
+  const controls = el("div", "forecast-controls", el("div", "forecast-row", help, options), explanation, legend);
+  const headline = el("button", "forecast-headline");
+  const values = el("div", "forecast-values");
+  const info = el("div", "forecast-help");
+  info.hidden = true;
+  const details = el("div", "forecast-details", headline, values, info);
+  headline.type = "button";
   toggle.type = "button";
   toggle.ariaPressed = active;
   controls.hidden = details.hidden = !active;
@@ -149,32 +162,65 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
     });
   }
 
-  const temperature = n => temp(Math.round(n * 10) / 10);
+  function showLegend(visible) {
+    const labels = { temp: "Mesurée", forecast: "Prévue", target: "Consigne" };
+    legend.replaceChildren(...Object.keys(labels)
+      .filter(id => visible.some(s => s.id === id))
+      .map(id => el("span", id, labels[id])));
+  }
+
+  const temperature = n => n == null ? "—" : temp(Math.round(n * 10) / 10);
   function select(stamp, air) {
     if (!active) return;
+    origin.textContent = "";
+    headline.hidden = !result?.spans.length;
     if (!result?.spans.length) {
-      details.textContent = message;
+      values.textContent = message;
+      info.hidden = true;
       return;
     }
-    const span = result.spans.find(s => s.origin.at <= stamp && stamp <= s.end);
+    if (stamp == null) {
+      headline.removeAttribute("aria-label");
+      const error = result.error?.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      headline.replaceChildren(icon("mdi:chart-timeline-variant"),
+        error ? el("span", "", el("b", "", error + " °C"), " d’écart en moyenne") : "En attente de mesures",
+        icon("mdi:chevron-down"));
+      values.textContent = error ? "Entre les prévisions et les mesures du jour" : "La comparaison commencera au prochain relevé.";
+      info.textContent = "Chaque mesure est comparée une seule fois à la prévision. Les écarts en plus et en moins ne s’annulent pas.";
+      if (result.count) info.textContent += " " + result.count + (result.count === 1 ? " mesure comparée." : " mesures comparées.");
+      headline.ariaExpanded = String(!info.hidden);
+      headline.onclick = () => {
+        info.hidden = !info.hidden;
+        headline.ariaExpanded = String(!info.hidden);
+      };
+      return;
+    }
+    // At a reset only a preceding prediction can be evaluated.
+    const span = result.spans.find(s => s.origin.at < stamp && stamp <= s.end);
     const predicted = span ? valueAt(span, stamp) : null;
     const delta = predicted == null || air == null ? null
       : (Math.round(air * 10) - Math.round(predicted * 10)) / 10;
-    const age = span ? Math.round((stamp - span.origin.at) / MINUTE) : 0;
-    const duration = age < 60 ? age + " min" : Math.floor(age / 60) + " h" +
-      (age % 60 ? " " + String(age % 60).padStart(2, "0") : "");
-    const error = result.error?.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    details.replaceChildren(
-      el("div", "", el("span", "forecast-air", "Mesuré " + (air == null ? "—" : temperature(air))),
-        el("span", "forecast-value", el("span", "forecast-dash"), "Prévu " + (span ? temperature(predicted) : "—")),
-        el("span", "forecast-gap", "Écart " + (delta == null ? "—" : (delta > 0 ? "+" : "") + temp(delta)))),
-      el("div", "", el("span", "", "Écart absolu moyen ", el("strong", "", error ? error + " °C" : "—")),
-        el("span", "", span ? "Calcul de " + time(span.origin.at) + " · +" + duration : "Hors prévision")),
-    );
+    if (span) {
+      const age = Math.round((stamp - span.origin.at) / MINUTE);
+      const duration = age < 60 ? age + " min" : Math.floor(age / 60) + " h" +
+        (age % 60 ? " " + String(age % 60).padStart(2, "0") : "");
+      origin.textContent = "Prévision de " + time(span.origin.at) + " pour " + time(stamp) + " · " + duration;
+    }
+    const summary = el("span", "", "À " + time(stamp) + ", ");
+    if (delta == null) summary.append(air == null ? "mesure indisponible" : "prévision indisponible");
+    else if (!delta) summary.append("comme prévu");
+    else summary.append(el("b", "", temp(Math.abs(delta))), delta > 0 ? " de plus que prévu" : " de moins que prévu");
+    info.hidden = true;
+    headline.removeAttribute("aria-expanded");
+    headline.ariaLabel = summary.textContent + " · Revenir au résumé du jour";
+    headline.replaceChildren(icon("mdi:clock-outline"), summary, icon("mdi:close"));
+    headline.onclick = clearSelection;
+    values.replaceChildren(el("span", "forecast-air", "Mesurée ", el("strong", "", temperature(air))),
+      el("span", "forecast-value", "Prévue ", el("strong", "", temperature(predicted))));
     return predicted;
   }
   return {
-    toggle, controls, details, update, select, invalidate,
+    toggle, controls, details, update, select, showLegend, invalidate,
     get active() { return active; },
     get data() { return result?.data; },
   };

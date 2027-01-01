@@ -1133,6 +1133,8 @@ def test_compact_summary_matches_detail_for_each_learning_state():
     model = RoomModel()
     fields = {
         "count",
+        "heating_confidence",
+        "cooling_confidence",
         "learned",
         "ready",
         "cooling_down",

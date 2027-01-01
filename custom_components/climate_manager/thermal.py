@@ -662,12 +662,18 @@ class RoomModel:
 
     def summary(self, *, compact=False):
         rows = self.history["heating"]
+        cooling = self.history["cooling"]
         model = self._balance()
         quality = model.confidence(
             self.previous.outdoor if self.previous else model.reference
         )
+        # A missing outdoor reading forces the fallback cooling estimate.
+        no_outdoor = self.previous is not None and self.previous.outdoor is None
+        cooling_level = "low" if no_outdoor else model.cooling_quality.level
         status = {
             "count": len(rows),
+            "heating_confidence": quality.level if rows else None,
+            "cooling_confidence": cooling_level if cooling else None,
             "learned": model.learned,
             "ready": model.learned and quality.level != "low",
             "cooling_down": not self.pause_reason and self.cooling,
@@ -678,7 +684,6 @@ class RoomModel:
         if compact:
             return status
         peaks = self.history["peaks"]
-        cooling = self.history["cooling"]
         heating_table = _rates(rows, True)
         cooling_table = _rates(cooling, False)
         cooling_rate = _median(cooling, "rate")
@@ -700,11 +705,7 @@ class RoomModel:
                 )
             since = heating.start.time
         elif status["cooling_down"]:
-            reason = (
-                model.cooling_quality.reason
-                if point.outdoor is not None
-                else "no_outdoor"
-            )
+            reason = "no_outdoor" if no_outdoor else model.cooling_quality.reason
             minutes = model.cooldown(
                 point.air, point.target, point.outdoor, self._stopped(point)
             )
@@ -713,7 +714,7 @@ class RoomModel:
                 current = dict(
                     minutes=minutes,
                     matches=model.rests if with_loss else len(cooling),
-                    confidence=model.cooling_quality.level if with_loss else "low",
+                    confidence=cooling_level,
                 )
             since = self.cooling_since
         if current:

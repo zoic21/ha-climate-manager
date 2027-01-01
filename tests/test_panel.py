@@ -3287,10 +3287,15 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(total).to_have_text("Apprentissage 1/3")
         await expect(icons).to_have_count(0)
         await total.click()
-        await expect(states).to_have_text(
-            ["Apprentissage terminé", "En attente", "En attente"]
+        await expect(states).to_have_text(["Terminé", "En attente", "En attente"])
+        await expect(states.nth(1)).to_have_attribute("title", pending)
+        gauges = entries.first.locator(".confidence-bars")
+        await expect(gauges).to_have_count(2)
+        await expect(gauges.first).to_have_accessible_name(
+            "Chauffe · Confiance moyenne"
         )
-        await expect(help_text).to_have_text(pending)
+        await expect(gauges.last).to_have_accessible_name("Au repos · Confiance faible")
+        await expect(entries.last.locator(".confidence-bars.empty")).to_have_count(2)
         await expect(entries.last).to_be_in_viewport()
         await page.screenshot(path=tmp_path / "learning-list.png")
         await close.click()
@@ -3315,7 +3320,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(states.first).to_have_text("Chauffe insuffisante")
         model.slow_heating = None
         manager.learning.changed()
-        await expect(states.first).to_have_text("Apprentissage terminé")
+        await expect(states.first).to_have_text("Terminé")
         await close.click()
         await expect(icons).to_have_count(0)
         await expect(card).to_have_count(0)
@@ -3449,7 +3454,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await back.click()
         await expect(total).to_have_text("Apprentissage 1/3")
         await total.click()
-        await expect(states.first).to_have_text("Apprentissage terminé")
+        await expect(states.first).to_have_text("Terminé")
         await expect(entries.first.locator("small")).to_contain_text(
             "Stabilisation de la règle commune"
         )
@@ -3485,6 +3490,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         arrival = datetime.fromtimestamp(now + 1 + 25 * 3600, ZoneInfo("Europe/Paris"))
         await expect(eta).to_contain_text("19 °C prévus vers")
         await expect(row).to_contain_text("Confiance faible")
+        await expect(eta.locator(".confidence-bars.low")).to_be_visible()
+        await card.screenshot(path=tmp_path / "cooling-eta.png")
         await expect(eta.locator("strong")).to_contain_text(arrival.strftime("%H:%M"))
         await expect(eta.locator("strong small")).to_have_text(
             arrival.strftime("%d/%m")
@@ -3559,9 +3566,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             rise(second, day + i, duration)
             manager.learning.changed()
             if i == 2:
-                await expect(states.nth(1)).to_have_text("En apprentissage")
+                await expect(states.nth(1)).to_have_text("En cours")
                 await expect(total).to_have_text("Apprentissage 0/3")
-        await expect(states.nth(1)).to_have_text("Apprentissage terminé")
+        await expect(states.nth(1)).to_have_text("Terminé")
         await expect(total).to_have_text("Apprentissage 1/3")
         for period in ("6 h", "7 j"):
             await close.click()
@@ -3569,8 +3576,13 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             await expect(comparison.locator(".selected")).to_have_text(period)
             await expect(total).to_have_text("Apprentissage 1/3")
             await total.click()
-            await expect(states.nth(1)).to_have_text("Apprentissage terminé")
-        await expect(help_text).to_contain_text("Confiance faible")
+            await expect(states.nth(1)).to_have_text("Terminé")
+        await expect(states.nth(1)).to_have_attribute(
+            "title", re.compile("Confiance faible")
+        )
+        await expect(
+            entries.nth(1).locator(".confidence-bars").first
+        ).to_have_accessible_name("Chauffe · Confiance faible")
         # A single observation gives a tentative estimate from the room median.
         now = int(time.time() // 60) * 60 - 30
         second.history["cooling"] = [
@@ -3597,10 +3609,15 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         second.observe(Reading(time.time(), 18, 20, True))
         manager.learning.changed()
         await expect(eta).to_contain_text("20 °C prévus vers")
-        await expect(row.locator(":scope > .muted")).to_contain_text("Confiance faible")
-        await expect(row.locator(":scope > .muted small")).to_have_text(
-            "La vitesse varie beaucoup d’un cycle à l’autre."
+        await expect(eta.locator("summary")).to_contain_text("Confiance faible")
+        reason = eta.locator(".eta-confidence > div")
+        await expect(reason).to_have_text(
+            "La pièce ne se réchauffe pas toujours à la même vitesse."
         )
+        await eta.locator("summary").click()
+        await expect(reason).to_be_hidden()
+        await eta.locator("summary").click()
+        await expect(reason).to_be_visible()
         second.interrupt()
         now = time.time()
         second.observe(Reading(now - 1800, 19.9, 20, True))
@@ -3620,7 +3637,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await back.click()
         await expect(total).to_have_text("Apprentissage 1/3")
         await total.click()
-        await expect(states.last).to_have_text("En apprentissage")
+        await expect(states.last).to_have_text("En cours")
         await entries.last.click()
         await expect(status).to_have_text("En direct")
         await expect(row).to_contain_text("Aucune montée en température mesurée.")

@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.5.0-dev.5
+
+Préversion du 1er janvier 2027 · Prévisions et confiance par pièce
+
+- Dans **Analyse → Prévision**, choisissez **1 h**, **2 h** ou **4 h**. Le bandeau affiche l’écart moyen de la journée. Touchez la courbe pour comparer une mesure à la prévision puis la croix pour retrouver la moyenne.
+- Les alertes de pilotage sont regroupées sous le graphique en mode prévision. Choisissez une alerte pour retrouver la décision correspondante.
+- La confiance apparaît sous l’heure d’arrivée prévue. Touchez-la pour lire l’explication. Elle est dépliée par défaut quand la confiance est faible.
+- La liste **Apprentissage** reste accessible une fois toutes les pièces prêtes. Elle distingue la confiance en chauffe et au repos. Un tiret indique qu’il manque des mesures.
+- Le pilotage et l’historique d’apprentissage sont conservés. Après installation, redémarrez Home Assistant et actualisez le panneau.
+
 ## 1.5.0-dev.4
 
 Préversion du 1er janvier 2027 · Défilement et modification des réglages
