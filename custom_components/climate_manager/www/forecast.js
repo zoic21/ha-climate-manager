@@ -96,8 +96,7 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
     explanation.hidden = !explanation.hidden;
     help.ariaExpanded = String(!explanation.hidden);
   };
-  const legend = el("div", "forecast-legend");
-  const controls = el("div", "forecast-controls", el("div", "forecast-row", help, options), explanation, legend);
+  const controls = el("div", "forecast-controls", el("div", "forecast-row", help, options), explanation);
   const headline = el("button", "forecast-headline");
   const values = el("div", "forecast-values");
   const info = el("div", "forecast-help");
@@ -162,13 +161,6 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
     });
   }
 
-  function showLegend(visible) {
-    const labels = { temp: "Mesurée", forecast: "Prévue", target: "Consigne" };
-    legend.replaceChildren(...Object.keys(labels)
-      .filter(id => visible.some(s => s.id === id))
-      .map(id => el("span", id, labels[id])));
-  }
-
   const temperature = n => n == null ? "—" : temp(Math.round(n * 10) / 10);
   function select(stamp, air) {
     if (!active) return;
@@ -185,7 +177,7 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
       headline.replaceChildren(icon("mdi:chart-timeline-variant"),
         error ? el("span", "", el("b", "", error + " °C"), " d’écart en moyenne") : "En attente de mesures",
         icon("mdi:chevron-down"));
-      values.textContent = error ? "Entre les prévisions et les mesures du jour" : "La comparaison commencera au prochain relevé.";
+      values.textContent = error ? "" : "La comparaison commencera au prochain relevé.";
       info.textContent = "Chaque mesure est comparée une seule fois à la prévision. Les écarts en plus et en moins ne s’annulent pas.";
       if (result.count) info.textContent += " " + result.count + (result.count === 1 ? " mesure comparée." : " mesures comparées.");
       headline.ariaExpanded = String(!info.hidden);
@@ -220,7 +212,7 @@ export function forecastView(panel, room, signal, { el, icon, temp }, time, refr
     return predicted;
   }
   return {
-    toggle, controls, details, update, select, showLegend, invalidate,
+    toggle, controls, details, update, select, invalidate,
     get active() { return active; },
     get data() { return result?.data; },
   };

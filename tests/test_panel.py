@@ -3294,7 +3294,12 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(gauges.first).to_have_accessible_name(
             "Chauffe · Confiance moyenne"
         )
-        await expect(gauges.last).to_have_accessible_name("Au repos · Confiance faible")
+        await expect(gauges.last).to_have_accessible_name(
+            "Refroidissement · Confiance faible"
+        )
+        await expect(
+            panel.locator(".learning-list .confidence-columns span")
+        ).to_have_text(["Apprentissage", "Chauffe", "Refroidissement"])
         await expect(entries.last.locator(".confidence-bars.empty")).to_have_count(2)
         await expect(entries.last).to_be_in_viewport()
         await page.screenshot(path=tmp_path / "learning-list.png")
@@ -3334,6 +3339,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await entries.nth(1).click()
         row = card.locator(".thermal-room")
         status = card.locator(".thermal-header .live-reading")
+        confidence = card.locator(".thermal-header .eta-confidence")
+        reason = card.locator(".thermal-header ha-tooltip")
         sections = row.locator(".thermal-section")
         opened = row.locator('.thermal-section[aria-expanded="true"]')
         heating, cooling, inertia = [sections.nth(i) for i in range(3)]
@@ -3475,7 +3482,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         manager.learning.changed()
         await expect(row.locator(".thermal-eta")).to_contain_text("20 °C prévus vers")
         await expect(bands.first).to_be_visible()
-        await expect(row).to_contain_text("Confiance moyenne")
+        await expect(reason).to_contain_text("Confiance moyenne")
         await card.screenshot(path=tmp_path / "heat.png")
         model.observe(Reading(now, 18, 20, True))
         manager.learning.changed()
@@ -3489,8 +3496,10 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         eta = row.locator(".thermal-eta")
         arrival = datetime.fromtimestamp(now + 1 + 25 * 3600, ZoneInfo("Europe/Paris"))
         await expect(eta).to_contain_text("19 °C prévus vers")
-        await expect(row).to_contain_text("Confiance faible")
-        await expect(eta.locator(".confidence-bars.low")).to_be_visible()
+        await expect(eta).to_contain_text("Refroidissement")
+        await expect(eta).not_to_contain_text("Mesure à")
+        await expect(reason).to_contain_text("Confiance faible")
+        await expect(confidence.locator(".confidence-bars.low")).to_be_visible()
         await card.screenshot(path=tmp_path / "cooling-eta.png")
         await expect(eta.locator("strong")).to_contain_text(arrival.strftime("%H:%M"))
         await expect(eta.locator("strong small")).to_have_text(
@@ -3500,6 +3509,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         model.observe(Reading(now + 60, 19, 19, False, 5))
         manager.learning.changed()
         await expect(eta).to_have_count(0)
+        await expect(confidence).to_have_count(0)
         model.observe(Reading(now + 61, 20.8, 20.5, True))
         manager.learning.changed()
         await expect(eta).to_contain_text("Consigne dépassée de 0,3 °C")
@@ -3597,7 +3607,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             now + 0.7 / 0.22 * 3600, ZoneInfo("Europe/Paris")
         )
         await expect(eta.locator("strong")).to_contain_text(arrival.strftime("%H:%M"))
-        await expect(row).to_contain_text("Confiance faible")
+        await expect(reason).to_contain_text("Confiance faible")
         await expect(row).not_to_contain_text("derniers 0,5 °C")
         await fits(panel, editing=False)
         # Losing the forecast should not bring back advice about heating.
@@ -3609,15 +3619,30 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         second.observe(Reading(time.time(), 18, 20, True))
         manager.learning.changed()
         await expect(eta).to_contain_text("20 °C prévus vers")
-        await expect(eta.locator("summary")).to_contain_text("Confiance faible")
-        reason = eta.locator(".eta-confidence > div")
-        await expect(reason).to_have_text(
-            "La pièce ne se réchauffe pas toujours à la même vitesse."
+        await expect(eta).to_contain_text("En chauffe")
+        await expect(confidence).to_have_accessible_name(
+            "Confiance faible · La pièce ne se réchauffe pas toujours à la même vitesse."
         )
-        await eta.locator("summary").click()
-        await expect(reason).to_be_hidden()
-        await eta.locator("summary").click()
-        await expect(reason).to_be_visible()
+        await confidence.scroll_into_view_if_needed()
+        height = await card.evaluate("card => card.offsetHeight")
+        await expect(reason).to_have_js_property("open", False)
+        if width < 600:
+            await confidence.tap()
+        else:
+            await confidence.hover()
+        await expect(reason).to_have_js_property("open", True)
+        assert await card.evaluate("card => card.offsetHeight") == height
+        if width < 600:
+            await status.tap()
+        else:
+            await page.mouse.move(1, 1)
+            await expect(reason).to_have_js_property("open", False)
+            await heating.focus()
+            await page.keyboard.press("Shift+Tab")
+            await expect(confidence).to_be_focused()
+            await expect(reason).to_have_js_property("open", True)
+            await page.keyboard.press("Escape")
+        await expect(reason).to_have_js_property("open", False)
         second.interrupt()
         now = time.time()
         second.observe(Reading(now - 1800, 19.9, 20, True))
@@ -3652,8 +3677,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         ]
         manager.learning.changed()
         await expect(values).to_have_text(["+1,75 °C/h", "−0,75 °C/h", "10 min"])
-        await expect(row.locator(".thermal-conditions strong")).to_have_text(
-            ["20,5 °C", "5,5 °C"]
+        await expect(row.locator(".thermal-conditions")).to_have_count(0)
+        assert await sections.evaluate_all(
+            "tiles => tiles.every(t => t.offsetHeight <= 75)"
         )
         await expect(opened).to_have_count(0)
         await card.screenshot(path=tmp_path / "balance.png")

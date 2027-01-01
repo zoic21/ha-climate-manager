@@ -482,7 +482,10 @@ async def test_history(climate_server, monkeypatch, tmp_path, engine, width):
         await close.click()
         assert await chart.bounding_box() == original_plot
         await panel.locator(".cursor").click()
-        await panel.locator(".incident").first.click()
+        await expect(panel.locator(".incident")).to_have_count(0)
+        alerts = panel.locator(".control-alerts")
+        await alerts.locator("summary").click()
+        await alerts.locator("button").first.click()
         await expect(why).to_contain_text("Thermostat ou consigne indisponible")
         await detail.click()
         await expect(clock).to_have_text("05:11:00")
@@ -1003,10 +1006,20 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
 
         await expect(details).to_be_hidden()
         assert not calls()
+
+        async def check_plot():
+            await expect(panel.locator(".incident, .forecast-legend")).to_have_count(0)
+            await expect(alerts.locator("summary")).to_have_text(
+                "2 alertes de pilotage"
+            )
+            assert await chart.evaluate("""el => {
+                const s = el.data.find(s => s.id === 'target');
+                return [s.color, s.lineStyle.type, s.lineStyle.width];
+            }""") == ["#f28512", "dashed", 2]
+
+        alerts = panel.locator(".control-alerts")
+        await check_plot()
         await toggle.click()
-        await expect(panel.locator(".incident")).to_have_count(0)
-        alerts = panel.locator(".forecast-alerts")
-        await expect(alerts.locator("summary")).to_have_text("2 alertes de pilotage")
         # Mean absolute errors from the continuous solution, 36 comparisons
         # per horizon. Only the starting conditions change between replays.
         for hours, error, origins in [
@@ -1023,9 +1036,8 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
             await expect(details).to_contain_text(error + " °C d’écart en moyenne")
             await expect(panel.locator(".cursor")).to_be_hidden()
             await expect(details).to_contain_text("36 mesures comparées")
-            await expect(panel.locator(".forecast-legend span")).to_have_text(
-                ["Mesurée", "Prévue", "Consigne"]
-            )
+            await check_plot()
+            await expect(details.locator(".forecast-values")).to_be_hidden()
             assert calls()[-1]["hours"] == hours
             points = calls()[-1]["origins"]
             assert [(p["at"] - ms) / 60000 for p in points] == origins
@@ -1077,8 +1089,10 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
         assert len(calls()) == 3
         await toggle.click()
         await expect(details).to_be_hidden()
-        await expect(alerts).to_be_hidden()
-        await expect(panel.locator(".incident").first).to_be_visible()
+        await check_plot()
+        await alerts.locator("summary").click()
+        await alerts.locator("button").last.click()
+        await expect(panel.locator(".cursor")).to_have_text("07:00")
         assert not await chart.evaluate("el=>el.data.some(s=>s.id==='forecast')")
         assert not errors
         await browser.close()
