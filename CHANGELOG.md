@@ -6,6 +6,7 @@ Préversion du 1er janvier 2027.
 
 - Avec Alert Manager 2.19.0-dev.15 ou ultérieur, retrouvez les entités manquantes dans vos pièces, règles, plannings et réglages de vacances. Vous pouvez aussi remplacer la sonde extérieure ou un contact d’ouverture.
 - Vérifiez les utilisations cochées avant de confirmer. Une pièce réaffectée à un autre thermostat repasse en Auto et peut envoyer une consigne immédiatement.
+- Les consignes restent alignées dans la vue des profils et dans la fiche de la pièce, même si le nom d’un profil occupe deux lignes.
 - Depuis la 1.2.x, suivez d’abord [les étapes de migration de la version 1.3.0](https://github.com/zoic21/ha-climate-manager/releases/tag/1.3.0).
 
 ## 1.3.0

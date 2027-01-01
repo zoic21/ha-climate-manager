@@ -47,7 +47,21 @@ async def open_panel(page, hass, url, *, group="system-admin", path=""):
     panel = page.locator(config["name"])
     # Allow for cold HA frontend startup with concurrent browser workers.
     await panel.locator("ha-card").first.wait_for(timeout=15000)
+    # HA loads the mobile sheet and fonts after the first card is visible.
+    await panel.evaluate("""async el => {
+        await el.sheetReady;
+        await document.fonts.ready;
+    }""")
     return panel
+
+
+async def wait_for_sheet(panel):
+    """Wait for the native sheet to reach its final position before interacting."""
+    sheet = panel.locator(".mobile-sheet .sheet.show")
+    await expect(sheet).to_be_visible()
+    await sheet.evaluate("""async el => {
+        await Promise.allSettled(el.getAnimations().map(a => a.finished));
+    }""")
 
 
 async def select_entity(picker, name, *, mobile):
@@ -1947,6 +1961,8 @@ async def test_panel_scroll(climate_server, monkeypatch, engine, width):
         assert await position() == 0
         await panel.get_by_role("button", name="Pilotage").click()
         await expect(drawer.locator("ha-switch").last).to_be_visible()
+        if width < 600:
+            await wait_for_sheet(panel)
         body = drawer.locator(".detail")
         await body.evaluate("n => n.scrollTop = n.scrollHeight")
         before = await position(body)
@@ -2012,6 +2028,7 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
                 await panel.locator("ha-snap-bottom-sheet").evaluate(
                     "el => el.snapTo('half')"
                 )
+                await wait_for_sheet(panel)
             await panel.locator(".profile").get_by_role("button", name=label).click()
 
         await expect(save).to_be_hidden()
@@ -2451,6 +2468,11 @@ async def test_create_edit_and_compare(
         async def click(name):
             await activate(button(name))
 
+        async def open_day(name):
+            await click(name)
+            if mobile:
+                await wait_for_sheet(panel)
+
         async def section(name):
             await activate(panel.get_by_role("button", name=name).first)
 
@@ -2702,7 +2724,7 @@ async def test_create_edit_and_compare(
         ).to_have_count(0)
         if mobile:
             await click("Voir les 7 jours")
-        await click("Lundi")
+        await open_day("Lundi")
         await expect(button("Enregistrer")).to_be_hidden()
         await fits(panel, editing=False)
         # Exercise both display scales on a detached calendar. No cooling command.
@@ -2743,7 +2765,7 @@ async def test_create_edit_and_compare(
         await start.fill("07:00")
         await end.fill("09:00")
         await click("Valider")
-        await click("Lundi")
+        await open_day("Lundi")
         await section("07:00 – 09:00")
         await expect(drawer).to_have_accessible_name("Modifier le créneau")
         await click("Diviser")
@@ -2752,7 +2774,7 @@ async def test_create_edit_and_compare(
             panel.get_by_role("textbox", name="Heure de séparation")
         ).to_have_value("08:00")
         await click("Valider")
-        await click("Lundi")
+        await open_day("Lundi")
         await section("08:00 – 09:00")
         await start.fill("07:30")
         await click("Valider")
@@ -2760,17 +2782,17 @@ async def test_create_edit_and_compare(
         await start.fill("08:00")
         await choose(panel.locator(".detail ha-select"), "Éco · 19 °C")
         await click("Valider")
-        await click("Lundi")
+        await open_day("Lundi")
         await expect(panel.locator(".free-slot")).to_have_count(2)
         await click("09:00 – 24:00 Plage libre")
         await expect(start).to_have_value("09:00")
         await expect(end).to_have_value("24:00")
         await click("Fermer")
-        await click("Lundi")
+        await open_day("Lundi")
         await click("Copier la journée")
         await activate(drawer.get_by_role("button", name="Mardi", exact=True))
         await click("Valider")
-        await click("Mardi")
+        await open_day("Mardi")
         await expect(button("08:00 – 09:00 Éco")).to_be_visible()
         await fits(panel, editing=False)
         await click("Fermer")
@@ -2789,7 +2811,7 @@ async def test_create_edit_and_compare(
         await expect(schedule_fields).to_be_hidden()
         await click("Valider")
         await expect(native).to_have_count(0)
-        await click("Mardi")
+        await open_day("Mardi")
         await section("08:00 – 09:00")
         await click("Supprimer")
         await expect(button("Télétravail")).to_be_visible()
@@ -4200,11 +4222,14 @@ async def test_drag_rules(climate_server, monkeypatch, width):
                 "el => !!el._sortable",
                 arg=await panel.locator("ha-sortable").element_handle(),
             )
+            # Raw pointer coordinates bypass Playwright's stability and hit checks.
+            await handles.last.click(trial=True)
             start, end = (
                 await handles.last.bounding_box(),
                 await handles.first.bounding_box(),
             )
-            x = start["x"] + start["width"] / 2
+            # Grab the handle itself, outside the nested HA icon's shadow root.
+            x = start["x"] + start["width"] - 5
             y = start["y"] + start["height"] / 2
             target = end["y"] + 5
             if mobile:
@@ -4888,6 +4913,8 @@ async def test_vacation_editor(climate_server, monkeypatch, engine, width, tmp_p
         await expect(
             drawer.get_by_role("spinbutton", name="Avance (min)")
         ).to_have_value("90")
+        if width < 600:
+            await wait_for_sheet(panel)
         await advance.click()
         await advance.get_by_text("Automatique", exact=True).last.click()
         await expect(

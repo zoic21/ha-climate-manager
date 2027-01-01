@@ -7,7 +7,7 @@ import pytest
 from benchmark_conditions import setup_rooms
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
-from test_panel import fits, open_panel
+from test_panel import fits, open_panel, wait_for_sheet
 
 
 @pytest.mark.asyncio
@@ -74,6 +74,8 @@ async def test_schedule_draft(climate_server, monkeypatch, engine, width):
 
         async def open_slot(interval):
             await panel.locator(".week ha-button.selected").click()
+            if mobile:
+                await wait_for_sheet(panel)
             await panel.get_by_role("button", name=interval).first.click()
 
         await open_slot("07:00 – 09:00")
