@@ -2266,7 +2266,8 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
     rooms = setup_rooms(hass)
     rooms[2]["name"] = "Chambre principale"
     rooms[3]["name"] = "Chambre supplémentaire"
-    rooms[3]["profiles"]["home"]["name"] = "Confort exceptionnel"
+    # Sharing Éco's icon also displays the names in the profile overview.
+    rooms[3]["profiles"]["home"].update(name="Confort exceptionnel", icon="mdi:leaf")
     rooms[3]["rules"] = []
     for room in rooms[2:4]:
         room["plans"][0]["week"] = [
@@ -2298,6 +2299,8 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                 return range.getClientRects().length === 1;
             });
         }"""
+        aligned = """([a, b]) =>
+            Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 1"""
         for tab in ("schedules", "rooms", "analysis"):
             section = "analysis" if tab == "analysis" else "rooms"
             await panel.locator(f'nav a[href="/climate-manager/{section}"]').click()
@@ -2336,6 +2339,14 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                         el.parentElement.getBoundingClientRect().right + 1;
                 }""")
             index = 3 if tab == "rooms" else 2
+            if tab == "rooms":
+                values = (
+                    panel.locator(".profile-room")
+                    .nth(index)
+                    .locator(".profile-values.named strong")
+                )
+                await expect(values).to_have_count(4)
+                assert await values.evaluate_all(aligned)
             await (
                 panel.locator(".comparison-row .room-name, .profile-room .room-name")
                 .nth(index)
@@ -2363,6 +2374,9 @@ async def test_mobile_room_headings(climate_server, monkeypatch):
                         ).to_have_accessible_name(re.compile("Créneaux du planning"))
                     await expect(profile.locator(".profile-title")).to_have_text(
                         "Confort exceptionnel"
+                    )
+                    assert await panel.locator(".profile .setpoint-value").evaluate_all(
+                        aligned
                     )
                     await fits(panel, editing=False)
                     await expect(profile.locator(".setpoint-value")).to_be_in_viewport(

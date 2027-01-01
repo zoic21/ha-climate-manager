@@ -1027,6 +1027,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .profile-values{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
 .profile-values button{flex:1 0 calc(20% - 5px);font-size:16px;--mdc-icon-size:16px;gap:4px;padding:3px 1px}
 .profile-values.named button{flex-basis:100px;flex-direction:column;gap:2px;overflow-wrap:anywhere;text-align:center}
+.profile-values.named button strong{margin-top:auto}
 .profile-values button span{font-size:12px}
 .group-level{padding:10px 14px;gap:10px;font-size:14px}
 .group-level .room-symbol{background:var(--card-background-color);width:38px;height:38px;border-radius:var(--climate-icon-radius)}
@@ -1145,9 +1146,9 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .profile-tiles .profile{display:block;align-self:stretch}
 .profile-tiles .profile::part(base){border-radius:14px;padding:12px 10px;width:100%;height:100%;align-items:flex-start;justify-content:flex-start;background:color-mix(in srgb,var(--accent) 13%,transparent);color:color-mix(in srgb,var(--accent) 54%,var(--primary-text-color));gap:5px}
 @media(hover:hover){.profile-tiles .profile:hover::part(base){background:color-mix(in srgb,var(--accent) 22%,transparent)}}
-.profile-tiles .profile::part(label){text-align:start;font-size:13px;overflow:visible}
+.profile-tiles .profile::part(label){display:grid;align-self:stretch;flex:1;text-align:start;font-size:13px;overflow:visible}
 .profile-tiles .profile .room-symbol{width:17px;height:17px;--mdc-icon-size:16px;background:none;color:inherit}
-.profile-content{display:grid;gap:5px}
+.profile-content{display:grid;grid-template-rows:1fr auto;gap:5px}
 .profile .setpoint-value{white-space:nowrap;font-size:21px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
 @container(max-width:680px){
  .profile-tiles{grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:4px;padding:3px 10px 12px}
