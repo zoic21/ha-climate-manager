@@ -37,8 +37,8 @@ jobs:
           echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
       - run: ruff check . && ruff format --check .
       - run: for file in custom_components/climate_manager/www/*.js; do node --check "$file"; done
-      # Each test has its own HA instance. Spread the slow browser cases across workers.
-      - run: python -m pytest -q -n 4 --maxschedchunk=1 --durations=10
+      # Each browser test starts a full HA instance. Limit contention on WebKit.
+      - run: python -m pytest -q -n 2 --maxschedchunk=1 --durations=10
 
   release:
     name: Publier la version testée
