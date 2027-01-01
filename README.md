@@ -352,7 +352,13 @@ Les trois tuiles de la carte **Apprentissage thermique** sont repliées par déf
 
 Les barres orange et bleues comparent les vitesses observées sur la même échelle en °C/h. Une chauffe qui traverse plusieurs tranches compte une seule fois dans le total.
 
-Dans la liste, la pièce passe de **En attente** à **En cours** dès le premier cycle mesuré. **Terminé** indique au moins cinq montées indépendantes et une vitesse médiane positive. La confiance dépend de la régularité des mesures. Les barres par tranche décrivent les observations. Une tranche manquante n’empêche plus la prévision.
+Dans la liste, la pièce passe de **En attente** à **En cours** dès le premier cycle mesuré. **Terminé** indique au moins cinq montées indépendantes et une vitesse médiane positive. Les barres par tranche décrivent les observations. Une tranche manquante n’empêche pas la prévision.
+
+**Confiance.** Climate Manager tient compte du nombre de mesures, de leur régularité et de l’écart entre les températures prévues et mesurées. Pour les petites variations, il estime le pas de la sonde à partir des températures observées. Cette correction s’applique aussi aux anciennes mesures exploitables. Elle ne modifie ni les températures ni les vitesses apprises.
+
+Au début de chaque chauffe et de chaque période de mesure du refroidissement, Climate Manager garde le modèle disponible à cet instant. À la fin, il vérifie la variation de température sur la durée réellement observée. Dès cinq comparaisons, touchez les barres à côté de **En direct** pour consulter l’écart absolu médian. Le calcul retient jusqu’à dix prévisions récentes par mode. Un écart de 0,1 °C ou moins peut compenser une partie des variations de vitesse. Au-delà de 0,25 °C, la confiance reste faible même si les anciennes mesures sont régulières.
+
+Ces vérifications fonctionnent en arrière-plan, même si l’anticipation est désactivée. Le graphique **Prévision** calcule séparément une moyenne sur la journée et la durée sélectionnée. Après une mise à jour, les vérifications s’accumulent au fil des cycles. Conservez l’apprentissage existant.
 
 Si l’observation est suspendue, le motif reste visible sous le statut, même lorsque les trois sections sont repliées. Un changement de règle conserve le cycle en cours si la consigne confirmée et l’activité du thermostat sont restées identiques, avec des relevés valides et les ouvrants fermés.
 
@@ -403,7 +409,7 @@ Avec l’option active, l’heure d’une hausse au planning devient l’heure d
 
 - Le planning n’anticipe aucune hausse ou baisse entre un créneau et une plage sans consigne. Pour permettre une anticipation, prévoyez deux créneaux consécutifs.
 - Pour les hausses et les baisses, une variante conditionnée par le planning standard est vérifiée à l’heure du changement. Les états futurs des capteurs externes restent inconnus.
-- Le modèle simule la période sous la consigne actuelle puis cherche la dernière minute de départ compatible avec la température visée. Il faut au moins cinq montées indépendantes, une vitesse médiane positive et une dispersion suffisamment faible. Les estimations de plus de quatre heures restent indicatives. Si les données sont insuffisantes ou si la pièce est déjà à température, le planning conserve son horaire.
+- Le modèle simule la période sous la consigne actuelle puis cherche la dernière minute de départ compatible avec la température visée. Il faut au moins cinq montées indépendantes, une vitesse médiane positive et une confiance moyenne ou élevée en chauffe. Les estimations de plus de quatre heures restent indicatives. Si les données sont insuffisantes ou si la pièce est déjà à température, le planning conserve son horaire.
 - Après trois anticipations confirmées à la même température, le modèle corrige progressivement l’estimation à partir des sept derniers résultats exploitables. Il compare le temps réellement écoulé depuis l’envoi à la durée brute prévue. Une avance limitée par le réglage de la pièce ne crée donc pas de retard artificiel à compenser. La correction est bornée à 30 minutes et ne réduit jamais la durée de plus de moitié.
 - Pendant la période d’anticipation, le départ est réévalué toutes les cinq minutes et à l’heure calculée. Une fois la consigne envoyée, l’heure d’arrivée actualisée reste indicative. Une ouverture, une modification du planning, une règle, le Manuel ou un profil forcé restent prioritaires.
 - Une règle commune active suspend l’anticipation des créneaux. Le nom du profil n’a aucun effet particulier.

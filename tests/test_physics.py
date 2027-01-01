@@ -100,6 +100,131 @@ def test_learning_confidence_distinguishes_heat_rest_and_missing_samples():
     assert room.summary(compact=True)["cooling_confidence"] == "high"
 
 
+@pytest.mark.parametrize("outdoor", [None, 5])
+def test_slow_rise_rounded_to_tenths_preserves_the_estimate(outdoor):
+    room = RoomModel()
+    for day, duration in enumerate([15, 20, 25, 30] * 3):
+        start = 19.001 + 0.01 * day
+        for minute in range(0, duration + 1, 5):
+            air = round(start + 0.3 * minute / 60, 1)
+            room.observe(
+                Reading(
+                    day * DAY + minute * MINUTE, air, 20, minute < duration, outdoor
+                )
+            )
+    data = room.summary()
+    assert data["heating_confidence"] == "high"
+    assert data["confidence_checks"] == 7
+    assert data["confidence_error"] == pytest.approx(0.025)
+    assert room.predict(Reading(13 * DAY, 19.5, 20, False, outdoor)) == 100
+    # Existing installations have no saved errors. Rounding still applies,
+    # without using the fitted model to grade its own training observations.
+    for row in room.history["heating"]:
+        row.pop("net_error", None)
+        row.pop("forecast_error", None)
+    restored = RoomModel(room.history).summary()
+    assert restored["confidence_error"] is None and restored["confidence_checks"] == 0
+    assert restored["heating_confidence"] == "high"
+
+
+def test_frozen_forecast_survives_intermediate_updates_and_late_stop():
+    room = RoomModel()
+    for day in range(5):
+        room.observe(Reading(day * DAY, 18, 21, True, 5))
+        room.observe(Reading(day * DAY + 15 * MINUTE, 18.5, 21, False, 5))
+    # This run outweighs the old ones. Re-fitting mid-run would erase the error.
+    start = 120 * DAY
+    room.observe(Reading(start, 18, 21, True, 5))
+    for minute in (15, 30):
+        room.observe(Reading(start + minute * MINUTE, 18 + minute / 15, 21, True, 5))
+        assert room.summary()["confidence_checks"] == 0
+    assert room.summary()["speed"] == 4
+    room.observe(Reading(start + 31 * MINUTE, 20, 21, False, 5, start + 30 * MINUTE))
+    row = room.history["heating"][-1]
+    assert row["forecast_error"] == row["net_error"] == 1
+    assert room.summary()["confidence_checks"] == 1
+    assert RoomModel(room.history).summary()["confidence_checks"] == 1
+
+
+@pytest.mark.parametrize("interruption", ["restart", "target"])
+def test_interrupted_heating_does_not_grade_a_partial_forecast(interruption):
+    room = train()
+    start = 13 * DAY
+    before = room.summary()["confidence_checks"]
+    room.observe(Reading(start, 18, 21, True, 5))
+    if interruption == "restart":
+        room.observe(Reading(start + 15 * MINUTE, 18.2, 21, True, 5))
+        room = RoomModel(room.history)
+        room.observe(Reading(start + 20 * MINUTE, 18.3, 21, True, 5))
+    else:
+        room.observe(Reading(start + 5 * MINUTE, 18.1, 22, True, 5))
+    room.observe(
+        Reading(
+            start + 40 * MINUTE, 19, 22 if interruption == "target" else 21, False, 5
+        )
+    )
+    assert room.summary()["confidence_checks"] == before
+    last = room.history["heating"][-1]
+    assert last["started"] == start and last["gain"] > 0
+    assert "forecast_error" not in last and "net_error" not in last
+
+
+def test_weather_errors_and_fallback_are_separate_and_optional_on_restore():
+    room = train()
+    for row in room.history["heating"][-7:]:
+        row.update(net_error=0.4, forecast_error=0.15)
+    room.history["heating"][-1].update(net_error=-1, forecast_error="invalid")
+    restored = RoomModel(room.history)
+    restored.observe(Reading(13 * DAY, 18, 21, True, 5))
+    data = restored.summary()
+    assert data["count"] == 12 and data["confidence_checks"] == 6
+    assert data["confidence_error"] == 0.15 and data["heating_confidence"] == "medium"
+    restored.observe(Reading(13 * DAY + MINUTE, 18, 21, True))
+    data = restored.summary()
+    assert (
+        data["confidence_error"] == 0.4
+        and data["confidence_reason"] == "forecast_error"
+    )
+    assert data["current"]["confidence"] == data["heating_confidence"] == "low"
+
+
+def test_stable_old_speed_cannot_hide_recent_misses_or_prevent_recovery():
+    room = RoomModel()
+    for day, gain in enumerate([0.5] * 20 + [0.1] * 5 + [0.5] * 5):
+        room.observe(Reading(day * DAY, 18, 21, True))
+        room.observe(Reading(day * DAY + 15 * MINUTE, 18 + gain, 21, False))
+        if day == 20:
+            assert room.summary()["heating_confidence"] == "high"
+        if day == 24:
+            room = RoomModel(room.history)
+            data = room.summary()
+            assert data["speed"] == 2 and data["learned"] and not data["ready"]
+            assert data["confidence_checks"] == 10 and data["confidence_error"] == 0.4
+            assert data["confidence_reason"] == "forecast_error"
+            assert room.predict(Reading(day * DAY + 3600, 18, 19, False)) is None
+    assert room.summary()["heating_confidence"] == "high"
+    assert room.predict(Reading(31 * DAY, 18, 19, False)) == 30
+
+
+def test_cooling_accuracy_is_independent_of_heat_and_requires_outdoor():
+    room = RoomModel()
+    for day, drop in enumerate([0.1, 0.2, 0.3] * 5 + [1.0] * 5):
+        for minute in (0, 30, 60, 90):
+            air = 20 - drop * max(0, minute - 30) / 60
+            room.observe(Reading(day * DAY + minute * MINUTE, air, 17, False, 5))
+        if day == 14:
+            data = room.summary()
+            assert data["cooling_confidence"] == "medium"
+            assert data["confidence_checks"] == 10 and data["confidence_error"] == 0.1
+    data = room.summary()
+    assert data["heating_confidence"] is None
+    assert data["current"]["confidence"] == data["cooling_confidence"] == "low"
+    assert data["confidence_reason"] == "forecast_error"
+    room.observe(Reading(20 * DAY, 19, 17, False))
+    assert room.summary()["confidence_reason"] == "no_outdoor"
+    assert room.summary()["confidence_error"] is None
+
+
 def test_missing_context_does_not_invent_zero_losses_or_deduct_them_twice():
     room = train(tau=0)
     room.observe(Reading(13 * DAY, 20, 19, False))

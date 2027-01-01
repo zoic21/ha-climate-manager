@@ -85,7 +85,8 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | `model` | `power` en °C/h à la température extérieure de référence `reference` en °C. Sans référence, vitesse nette estimée. `loss` en h⁻¹, `weather_slope` en (°C/h)/°C et constante de temps `inertia` en minutes. `inertia_samples` compte les cycles exploitables. En dessous de trois, la valeur interne zéro signifie que l’inertie reste à déterminer. |
 | `balance` | Vitesses en °C/h. `net` est la vitesse à pleine puissance, `power` l’apport brut ajusté à la météo, `loss` la perte actuelle positive ou nulle et `loss_per_10` la perte pour 10 °C d’écart. Chaque donnée indisponible vaut `null`. |
 | `heating_confidence`, `cooling_confidence` | Confiance en chauffe et au repos, indépendamment de la présence d’une heure estimée. Chaque valeur est `low`, `medium`, `high` ou `null` en l’absence de mesures pour ce mode. Sans température extérieure au dernier relevé, la chauffe utilise la vitesse nette et la confiance au repos est limitée à `low`. |
-| `confidence_reason` | Motif d’une confiance faible pour la chauffe ou, pendant une baisse, le refroidissement. Valeurs possibles `few_samples`, `no_change`, `variable` et `no_outdoor`. Sinon `null`. |
+| `confidence_reason` | Motif d’une confiance faible pour la chauffe ou, pendant une baisse, le refroidissement. Valeurs possibles `few_samples`, `no_change`, `variable`, `forecast_error` et `no_outdoor`. Sinon `null`. |
+| `confidence_checks`, `confidence_error` | Nombre de prévisions vérifiées retenues (0 à 10) et médiane pondérée de leurs erreurs absolues en °C pour le même mode que `confidence_reason`. L’écart reste `null` avant cinq comparaisons ou sans référence exploitable. |
 | `learned` | Cinq montées indépendantes ou plus et vitesse nette médiane positive. |
 | `ready` | Modèle de chauffe exploitable dans les conditions actuelles. Chaque départ vérifie aussi le délai et la possibilité d’atteindre la consigne. |
 | `peaks`, `gain`, `max_gain`, `lag`, `overshoot` | Nombre d’arrêts mesurés, hausse médiane et maximale après arrêt, délai médian du pic et dépassement médian de consigne. |
@@ -98,7 +99,18 @@ Le bilan utilise la température extérieure du relevé et la même correction m
 
 Chaque ligne de `heating` ou `cooling_by_gap` contient `gap` (borne supérieure incluse), `rate` (médiane pondérée), `count` et `confidence`. Le pas vaut 0,5 °C en chauffe et 5 °C au repos. Chaque cycle de chauffe fournit une observation par tranche traversée. Dans `heating`, `rises` compte les cycles avec une hausse sur cette tranche. Les stagnations et les baisses restent incluses dans `count`, la médiane et la dispersion. Une fenêtre au repos donne une observation de refroidissement. Les poids diminuent de moitié tous les 30 jours.
 
-La confiance est `medium` dès cinq montées ou cinq observations au repos, avec une médiane positive et un écart absolu médian de 25 % au plus de cette valeur. Elle est `high` à partir de dix observations avec au plus 10 % de dispersion. Le modèle de chauffe utilise une seule contribution par cycle. Les tranches ne servent qu’aux graphiques.
+La confiance du modèle exige au moins cinq montées ou cinq mesures de refroidissement exploitables et une médiane positive. Pour chaque variation positive dans le sens attendu, le modèle déduit de l’écart absolu à la médiane une marge d’arrondi, sans descendre sous zéro. Si les deux températures sont compatibles avec un pas de 0,1 °C ou de 0,01 °C, la marge vaut la moitié du pas, convertie dans l’unité du modèle selon la durée, l’inertie et les pertes. Sans ces données, la marge est nulle. La dispersion est la médiane pondérée des écarts corrigés divisée par la médiane du modèle. Les tranches des graphiques conservent leur dispersion brute.
+
+Chaque chauffe continue terminée de quatre heures au plus et chaque intervalle de refroidissement avec sonde extérieure comptent au maximum une fois. Le modèle du début de l’intervalle estime la variation sur sa durée effective, avant intégration du résultat dans l’apprentissage. La chauffe conserve séparément l’erreur avec correction extérieure (`forecast_error`) et sans correction (`net_error`). Le refroidissement utilise `forecast_error`. Les mesures sans prévision restent valides et ne comptent pas comme des erreurs nulles.
+
+| Erreur absolue médiane des dix dernières comparaisons disponibles | Dispersion maximale pour `medium` | Dispersion maximale pour `high` (au moins dix observations) |
+| --- | --- | --- |
+| Moins de cinq comparaisons | 25 % | 10 % |
+| Au plus 0,10 °C | 50 % | 10 %, puis 25 % dès dix comparaisons |
+| Plus de 0,10 °C et au plus 0,25 °C | 25 % | Jamais |
+| Plus de 0,25 °C | Jamais | Jamais |
+
+Une dispersion trop forte donne `variable`. Une erreur supérieure à 0,25 °C impose `low` avec le motif `forecast_error`. Seule une confiance en chauffe `medium` ou `high` permet un nouveau départ anticipé.
 
 Au repos, le modèle estime la décroissance de l’écart intérieur–extérieur après le pic d’inertie. Sans coefficient de perte ou sans température extérieure, il utilise la médiane de refroidissement avec une confiance faible. Une cible inférieure ou égale à la température extérieure, une observation suspendue ou un apport détecté donne `current: null`.
 

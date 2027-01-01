@@ -3643,6 +3643,14 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             await expect(reason).to_have_js_property("open", True)
             await page.keyboard.press("Escape")
         await expect(reason).to_have_js_property("open", False)
+        second.history["heating"] = [
+            dict(cycle, net_error=0.4) for cycle in second.history["heating"]
+        ]
+        manager.learning.changed()
+        await expect(confidence).to_have_accessible_name(
+            "Confiance faible · Les dernières prévisions s’écartent trop des mesures. "
+            "Écart médian de 0,4 °C sur 5 prévisions."
+        )
         second.interrupt()
         now = time.time()
         second.observe(Reading(now - 1800, 19.9, 20, True))

@@ -5,6 +5,7 @@ from math import exp, expm1, log, log1p
 
 MIN_MATCHES = 5
 HALF_LIFE = 30 * 86400
+CHECK_WINDOW = 10
 
 
 def recent(samples):
@@ -26,22 +27,54 @@ def recent(samples):
 class Confidence:
     level: str
     reason: str | None = None
+    error: float | None = None
+    checked: int = 0
 
 
-def confidence(samples, rate, count):
+def confidence(samples, rate, count, checks=None):
+    """Keep the original dispersion test for chart bands without cycle data."""
     if count < MIN_MATCHES:
         return Confidence("low", "few_samples")
     if rate is None or rate <= 0:
         return Confidence("low", "no_change")
-    deviation = recent([(t, abs(v - rate)) for t, v in samples])
-    if deviation > 0.25 * rate:
-        return Confidence("low", "variable")
-    return Confidence("high" if count >= 10 and deviation <= 0.1 * rate else "medium")
+    deviations = []
+    errors = []
+    for i, (stamp, value) in enumerate(samples):
+        margin, error = checks[i] if checks else (0, None)
+        deviations.append((stamp, max(0, abs(value - rate) - margin)))
+        if error is not None:
+            errors.append((stamp, error))
+    spread = recent(deviations) / rate
+    # Each completed run gets one vote, including when preheat was disabled.
+    # A stable historical speed must not hide a recent change in performance.
+    errors = errors[-CHECK_WINDOW:]
+    error = recent(errors) if len(errors) >= MIN_MATCHES else None
+    if error is not None and error > 0.25:
+        return Confidence("low", "forecast_error", error, len(errors))
+    # Confirmed accuracy can compensate for some scatter, never for a missing
+    # rise. Require a full window of checks before relaxing the high threshold.
+    accurate = error is not None and error <= 0.10
+    if spread > (0.50 if accurate else 0.25):
+        return Confidence("low", "variable", error, len(errors))
+    regular = spread <= (0.25 if len(errors) == CHECK_WINDOW else 0.10)
+    high = count >= 10 and regular and (error is None or accurate)
+    return Confidence("high" if high else "medium", None, error, len(errors))
+
+
+def _rounding(row, change):
+    """Half a display step in °C, inferred conservatively from both endpoints."""
+    air = row.get("air")
+    if air is not None and change > 0:
+        for digits, margin in ((1, 0.05), (2, 0.005)):
+            if round(air, digits) == air and abs(round(change, digits) - change) < 1e-8:
+                return margin
+    return 0
 
 
 def _loss(rows):
     """At rest, T - Tout decays exponentially. Ignore tiny or reversed gradients."""
     samples = []
+    checks = []
     for row in rows:
         if row.get("air") is None or row.get("outdoor") is None:
             continue
@@ -50,7 +83,9 @@ def _loss(rows):
         drop = row["rate"] * hours
         if gap >= 2 and 0 <= drop < gap:
             samples.append((row["time"], -log1p(-drop / gap) / hours))
-    return samples
+            margin = -log1p(-_rounding(row, drop) / gap) / hours
+            checks.append((margin, row.get("forecast_error")))
+    return samples, checks
 
 
 def _response(minutes, tau, loss):
@@ -192,6 +227,15 @@ class Balance:
             air = value
         return air
 
+    def heating_error(self, air, outdoor, minutes, gain):
+        """Use the forecast trajectory up to the measured end of the rise."""
+        whole = int(minutes)
+        predicted = self.warming(air, outdoor, whole, 0)
+        if minutes > whole:
+            following = self.warming(predicted, outdoor, 1, whole)
+            predicted += (following - predicted) * (minutes - whole)
+        return round(abs(predicted - air - gain), 4)
+
     def projection(self, minutes, air, target, outdoor, elapsed=0, stopped=None):
         """One fixed-setpoint forecast. Index zero is the measured air at dispatch."""
         values = [air]
@@ -256,27 +300,33 @@ class Balance:
 
 def fit(heating, cooling, peaks):
     """Identify loss at rest first, then recover gross input during heating."""
-    losses = _loss(cooling)
+    losses, cooling_checks = _loss(cooling)
     loss = recent(losses) if len(losses) >= MIN_MATCHES else 0
     tau, inertia_samples = _inertia(heating, loss)
     net, gross = [], []
+    net_checks, gross_checks = [], []
     rises = paired_rises = 0
     for row in heating:
         duration = row["minutes"]
         if duration <= 0:
             continue
-        factor = duration / 60 / _response(duration, tau, 0)
+        response = _response(duration, tau, 0)
+        factor = duration / 60 / response
+        margin = _rounding(row, row["gain"])
         rises += row["speed"] > 0
         net.append((row["time"], row["speed"] * factor))
+        net_checks.append((margin / response, row.get("net_error")))
         if row.get("air") is not None and row.get("outdoor") is not None:
             # Replacing lost heat during a stall is not a measured rise.
             paired_rises += row["speed"] > 0
+            response = _response(duration, tau, loss)
+            gross_checks.append((margin / response, row.get("forecast_error")))
             gross.append(
                 (
                     row["time"],
                     row["outdoor"],
                     (row["speed"] * duration / 60 + _passive_drop(row, duration, loss))
-                    / _response(duration, tau, loss),
+                    / response,
                 )
             )
     reference = None
@@ -288,6 +338,7 @@ def fit(heating, cooling, peaks):
         values = [(t, p - slope * (temp - reference)) for t, temp, p in gross]
     power = recent(values)
     net_speed = recent(net)
+    net_quality = confidence(net, net_speed, rises, net_checks)
     gain = recent([(r["time"], r["gain"]) for r in peaks]) or 0
     lag = recent([(r["time"], r["lag"]) for r in peaks]) or 0
     return Balance(
@@ -303,11 +354,11 @@ def fit(heating, cooling, peaks):
         lag=lag if gain > 0 else 0,
         rises=rises,
         rests=len(losses),
-        quality=confidence(
-            values, power, paired_rises if reference is not None else rises
-        ),
-        net_quality=confidence(net, net_speed, rises),
-        cooling_quality=confidence(losses, loss, len(losses)),
+        quality=confidence(values, power, paired_rises, gross_checks)
+        if reference is not None
+        else net_quality,
+        net_quality=net_quality,
+        cooling_quality=confidence(losses, loss, len(losses), cooling_checks),
     )
 
 

@@ -895,6 +895,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
       no_change: cooling ? "Aucune baisse régulière mesurée." : "Aucune hausse régulière mesurée.",
       variable: cooling ? "La pièce ne refroidit pas toujours à la même vitesse."
         : "La pièce ne se réchauffe pas toujours à la même vitesse.",
+      forecast_error: "Les dernières prévisions s’écartent trop des mesures.",
       no_outdoor: "Température extérieure indisponible.",
     }[data.confidence_reason];
   }
@@ -937,7 +938,9 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
       const arrival = forecast.arrival * 1000;
       const day = date.format(arrival);
       const level = forecast.confidence;
-      const explanation = reason || (level === "high"
+      const accuracy = data.confidence_error == null ? "" :
+        "Écart médian de " + gain(data.confidence_error) + " sur " + data.confidence_checks + " prévisions.";
+      const explanation = [reason, accuracy].filter(Boolean).join(" ") || (level === "high"
         ? "Les mesures sont nombreuses et très régulières."
         : "Les mesures sont assez régulières pour estimer l’heure d’arrivée.");
       const confidence = el("button", "eta-confidence", confidenceBars(el, level));
@@ -1276,7 +1279,7 @@ function showHeating(panel, host, signal, ui) {
     tile.append(status);
     return tile;
   });
-  list.append(note("La confiance dépend du nombre de mesures et de leur régularité."));
+  list.append(note("La confiance dépend du nombre de mesures, de leur régularité et de la précision des prévisions."));
   const view = el("div", "heat-view");
   const wave = heatSelector(view, buffers, period, panel, signal, ui, updateLabel);
   view.append(

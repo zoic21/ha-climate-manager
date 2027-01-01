@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from math import ceil, isfinite
 
-from .physics import MIN_MATCHES, confidence, fit, recent
+from .physics import MIN_MATCHES, Balance, Confidence, confidence, fit, recent
 
 MINUTE = 60
 HOUR = 3600
@@ -128,6 +128,7 @@ class Heating:
     """One vote per uninterrupted heating cycle in each band it traverses."""
 
     start: Reading
+    forecast: Balance | None
     cycle: float = field(init=False)
     window_time: float = field(init=False)
     window_air: float = field(init=False)
@@ -296,6 +297,22 @@ class Heating:
                 row["first_minutes"], row["first_gain"] = self.first
         return row
 
+    def check_forecast(self, row):
+        """Score only the final rise, never a partial window or a resumed run."""
+        if not (
+            self.uninterrupted
+            and self.forecast
+            and self.forecast.learned
+            and 0 < row["minutes"] <= HORIZON / MINUTE
+        ):
+            return
+        air, minutes, gain = self.start.air, row["minutes"], row["gain"]
+        row["net_error"] = self.forecast.heating_error(air, None, minutes, gain)
+        if row.get("outdoor") is not None and self.forecast.reference is not None:
+            row["forecast_error"] = self.forecast.heating_error(
+                air, self.start.outdoor, minutes, gain
+            )
+
     def live(self, point):
         elapsed = max(0, point.observed - self.start.time)
         gain = round(point.air - self.start.air, 3)
@@ -316,6 +333,7 @@ class Rest:
     heating_target: float | None
     peak: Reading | None = None
     baseline: Reading | None = None
+    forecast: Balance | None = None
     external_gain: bool = False
 
     def observe(self, point):
@@ -328,7 +346,7 @@ class Rest:
             self.external_gain = point.air > first.air
             if self.external_gain:
                 return None
-            return "cooling", {
+            row = {
                 "time": point.observed,
                 "rate": (first.air - point.air) * HOUR / elapsed,
                 "hours": elapsed / HOUR,
@@ -337,6 +355,12 @@ class Rest:
                 else None,
                 "air": first.air,
             }
+            if self.forecast and self.forecast.loss and row["outdoor"] is not None:
+                predicted = self.forecast.coast(
+                    first.air, first.outdoor, elapsed / MINUTE
+                )
+                row["forecast_error"] = round(abs(predicted - point.air), 4)
+            return "cooling", row
 
         elapsed = point.observed - self.start.time
         if (
@@ -422,7 +446,11 @@ def _restore(rows, series):
             ):
                 continue
         # A live model closes its own last row. Never mutate the saved snapshot.
-        valid.append(row.copy())
+        copy = row.copy()
+        for key in ("forecast_error", "net_error"):
+            if key in copy and (not number(copy[key]) or copy[key] < 0):
+                copy.pop(key)
+        valid.append(copy)
     return valid
 
 
@@ -633,16 +661,28 @@ class RoomModel:
                     }
                 self._record("heating", row)
                 changed = True
-        if self.rest and (observation := self.rest.observe(point)):
-            self._record(*observation)
-            changed = True
+            if not point.heating and rows and rows[-1]["started"] == self.heating.cycle:
+                # The last air report can precede the valve's stop event.
+                closed = rows[-1].copy()
+                self.heating.check_forecast(closed)
+                rows[-1] = closed
+        if self.rest:
+            earlier = self.rest.baseline
+            if observation := self.rest.observe(point):
+                self._record(*observation)
+                changed = True
+            if not point.heating and self.rest.baseline is not earlier:
+                self.rest.forecast = self._balance()
         if point.heating:
             self.rest = None
             if not self.heating:
-                self.heating = Heating(point)
+                self.heating = Heating(point, self._balance())
                 if self._restored and rows:
                     self.heating.resume(rows[-1])
             elif not previous or point.target != previous.target:
+                # Even a target change before the first window invalidates
+                # the original forecast, but the next rise is still useful.
+                self.heating.forecast = None
                 self.heating.reset_window(point)
         else:
             self.heating = None
@@ -669,11 +709,13 @@ class RoomModel:
         )
         # A missing outdoor reading forces the fallback cooling estimate.
         no_outdoor = self.previous is not None and self.previous.outdoor is None
-        cooling_level = "low" if no_outdoor else model.cooling_quality.level
+        cooling_quality = (
+            Confidence("low", "no_outdoor") if no_outdoor else model.cooling_quality
+        )
         status = {
             "count": len(rows),
             "heating_confidence": quality.level if rows else None,
-            "cooling_confidence": cooling_level if cooling else None,
+            "cooling_confidence": cooling_quality.level if cooling else None,
             "learned": model.learned,
             "ready": model.learned and quality.level != "low",
             "cooling_down": not self.pause_reason and self.cooling,
@@ -692,7 +734,6 @@ class RoomModel:
         holding = bool(heating and heating.holding)
         rising = heating and not holding
         current = None
-        reason = quality.reason
         if rising and point.gap > 0 and model.rises >= MIN_MATCHES:
             minutes = model.warmup(
                 point.air, point.target, point.outdoor, self._elapsed(point)
@@ -705,7 +746,7 @@ class RoomModel:
                 )
             since = heating.start.time
         elif status["cooling_down"]:
-            reason = "no_outdoor" if no_outdoor else model.cooling_quality.reason
+            quality = cooling_quality
             minutes = model.cooldown(
                 point.air, point.target, point.outdoor, self._stopped(point)
             )
@@ -714,7 +755,7 @@ class RoomModel:
                 current = dict(
                     minutes=minutes,
                     matches=model.rests if with_loss else len(cooling),
-                    confidence=cooling_level,
+                    confidence=quality.level,
                 )
             since = self.cooling_since
         if current:
@@ -728,7 +769,9 @@ class RoomModel:
         )
         return {
             **status,
-            "confidence_reason": reason,
+            "confidence_reason": quality.reason,
+            "confidence_error": quality.error,
+            "confidence_checks": quality.checked,
             "balance": model.rates(
                 point.air if point else None, point.outdoor if point else None
             ),
