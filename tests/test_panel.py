@@ -3425,6 +3425,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         )
         drawer = panel.locator(".drawer")
         await expect(drawer).to_have_accessible_name("Diagnostic thermique")
+        if width < 600:
+            await wait_for_sheet(panel)
         await expect(drawer).to_be_in_viewport()
         bounds = await drawer.bounding_box()
         if width < 600:
