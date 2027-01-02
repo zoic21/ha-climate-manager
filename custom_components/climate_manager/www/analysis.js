@@ -199,9 +199,8 @@ const css = `
 .diagnostic-points{display:flex;align-items:center;justify-content:space-between;flex:1;gap:4px}
 .diagnostic-extra>details:last-child>summary,.diagnostic-cards>details>summary{color:var(--secondary-text-color)}
 .diagnostic-cards>details>summary{font-weight:400;padding-inline:4px}
-.diagnostic-cards details details,.diagnostic-group{border-top:1px solid var(--divider-color)}
+.diagnostic-group{border-top:1px solid var(--divider-color)}
 .diagnostic-group h4{display:flex;align-items:center;gap:8px;margin:12px 0 6px;font-size:13px;font-weight:600;--mdc-icon-size:16px}
-.diagnostic-cards details details summary{font-size:13px}
 .diagnostic-cards details>div{padding-bottom:12px}
 .diagnostic-cards .diagnostic-explanation .muted+.muted{margin-top:8px}
 .thermal-diagnostics .thermal-stat{font-size:13px}
@@ -997,7 +996,8 @@ function thermalDiagnostics(panel, ui, room, back) {
   const heading = el("div", "diagnostic-heading", back, symbol(roomIcon(panel.ha, room)),
     el("div", "", el("strong", "", room.name), status));
   const heat = section(false), cool = section(true);
-  const help = fold("Comprendre les niveaux de confiance", "information-outline", levels(), fold("Calcul du score", null, scoring()));
+  const help = fold("Comprendre les niveaux de confiance", "information-outline",
+    levels(), group("Calcul du score", "calculator-variant-outline", scoring()));
   const cards = el("div", "diagnostic-cards", heat.card, cool.card, help);
   const element = el("div", "thermal-diagnostics", heading, observation, cards);
   // Reveal the expanded rows without scrolling the page behind the drawer.

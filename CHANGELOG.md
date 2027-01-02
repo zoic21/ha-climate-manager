@@ -1,5 +1,27 @@
 # Climate Manager
 
+## 1.5.0
+
+Version stable du 2 janvier 2027
+
+**Apprentissage thermique et anticipation**
+
+- Le modèle apprend la vitesse de chauffe de chaque pièce, ses déperditions, l’inertie des radiateurs et la chaleur restituée après l’arrêt. Ces estimations affinent l’anticipation du planning et du retour de vacances.
+- Dans **Analyse**, comparez les prévisions aux températures mesurées à 1 h, 2 h ou 4 h. Le diagnostic distingue la confiance en chauffage de la confiance en refroidissement.
+- Ouvrez **Comprendre les niveaux de confiance** pour voir les conditions d’anticipation et le calcul du score en un seul geste. **Données techniques** affiche aussi toutes ses rubriques sans sous-menu.
+- Les administrateurs peuvent recalculer l’apprentissage d’une pièce depuis son diagnostic ou utiliser **Tout recalculer** pour toutes les pièces.
+
+**Sondes et vannes**
+
+- Sélectionnez plusieurs sondes pour utiliser la moyenne des températures valides. Vous pouvez transmettre cette moyenne aux vannes compatibles dans **Réglages → Mesures**.
+- Le capteur **Défaut de mesure** signale les sondes écartées et les échecs de transmission. Avec Alert Manager 2.19.0-dev.15 ou ultérieur, vous pouvez retrouver et remplacer les entités manquantes.
+
+**Mise à jour**
+
+- Depuis la 1.2.x, suivez d’abord les [étapes de migration vers la 1.3.0](https://github.com/zoic21/ha-climate-manager/releases/tag/1.3.0).
+- Redémarrez Home Assistant et actualisez le panneau. Le nouveau modèle relit automatiquement jusqu’à 14 jours d’historique lors de sa première installation. Conservez l’apprentissage existant.
+- Depuis la 1.5.0-dev.16, aucun recalcul n’est nécessaire.
+
 ## 1.5.0-dev.16
 
 Préversion du 2 janvier 2027 · Diagnostic thermique

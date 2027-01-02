@@ -24,6 +24,12 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. L’adresse des scripts du panneau change avec la version de l’intégration ou le contenu de l’un des scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
+### Passer à la version 1.5.0
+
+**Depuis la 1.3.0 ou une préversion 1.4.0 ou 1.5.0**, installez directement la 1.5.0. Au premier démarrage du nouveau modèle thermique, Climate Manager complète les mesures existantes avec les données disponibles dans l’historique de Home Assistant, sur 14 jours au maximum. Conservez l’apprentissage de vos pièces.
+
+**Depuis la 1.2.x**, passez d’abord à la 1.3.0 en suivant les étapes ci-dessous.
+
 ### Passer à la version 1.3.0
 
 **Depuis la 1.2.x, la mise à jour nécessite une étape intermédiaire.** Faites une sauvegarde complète de Home Assistant, installez la [1.3.0-dev.2](https://github.com/zoic21/ha-climate-manager/releases/tag/1.3.0-dev.2) et redémarrez Home Assistant. Vérifiez les règles créées dans **Configuration → Règles communes** avant d’installer la 1.3.0. La version stable ne lit pas directement le stockage de la 1.2 ni ses exports YAML v3.
@@ -404,6 +410,8 @@ Après un arrêt, le calcul tient compte de la hausse encore attendue avant le p
 **Historique local.** Chaque pièce conserve jusqu’à 120 observations par série. Lors de la première installation du modèle, Climate Manager relit automatiquement jusqu’à 14 jours dans Recorder. La reprise dépend des entités enregistrées et de la durée de conservation. Elle enrichit les chauffes retrouvées avec leur contexte extérieur et complète les mesures manquantes. Les anciennes mesures utilisables restent disponibles même si Recorder ne remonte pas assez loin. Une chauffe qui reprend dans les 45 minutes reste un seul cycle. La période sans observations est exclue du calcul.
 
 **Diagnostic thermique.** Sur la fiche d’une pièce, touchez **Détails** en bas de la carte **Apprentissage thermique**. Depuis la liste des pièces, touchez l’icône d’information de la pièce. Le même volet s’ouvre à droite sur ordinateur et en bas sur mobile. Les cartes **Chauffage** et **Refroidissement** résument le niveau de confiance de chaque mode, son effet sur l’anticipation, la vitesse et le nombre de mesures retenues.
+
+Sous les deux cartes, ouvrez **Comprendre les niveaux de confiance** pour voir la signification des barres, les conditions d’anticipation et le calcul du score en une seule fois.
 
 Ouvrez **Détail des prévisions** pour comparer les écarts à 30 minutes, à 1 heure et à l’arrivée à la consigne. L’autre carte se réduit à son en-tête. Touchez ce dernier pour changer de mode ou refermez les détails pour retrouver les deux résumés. Dépliez **Score de confiance** pour comprendre le calcul et **Données techniques** pour consulter les mesures et le bilan du recalcul.
 
