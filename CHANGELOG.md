@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.5.0-dev.15
+
+Préversion du 2 janvier 2027 · Diagnostic thermique par pièce
+
+- Les cartes **Chauffage** et **Refroidissement** résument chacune le niveau de confiance, ce qu’il permet d’anticiper, la vitesse et le nombre de mesures retenues.
+- **Détail des prévisions** affiche les écarts médians et le nombre de vérifications dans un tableau. L’autre carte se réduit à son titre et à son niveau de confiance.
+- Dépliez **Score de confiance** pour comprendre le calcul ou **Données techniques** pour retrouver le sens des écarts, les mesures après l’arrêt et le bilan du recalcul.
+- Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Aucun recalcul de l’apprentissage n’est nécessaire.
+
 ## 1.5.0-dev.14
 
 Préversion du 2 janvier 2027 · Accès à l’analyse et actions du diagnostic thermique

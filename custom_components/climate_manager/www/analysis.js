@@ -158,29 +158,79 @@ const css = `
 .learning-entry+.learning-entry{border-top:1px solid var(--divider-color)}
 .thermal-info,.diagnostic-heading ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:21px;color:var(--primary-color);flex:none}
 .thermal-info{width:44px}
-.diagnostic-heading{min-height:44px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
-.diagnostic-heading ha-icon-button{margin-inline-start:-8px}
-.thermal-diagnostics{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.4}
-.thermal-diagnostics section{border:1px solid var(--divider-color);border-radius:14px;padding:14px;margin-top:12px}
-.diagnostic-title{flex-wrap:wrap;font-size:16px;--mdc-icon-size:21px}
-.diagnostic-title ha-icon{color:var(--accent)}
-.diagnostic-title h3{font-size:inherit;font-weight:600;margin:0}
-.diagnostic-level{margin-inline-start:auto;font-size:13px;font-weight:500}
-.thermal-diagnostics .muted{font-size:13px;line-height:1.4;margin:4px 0}
-.thermal-diagnostics section .muted{margin:8px 0 0}
+.diagnostic-heading{min-height:44px;gap:12px;overflow-wrap:anywhere}
+.diagnostic-heading strong{font-size:18px;font-weight:600;letter-spacing:-.25px}
+.diagnostic-heading .room-symbol{width:42px;height:42px;border-radius:var(--climate-icon-radius);--mdc-icon-size:24px}
+.diagnostic-heading ha-icon-button{margin-inline:-8px}
+.thermal-diagnostics{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.42}
+.thermal-diagnostics .muted{font-size:13px;color:var(--secondary-text-color);line-height:1.45;margin:4px 0 0}
+.thermal-diagnostics .muted:empty{display:none}
+.thermal-diagnostics>.muted{margin-block:10px}
+.diagnostic-cards{display:grid;gap:12px;margin-top:16px}
+.diagnostic-cards section{border:1px solid var(--divider-color);border-radius:16px;padding:10px 15px 0}
+.diagnostic-cards h3{margin:0;font:inherit}
+.diagnostic-cards :is(button,summary){display:flex;align-items:center;gap:9px;min-height:44px;width:100%;padding:0;cursor:pointer;text-align:start;
+  font:inherit;font-weight:500;list-style:none;border:none;background:none;color:inherit;--mdc-icon-size:18px}
+.diagnostic-cards summary::-webkit-details-marker{display:none}
+.diagnostic-cards ha-icon{flex:none;color:var(--secondary-text-color)}
+.diagnostic-cards .diagnostic-chevron{margin-inline-start:auto}
+.diagnostic-cards :is([open]>summary,[aria-expanded=true])>.diagnostic-chevron{transform:rotate(180deg)}
+.diagnostic-cards .diagnostic-title{font-size:17px;font-weight:600;letter-spacing:-.2px;margin-bottom:8px}
+.diagnostic-title ha-icon:first-child{width:32px;height:32px;display:grid;place-items:center;--mdc-icon-size:20px;
+  color:var(--accent);border-radius:11px;background:color-mix(in srgb,var(--accent) 11%,transparent)}
+.diagnostic-level{margin-inline-start:auto;font-size:13px;font-weight:500;gap:5px;letter-spacing:0;white-space:nowrap}
+.diagnostic-title .diagnostic-chevron{display:none;margin:0}
+.diagnostic-cards .compact{padding-block:6px}
+.diagnostic-cards .compact .diagnostic-title{margin:0}
+.diagnostic-cards .compact .diagnostic-chevron{display:block}
+.diagnostic-cards .compact .confidence-prefix{display:none}
+.diagnostic-level>span:last-child::first-letter{text-transform:uppercase}
+.diagnostic-message{font-size:15px;font-weight:500}
+.diagnostic-cards .diagnostic-message+.muted{font-size:14px}
+.diagnostic-stats{display:grid;grid-template-columns:1fr 1fr;margin:14px 0}
+.diagnostic-stats>div+div{padding-inline-start:16px;border-inline-start:1px solid var(--divider-color)}
+.diagnostic-stats small{font-size:13px;font-weight:400;color:var(--secondary-text-color)}
+.diagnostic-stats strong{display:block;margin-top:3px;font-size:20px;line-height:1.2;font-weight:600}
+.diagnostic-stats strong small{font-size:14px}
+.diagnostic-cards .diagnostic-more{color:var(--primary-color);border-top:1px solid var(--divider-color)}
+.diagnostic-more .diagnostic-chevron{color:inherit}
+.diagnostic-extra{padding-bottom:3px}
+.diagnostic-extra>details:first-of-type{background:color-mix(in srgb,var(--primary-text-color) 4%,transparent);border-radius:11px;padding-inline:10px;margin:10px 0 2px}
+.diagnostic-points{display:flex;align-items:center;justify-content:space-between;flex:1;gap:4px}
+.diagnostic-extra>details:last-child>summary,.diagnostic-cards>details>summary{color:var(--secondary-text-color)}
+.diagnostic-cards>details>summary{font-weight:400;padding-inline:4px}
+.diagnostic-cards details details{border-top:1px solid var(--divider-color)}
+.diagnostic-cards details details summary{font-size:13px}
+.diagnostic-cards details>div{padding-bottom:12px}
+.diagnostic-cards .diagnostic-explanation .muted+.muted{margin-top:8px}
+.thermal-diagnostics .thermal-stat{font-size:13px}
 .thermal-diagnostics .thermal-stat strong{font-weight:500;flex:0 1 auto;max-width:62%}
-.thermal-bias{display:block;color:var(--secondary-text-color);text-align:end;font-size:12px}
-.thermal-phases{width:100%;margin-top:12px;font-size:13px;border-collapse:collapse;table-layout:fixed}
-.thermal-phases caption{text-align:start;font-weight:500;margin-bottom:4px}
-.thermal-phases :is(th,td){text-align:end;padding:4px 0 4px 4px;overflow-wrap:anywhere;vertical-align:bottom}
-.thermal-phases th{color:var(--secondary-text-color);font-weight:400}
-.thermal-phases tr>:first-child{text-align:start;padding-left:0;width:25%}
-.thermal-phases tr+tr{border-top:1px solid var(--divider-color)}
+.thermal-diagnostics .thermal-bias{color:inherit}
 .thermal-diagnostics .diagnostic-replay{border-top:1px solid var(--divider-color);padding-top:9px}
+.diagnostic-extra table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.35}
+.diagnostic-extra :is(th,td){text-align:end;padding:7px 0 7px 5px;vertical-align:middle}
+.diagnostic-extra th{font-weight:400}
+.diagnostic-extra thead th{padding-top:0;font-size:13px;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color)}
+.diagnostic-extra tr>:first-child{text-align:start;padding-left:0}
+.diagnostic-errors td:nth-child(2){font-weight:500;white-space:nowrap}
+.diagnostic-errors tr>:last-child{text-align:center;width:27%;color:var(--secondary-text-color)}
+.diagnostic-extra .thermal-phases{table-layout:fixed;margin-top:10px;font-size:13px}
+.thermal-phases :is(th,td){overflow-wrap:anywhere}
+.thermal-phases tr+tr{border-top:1px solid var(--divider-color)}
 @container(max-width:370px){
- .thermal-diagnostics{font-size:13px}
- .thermal-diagnostics section{padding:11px}
- .diagnostic-title{font-size:15px}
+ .diagnostic-cards section{padding-inline:12px}
+ .diagnostic-cards .diagnostic-title{font-size:16px;gap:6px}
+ .diagnostic-cards .diagnostic-message+.muted,.diagnostic-extra table,.diagnostic-points{font-size:13px}
+ .diagnostic-extra thead th,.diagnostic-level{font-size:12px}
+ .diagnostic-stats>div+div{padding-inline-start:10px}
+ .diagnostic-heading{gap:9px}
+ .diagnostic-heading .muted{font-size:12px}
+}
+@container(max-width:352px){
+ .diagnostic-title .confidence-prefix{display:none}
+ .diagnostic-title ha-icon:first-child{width:26px;height:26px}
+ .diagnostic-stats small{font-size:12px}
+ .diagnostic-extra .diagnostic-errors :is(th,td){font-size:12px}
 }
 .learning-list .learning-state{display:flex;align-items:center;gap:5px;font-size:13px;margin-top:3px;--mdc-icon-size:16px;color:var(--secondary-text-color)}
 .learning-list .learning-state strong{font-weight:500}
@@ -755,16 +805,47 @@ function detailsFooter(ui, label, glyph, open) {
 // Keep the precision used by the model near the forecast error thresholds.
 const forecastError = (error) => error.toLocaleString("fr-FR", { maximumFractionDigits: 4 }) + " °C";
 
-function thermalDiagnostics(panel, ui, data) {
-  const { el, icon, note } = ui;
-  if (!data?.diagnostics) return note("Diagnostic indisponible.");
-  const { heating, cooling, last_recalculation: last } = data.diagnostics;
+function diagnosticMessage(data, q, cool, room, admin) {
+  const enabled = cool ? room.prestop : room.preheat;
+  const confident = cool ? ["medium", "high"].includes(q.level) : data.ready;
+  if (!q.total) return cool ? "En attente d’une première mesure sans chauffage." : "En attente d’un premier cycle de chauffe.";
+  if (!confident) return cool ? "La baisse de consigne suit le planning." : "La chauffe suit le planning.";
+  if (!admin) return cool ? "La confiance permet d’anticiper la baisse." : "La confiance permet d’anticiper la chauffe.";
+  if (!enabled) return cool ? "La baisse anticipée est désactivée." : "La chauffe anticipée est désactivée.";
+  if (cool && data.peaks < 5) return "Il faut 5 arrêts mesurés pour anticiper la baisse.";
+  return cool ? "La baisse de consigne peut être anticipée." : "La chauffe peut démarrer en avance.";
+}
+
+function diagnosticSummary(q, cool) {
+  if (!q.total) return "Les prévisions seront vérifiées au fil des mesures.";
+  if (q.reason === "few_samples") return cool
+    ? "Il faut 5 mesures sans chauffage, avec au moins 2 °C d’écart entre l’intérieur et l’extérieur."
+    : "Il faut 5 montées en température exploitables.";
+  // Only highlight errors once they count towards confidence. A single
+  // measurement can be useful in the table without indicating a trend.
+  const reason = confidenceReason(q.reason, cool);
+  if (reason && q.reason !== "accuracy") return reason;
+  const arrival = q.arrival_error;
+  if (arrival?.count >= 5 && (cool || arrival.median >= 40)) {
+    const seconds = Math.round(arrival.median * 60);
+    const duration = [seconds >= 60 ? Math.floor(seconds / 60) + " min" : "",
+      seconds % 60 || !seconds ? seconds % 60 + " s" : ""].filter(Boolean).join(" ");
+    return "Sur " + arrival.count + " prévisions, l’écart médian pour l’heure d’arrivée à la consigne est de " + duration + ".";
+  }
+  for (const [label, metric] of [["30 min", q.error_30], ["1 h", q.error_60]]) {
+    if (metric?.count >= 5)
+      return "À " + label + ", l’écart médian est de " + forecastError(metric.median) + " sur " + metric.count + " prévisions vérifiées.";
+  }
+  return reason || "La confiance tient compte du nombre de mesures et de la régularité des vitesses.";
+}
+
+function thermalDiagnostics(panel, ui, room, back) {
+  const { el, icon, note, symbol, roomIcon } = ui;
   const when = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: panel.zone, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+    timeZone: panel.zone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   });
   const date = (seconds) => when.format(seconds * 1000);
-  const number = (value, unit) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " " + unit;
-  const percent = (value) => number(100 * value, "%");
+  const number = (value) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
   const stat = (name, value, cls = "") => el("div", "thermal-stat " + cls,
     el("span", "", name), el("strong", "", value));
   const skips = {
@@ -774,76 +855,171 @@ function thermalDiagnostics(panel, ui, data) {
     richer: "Historique plus complet conservé",
     capacity: "Limite de 120 observations",
   };
-  function errorStat(label, metric, unit, end = false) {
-    if (!metric) return null;
-    const value = metric.median == null ? "Dès 5 mesures" :
-      end ? forecastError(metric.median) : number(metric.median, unit);
-    const line = stat(label + " (" + metric.count + ")", value);
-    if (metric.bias == null || metric.median == null) return line;
+  const chevron = () => Object.assign(icon("mdi:chevron-down"), { className: "diagnostic-chevron" });
+  const fold = (label, glyph, ...contents) => el("details", "",
+    el("summary", "", glyph ? icon("mdi:" + glyph) : null, label, chevron()), ...contents);
+  const levels = () => el("div", "diagnostic-explanation",
+    note("Une barre indique une confiance faible, deux une confiance moyenne et trois une confiance élevée."),
+    note("Dès deux barres en chauffage, la chauffe peut être anticipée si l’option est activée et si le planning prévoit une hausse. La confiance en refroidissement est indépendante."),
+    note("La baisse anticipée dépend du refroidissement. Elle demande au moins deux barres dans ce mode, cinq arrêts mesurés, une chauffe en cours et la température extérieure."));
+  const scoring = () => el("div", "diagnostic-explanation",
+    note("La confiance passe au niveau moyen dès 50 points et 5 mesures exploitables. Le niveau élevé demande 90 points et 10 mesures."),
+    note("La précision compte progressivement de 5 à 10 vérifications par indicateur. Elle vaut jusqu’à 15 points à 30 min, 25 à 1 h et 30 à l’arrivée. Le nombre de mesures et leur régularité complètent le score."),
+    note("Les écarts en fin de période complètent les vérifications manquantes. Au-delà de 0,25 °C d’écart médian sur au moins 5 vérifications, la confiance reste faible."));
+  function table(cls, headings, rows) {
+    return el("table", cls,
+      el("thead", "", el("tr", "", ...headings.map((title) => el("th", "", title)))),
+      el("tbody", "", ...rows.map(([label, ...cells]) =>
+        el("tr", "", el("th", "", label), ...cells.map((cell) => el("td", "", cell))))));
+  }
+  function bias(metric, unit) {
     const delta = Number(metric.bias.toFixed(2));
+    if (!delta) return "Pas de tendance nette";
     const direction = unit === "min"
       ? delta > 0 ? "Heure prévue trop tard" : "Heure prévue trop tôt"
       : delta > 0 ? "Prévision trop haute" : "Prévision trop basse";
-    const count = metric.bias_count < metric.count ? " sur " + metric.bias_count + " vérif." : "";
-    const bias = delta ? direction + " (" + (delta > 0 ? "+" : "−") + number(Math.abs(delta), unit) + ")"
-      : "Pas de tendance nette";
-    return el("div", "", line, el("small", "thermal-bias", bias + count));
+    return direction + " (" + (delta > 0 ? "+" : "−") + number(Math.abs(delta)) + "\u00a0" + unit + ")";
   }
-  function coolingPhases(phases) {
-    if (!phases?.after_heat && !phases?.steady) return null;
-    const cell = (m, unit) => el("td", "", m ? number(m.median, unit) + " (" + m.count + ")" : "—");
-    const row = (label, key, unit) => phases.after_heat?.[key] || phases.steady?.[key]
-      ? el("tr", "", el("th", "", label), cell(phases.after_heat?.[key], unit), cell(phases.steady?.[key], unit)) : null;
-    return el("div", "",
-      el("table", "thermal-phases", el("caption", "", "Précision selon le temps écoulé depuis l’arrêt"),
-        el("thead", "", el("tr", "", el("th", "", "Écart"), el("th", "", "Moins de 30 min"), el("th", "", "30 min ou plus"))),
-        el("tbody", "", row("30 min", "error_30", "°C"), row("60 min", "error_60", "°C"),
-          row("Consigne", "arrival_error", "min"))),
-      note("Les colonnes indiquent depuis combien de temps le chauffage était arrêté au début de la prévision."));
-  }
-  function section(q, cool) {
-    const title = cool ? "Refroidissement" : "Chauffage";
-    const reason = !q.total ? (cool ? "En attente d’une première mesure sans chauffage." : "En attente d’un premier cycle de chauffe.")
-      : q.reason === "few_samples"
-      ? cool ? "Il faut 5 mesures sans chauffage, avec au moins 2 °C d’écart entre l’intérieur et l’extérieur."
-        : "Il faut 5 montées en température exploitables."
-      : confidenceReason(q.reason, cool);
-    const rate = cool ? data.cooling : data.speed;
-    const end = cool ? "Fin de la mesure" : "Fin de chauffe";
+  function measurements(q, cool, last) {
     const found = cool ? last?.cooling_found : last?.heating_found;
     const applied = cool ? last?.cooling_recalculated : last?.recalculated;
     const skipped = cool ? last?.cooling_skipped : last?.heating_skipped;
-    return el("section", cool ? "thermal-cooling" : "thermal-heating",
-      el("div", "diagnostic-title", icon(cool ? "mdi:trending-down" : "mdi:fire"), el("h3", "", title),
-        el("span", "diagnostic-level", confidenceBars(el, q.level),
-          q.level ? "Confiance " + ui.confidence[q.level] : "Sans mesure")),
-      reason ? note(reason) : null,
-      stat(cool ? "Mesures retenues" : "Chauffes retenues", q.total ? q.usable + " sur " + q.total : 0),
+    return [
       !cool && q.total ? stat("Température extérieure", q.with_outdoor ? "Prise en compte" : "Non utilisée") : null,
-      rate == null ? null : stat(cool ? "Vitesse de refroidissement" : "Vitesse de chauffe", number(rate, "°C/h")),
-      q.spread == null ? null : stat("Variabilité de la vitesse", percent(q.spread)),
-      q.score == null || q.reason === "no_outdoor" || q.reason === "forecast_error" ? null
-        : stat("Score de confiance", number(100 * q.score, "/ 100")),
-      q.checked || q.error_30 || q.error_60 || q.arrival_error
-        ? note("Écarts médians entre prévisions et mesures. Le nombre de vérifications figure entre parenthèses.") : null,
-      errorStat("À 30 min", q.error_30, "°C"),
-      errorStat("À 60 min", q.error_60, "°C"),
-      errorStat("Arrivée à la consigne", q.arrival_error, "min"),
-      q.checked ? errorStat(end, { median: q.error, count: q.checked, bias: q.bias, bias_count: q.bias_count }, "°C", true) : null,
-      cool ? coolingPhases(q.phases) : null,
+      q.spread == null ? null : stat("Variabilité de la vitesse", number(100 * q.spread) + " %"),
       q.last == null ? null : stat("Dernière mesure", date(q.last)),
       last ? stat(cool ? "Mesures recalculées" : "Cycles recalculés",
         found ? applied + " sur " + found + (cool ? " retrouvée" : " retrouvé") + (found > 1 ? "s" : "")
           : cool ? "Aucune mesure retrouvée" : "Aucun cycle retrouvé", "diagnostic-replay") : null,
       !cool && last?.maintenance ? stat("Cycles de maintien exclus", last.maintenance) : null,
-      ...Object.entries(skips).map(([key, label]) => skipped?.[key] ? stat(label, skipped[key]) : null));
+      ...Object.entries(skips).map(([key, label]) => skipped?.[key] ? stat(label, skipped[key]) : null),
+    ].filter(Boolean);
   }
-  const observation = observationNote(data);
-  return el("div", "thermal-diagnostics",
-    data.loading || data.recalculating ? note("Lecture de l’historique en cours…")
-      : last ? note("Dernier recalcul sur 14 jours · " + date(last.time)) : null,
-    observation ? note(observation) : null, section(heating, false), section(cooling, true),
-    note("La précision compte dès 5 vérifications par indicateur. À partir de 10, elle vaut jusqu’à 15 points à 30 min, 25 à 60 min et 30 à l’arrivée. Les écarts en fin de période complètent les données manquantes."));
+  // Keep the controls mounted during live updates so focus, scroll and open
+  // disclosures stay with the reader, including during a history replay.
+  function section(cool) {
+    const title = cool ? "Refroidissement" : "Chauffage";
+    const level = el("span", "diagnostic-level");
+    const toggle = el("button", "diagnostic-title", icon(cool ? "mdi:trending-down" : "mdi:fire"),
+      el("span", "", title), level, chevron());
+    const more = el("button", "diagnostic-more", "Détail des prévisions", chevron());
+    more.ariaLabel = "Détail des prévisions · " + title;
+    const message = el("strong", "diagnostic-message"), summary = note("");
+    const speed = el("strong"), samples = el("strong");
+    const stats = el("div", "diagnostic-stats",
+      el("div", "", el("small", "", cool ? "Baisse de température" : "Vitesse de chauffe"), speed),
+      el("div", "", el("small", "", cool ? "Mesures retenues" : "Cycles retenus"), samples));
+    const forecasts = el("div"), score = el("strong");
+    const phases = el("div"), biases = el("div"), measures = el("div");
+    const technical = fold("Données techniques", "chart-box-outline",
+      fold("Après l’arrêt du chauffage", "clock-outline", phases),
+      fold("Sens des écarts", "chart-line", biases), fold("Mesures et recalcul", "history", measures));
+    const points = fold(el("span", "diagnostic-points", "Score de confiance", score), null, scoring());
+    const extra = el("div", "diagnostic-extra", forecasts, points, technical);
+    const body = el("div", "", message, summary, stats, more, extra);
+    const card = el("section", cool ? "thermal-cooling" : "thermal-heating", el("h3", "", toggle), body);
+    extra.id = cool ? "cooling-forecasts" : "heating-forecasts";
+    for (const button of [toggle, more]) {
+      button.type = "button";
+      button.setAttribute("aria-controls", extra.id);
+      button.onclick = () => {
+        select(extra.hidden ? card : null);
+        const drawer = card.closest(".inspection");
+        drawer.scrollTop = 0;
+      };
+    }
+    function expand(active) {
+      body.hidden = !!active && active !== card;
+      extra.hidden = active !== card;
+      if (extra.hidden) {
+        for (const detail of extra.querySelectorAll("details[open]")) detail.open = false;
+      }
+      card.classList.toggle("compact", body.hidden);
+      toggle.ariaExpanded = more.ariaExpanded = String(!extra.hidden);
+    }
+    function update(data, q, last) {
+      level.replaceChildren(confidenceBars(el, q.level),
+        q.level ? el("span", "", el("span", "confidence-prefix", "Confiance "), ui.confidence[q.level]) : "Sans mesure");
+      message.textContent = diagnosticMessage(data, q, cool, room, panel.admin);
+      summary.textContent = diagnosticSummary(q, cool);
+      const rate = cool ? data.cooling : data.speed;
+      const sign = cool ? "−" : "+";
+      speed.textContent = rate == null ? "—" : (rate ? sign : "") + number(rate);
+      if (rate != null) speed.append(el("small", "", " °C/h"));
+      samples.replaceChildren(String(q.usable), q.total ? el("small", "", " sur " + q.total) : "");
+      score.textContent = q.score == null || q.reason === "no_outdoor" ? "—" : number(100 * q.score) + " / 100";
+      const metrics = [
+        ["À 30 min", q.error_30, "°C", "error_30"],
+        ["À 1 h", q.error_60, "°C", "error_60"],
+        ["Arrivée à la consigne", q.arrival_error, "min", "arrival_error"],
+        [cool ? "Fin de mesure" : "Fin de chauffe", q.checked && {
+          median: q.error, count: q.checked, bias: q.bias, bias_count: q.bias_count,
+        }, "°C"],
+      ];
+      const rows = metrics.filter(([, metric]) => metric);
+      const errors = rows.map(([label, m, unit, key]) => [label,
+        m.median == null ? "Dès 5 mesures" : key ? number(m.median) + " " + unit : forecastError(m.median), m.count]);
+      forecasts.replaceChildren(errors.length
+        ? table("diagnostic-errors", ["Prévision", "Écart médian", "Vérifications"], errors)
+        : note("Aucune prévision vérifiée pour le moment."));
+      if (rows.some(([, m]) => m.count === 1))
+        forecasts.append(note("Les écarts fondés sur une seule vérification restent à confirmer."));
+      const signed = rows.filter(([, m]) => m.bias != null && m.median != null);
+      biases.parentElement.hidden = !signed.length;
+      biases.replaceChildren(...signed.map(([label, m, unit]) =>
+        stat(label + " · " + m.bias_count + "\u00a0cas", el("span", "thermal-bias", bias(m, unit)))));
+      const phaseRows = [];
+      if (q.phases) {
+        for (const [label, , unit, key] of metrics) {
+          const values = [q.phases.after_heat?.[key], q.phases.steady?.[key]];
+          if (values.some(Boolean)) phaseRows.push([label, ...values.map((m) =>
+            m ? number(m.median) + " " + unit + " (" + m.count + ")" : "—")]);
+        }
+      }
+      phases.parentElement.hidden = !phaseRows.length;
+      if (phaseRows.length) phases.replaceChildren(
+        note("Durée d’arrêt au début de la prévision. Le nombre de vérifications figure entre parenthèses."),
+        table("thermal-phases", ["Écart", "Moins de 30 min", "30 min ou plus"], phaseRows));
+      measures.replaceChildren(...measurements(q, cool, last));
+      measures.parentElement.hidden = !measures.childElementCount;
+      technical.hidden = !phaseRows.length && !signed.length && !measures.childElementCount;
+    }
+    return { card, expand, update };
+  }
+  const status = note("Chargement…"), observation = note("");
+  const heading = el("div", "diagnostic-heading", back, symbol(roomIcon(panel.ha, room)),
+    el("div", "", el("strong", "", room.name), status));
+  const heat = section(false), cool = section(true);
+  const help = fold("Comprendre les niveaux de confiance", "information-outline", levels(), fold("Calcul du score", null, scoring()));
+  const cards = el("div", "diagnostic-cards", heat.card, cool.card, help);
+  const element = el("div", "thermal-diagnostics", heading, observation, cards);
+  // Reveal the expanded rows without scrolling the page behind the drawer.
+  cards.addEventListener("toggle", ({ target }) => {
+    if (!target.open || !target.offsetHeight) return;
+    const drawer = cards.closest(".inspection");
+    const box = drawer.getBoundingClientRect(), item = target.getBoundingClientRect();
+    if (item.bottom > box.bottom)
+      drawer.scrollTop += Math.max(0, Math.min(item.top - box.top - 10, item.bottom - box.bottom + 12));
+  }, true);
+  function select(active) {
+    heat.expand(active);
+    cool.expand(active);
+    help.hidden = !!active;
+  }
+  select(null);
+  cards.hidden = true;
+  function update(data) {
+    cards.hidden = !data?.diagnostics;
+    const last = data?.diagnostics?.last_recalculation;
+    status.textContent = data?.loading || data?.recalculating ? "Lecture de l’historique en cours…"
+      : cards.hidden ? "Diagnostic indisponible."
+      : last ? "Dernier recalcul sur 14 jours · " + date(last.time) : "";
+    observation.textContent = observationNote(data) || "";
+    if (cards.hidden) return;
+    heat.update(data, data.diagnostics.heating, last);
+    cool.update(data, data.diagnostics.cooling, last);
+  }
+  return { element, update };
 }
 
 function learningStatus(data) {
@@ -972,13 +1148,16 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const view = panel.analysisView;
   const title = el("h2", "", "Apprentissage thermique");
   const card = el("ha-card", "thermal", title);
-  const values = el("div");
-  const detail = el("div", "", el("div", "diagnostic-heading", room.name), values);
+  const detail = el("div");
   const action = learningActions(panel, ui, room, onHistoryChange);
-  const inspect = inspector(panel, ui, signal, "Diagnostic thermique", detail, { secondaryAction: action.footer });
-  let latest;
+  let latest, diagnostic;
+  const inspect = inspector(panel, ui, signal, "Diagnostic thermique", detail, {
+    secondaryAction: action.footer, onClose: () => { diagnostic = null; },
+  });
   const footer = detailsFooter(ui, "Détails", "mdi:information-outline", () => {
-    values.replaceChildren(thermalDiagnostics(panel, ui, latest));
+    diagnostic = thermalDiagnostics(panel, ui, room);
+    diagnostic.update(latest);
+    detail.replaceChildren(diagnostic.element);
     inspect();
   });
   host.append(card);
@@ -1206,7 +1385,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     if (signal.aborted) return;
     const data = results[room.id];
     latest = data;
-    if (values.isConnected) values.replaceChildren(thermalDiagnostics(panel, ui, data));
+    diagnostic?.update(data);
     const busy = data?.loading || data?.recalculating;
     action.update(data);
     if (readingHistory && !busy) onHistoryChange();
@@ -1217,7 +1396,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   };
   panel.watchLearning(signal, room.id, receive, () => {
     action.update(null);
-    if (values.isConnected) values.replaceChildren(note("Diagnostic indisponible."));
+    diagnostic?.update(null);
     card.replaceChildren(title, note("Apprentissage indisponible."));
     ready.resolve();
   });
@@ -1442,16 +1621,16 @@ function showHeating(panel, host, signal, ui) {
       drawer.body.scrollTop = scroll;
       opener.focus({ preventScroll: true });
     });
-    const values = el("div", "", note("Chargement…"));
+    const diagnostic = thermalDiagnostics(panel, ui, room, back);
     if (action.footer) drawer.actions.replaceChildren(action.footer);
-    content.replaceChildren(el("div", "diagnostic-heading", back, room.name), values);
+    content.replaceChildren(diagnostic.element);
     drawer.setTitle("Diagnostic thermique");
     drawer.body.scrollTop = 0;
     back.focus({ preventScroll: true });
     subscription = new AbortController();
     function render(data) {
       action.update(data);
-      values.replaceChildren(thermalDiagnostics(panel, ui, data));
+      diagnostic.update(data);
     }
     panel.watchLearning(subscription.signal, room.id, (results) => render(results[room.id]), () => render(null));
   }
