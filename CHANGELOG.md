@@ -6,6 +6,7 @@ Préversion du 2 janvier 2027 · Plages de confort sur l’accueil
 
 - Les tuiles des profils adaptatifs affichent les deux bornes sous l’onde de chauffe. Les consignes fixes et manuelles restent sans plage.
 - Dans le volet d’une pièce, la jauge situe la consigne actuelle entre le minimum et le maximum. Le détail indique la correction liée au froid extérieur ou au soleil. L’onde orange signale la chauffe.
+- Le nom du profil adaptatif conserve l’icône et la couleur choisies dans les réglages de la pièce.
 - Le crayon ouvre deux roulettes **Cible** et **Marge** pour les administrateurs. Les bornes se mettent à jour avant l’enregistrement. Choisissez **Fixe** pour supprimer la marge.
 - **Enregistrer** modifie le profil pour tous ses créneaux dans cette pièce. Les boutons **−** et **+** restent dédiés aux réglages manuels.
 
