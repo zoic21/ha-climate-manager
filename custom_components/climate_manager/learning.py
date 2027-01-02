@@ -229,7 +229,17 @@ def _replacement(old, row):
         old.get(k) == row.get(k)
         for k in ("air", "outdoor", "gain", "minutes", "rate", "hours")
     ):
-        return {**row, **{k: old[k] for k in keys if k in old}}
+        updated = row.copy()
+        for key in keys:
+            if key not in old:
+                continue
+            bias = key.replace("_error", "_bias")
+            if old[key] != row.get(key):
+                updated.pop(bias, None)
+            updated[key] = old[key]
+            if bias in old:
+                updated[bias] = old[bias]
+        return updated
     return row
 
 
@@ -251,6 +261,7 @@ class _ThermalReplay(RoomModel):
         # during the query, even if it ended before Recorder caught up.
         rows = current.history["heating"]
         self.originals = {row["started"]: row for row in rows}
+        self.original_peaks = list(current.history["peaks"])
         self.original_cooling = {r["time"]: r for r in current.history["cooling"]}
         self.cooling_cutoff = _cooling_cutoff(current)
         self.active = current.heating.cycle if current.heating else None
@@ -271,6 +282,9 @@ class _ThermalReplay(RoomModel):
                 if r["time"] < self.first
                 and "durations" not in r
                 and r["started"] != self.active
+            ]
+            self.history["peaks"] = [
+                p for p in self.original_peaks if p["time"] < self.first
             ]
             self.history["cooling"] = [
                 r for r in self.original_cooling.values() if r["time"] < self.first
@@ -315,6 +329,7 @@ class _ThermalReplay(RoomModel):
                     saved + extra, key=lambda r: r["time"]
                 )[-MAX_RECORDS:]
         else:
+            self._apply_peaks(current, since)
             result["cooling_recalculated"] = self._apply_cooling(current, since)
             current.last_recalculation = {
                 **result,
@@ -325,6 +340,34 @@ class _ThermalReplay(RoomModel):
                 "cooling_skipped": dict(self.skipped["cooling"]),
             }
         return result
+
+    def _apply_peaks(self, current, since):
+        """Recover only completed, timed peaks. Preserve live observations."""
+        peaks = current.history["peaks"].copy()
+        cutoff = (
+            current.rest.start.time
+            if current.rest and not current.rest.baseline
+            else float("inf")
+        )
+        for peak in self.history["peaks"]:
+            if not peak.get("heating_minutes") or not since < peak["time"] < cutoff:
+                continue
+            matches = [
+                i
+                for i, old in enumerate(peaks)
+                if abs(old["time"] - peak["time"]) <= MATCH_TOLERANCE
+            ]
+            if not matches:
+                peaks.append(peak)
+            elif len(matches) == 1:
+                i = matches[0]
+                old = peaks[i]
+                if "heating_minutes" not in old and (old["gain"], old["lag"]) == (
+                    peak["gain"],
+                    peak["lag"],
+                ):
+                    peaks[i] = {**old, "heating_minutes": peak["heating_minutes"]}
+        current.history["peaks"] = sorted(peaks, key=lambda p: p["time"])[-MAX_RECORDS:]
 
     def _apply_cooling(self, current, since):
         """Replace shifted neighbours together, keeping live/partial windows intact."""
@@ -474,6 +517,8 @@ def _replay_day(hass, config, specs, models, states, start, end):
     for state in merge(*history.values(), key=lambda s: s.last_updated):
         states[state.entity_id] = state
         for key in watched.get(state.entity_id, ()):
+            if key not in models:
+                continue
             room, source = specs[key]
             decision = states.get(source)
             if (
@@ -483,14 +528,18 @@ def _replay_day(hass, config, specs, models, states, start, end):
             ):
                 models[key].interrupt()
                 continue
-            _observe(
-                models[key],
-                room,
-                config,
-                states.get,
-                state.last_updated.timestamp(),
-                decision.attributes,
-            )
+            try:
+                _observe(
+                    models[key],
+                    room,
+                    config,
+                    states.get,
+                    state.last_updated.timestamp(),
+                    decision.attributes,
+                )
+            except Exception:
+                _LOGGER.exception("Relecture impossible pour la pièce %s", key)
+                models.pop(key)
 
 
 def _live_state(model):
@@ -557,12 +606,13 @@ class Learning:
         if self.backfill and (not self.replay or self.replay.done()):
             self._launch(self.backfill.copy())
 
-    def recalculate(self, key):
-        if key not in self.models:
+    def recalculate(self, key=None):
+        if key is not None and key not in self.models:
             raise ValueError("Pièce inconnue")
         if self.replay and not self.replay.done():
             raise ValueError("Une relecture est déjà en cours.")
-        task = self._launch({key: "recalculate"})
+        rooms = self.models if key is None else (key,)
+        task = self._launch(dict.fromkeys(rooms, "recalculate"))
         if not task:
             raise ValueError("Historique Home Assistant indisponible.")
         return task
@@ -619,9 +669,18 @@ class Learning:
                 if current is not originals[key]:
                     continue
                 if isinstance(model, _ThermalReplay):
-                    results[key] = model.apply(
-                        current, since, upgrade=scopes[key] == "upgrade"
-                    )
+                    # apply replaces whole series. Keep the original lists in
+                    # case one room fails between heating and cooling.
+                    before = current.history.copy()
+                    try:
+                        results[key] = model.apply(
+                            current, since, upgrade=scopes[key] == "upgrade"
+                        )
+                    except Exception:
+                        current.history.clear()
+                        current.history.update(before)
+                        _LOGGER.exception("Recalcul impossible pour la pièce %s", key)
+                        continue
                 else:
                     current.prepend(model, heating_only=scopes[key] == "heating")
                 if self.backfill.get(key) == scopes[key]:
@@ -846,8 +905,8 @@ class Learning:
                 continue
             data = model.summary(compact=compact)
             data["loading"] = key in self.loading
+            data["recalculating"] = key in self.recalculating
             if not compact:
-                data["recalculating"] = key in self.recalculating
                 data["preheat"] = (
                     {
                         **self.comfort[key].summary(),

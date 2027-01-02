@@ -1109,6 +1109,7 @@ async def test_read_only_overview(climate_server, monkeypatch):
                 manual_temperature: {room_id: 'room_0', temperature: 20, auto_target: 19, revision: 1},
                 reset_learning: {room_id: 'room_0', revision: 1},
                 recalculate_learning: {room_id: 'room_0', revision: 1},
+                recalculate_all_learning: {revision: 1},
                 save: {config: {}, revision: 1},
                 import: {yaml: ''},
                 export: {},
@@ -1116,7 +1117,7 @@ async def test_read_only_overview(climate_server, monkeypatch):
             return Promise.all(Object.entries(actions).map(([name, args]) =>
                 el.call(name, args).then(() => null, error => error.code)));
         }""")
-        assert denied == ["unauthorized"] * 7
+        assert denied == ["unauthorized"] * 8
         assert not manager.ctrl.status["room_0"]["manual"]
         await browser.close()
 
@@ -3303,6 +3304,24 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(entries.last.locator(".confidence-bars.empty")).to_have_count(2)
         await expect(entries.last).to_be_in_viewport()
         await page.screenshot(path=tmp_path / "learning-list.png")
+        batch = panel.locator(".learning-batch")
+        await batch.get_by_role("button", name="Tout recalculer").click()
+        await expect(batch.get_by_role("status")).to_contain_text("3 pièces traitées")
+        assert all(m.last_recalculation for m in manager.learning.models.values())
+        model.history["cooling_checks"] = [
+            dict(
+                time=1,
+                phase="after_heat",
+                error_30=0.25,
+                bias_30=-0.25,
+                arrival_error=12,
+                arrival_bias=12,
+            )
+        ]
+        model.history["steady_checks"] = [
+            dict(time=2, phase="steady", error_30=0.05, bias_30=0.05)
+        ]
+        manager.learning.changed()
         info = panel.get_by_role("button", name="Diagnostic thermique · Séjour")
         diagnostic = panel.locator(".thermal-diagnostics")
         await info.click()
@@ -3314,6 +3333,17 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         )
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text("7 sur 7")
         await expect(diagnostic.locator(".thermal-cooling")).to_contain_text("1 sur 1")
+        await expect(diagnostic.locator(".thermal-cooling .thermal-bias")).to_have_text(
+            ["Prévision trop basse (−0,25 °C)", "Heure prévue trop tard (+12 min)"]
+        )
+        phases = diagnostic.locator(".thermal-phases")
+        await expect(phases.locator("td")).to_have_text(
+            ["0,25 °C (1)", "0,05 °C (1)", "12 min (1)", "—"]
+        )
+        await phases.scroll_into_view_if_needed()
+        assert await diagnostic.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        await page.screenshot(path=tmp_path / "cooling-phases.png")
+        del model.history["cooling_checks"], model.history["steady_checks"]
         await expect(panel.locator(".drawer")).to_have_count(1)
         await panel.get_by_role("button", name="Retour à la liste").click()
         await expect(states.first).to_have_text("Terminé")
@@ -3452,7 +3482,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         )
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text("7 sur 7")
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
-            "Correspondance incertaine"
+            "Périodes qui se chevauchent"
         )
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text(
             "À 30 min (2)"

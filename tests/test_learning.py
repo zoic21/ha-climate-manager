@@ -1410,6 +1410,69 @@ def test_recalculate_skips_incomplete_ambiguous_and_live_cycles():
 
 
 @pytest.mark.asyncio
+async def test_recalculate_all_shared_history_and_reset(climate_server, monkeypatch):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:3]
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    await hass.async_block_till_done()
+    observer = manager.learning
+    keys = [r["id"] for r in rooms]
+    started, finish = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def read_day(func, hass, config, specs, models, states, start, end):
+        calls.append(set(specs))
+        started.set()
+        await finish.wait()
+
+    monkeypatch.setattr(
+        learning,
+        "get_instance",
+        lambda _: SimpleNamespace(async_add_executor_job=read_day),
+    )
+    args = {"revision": manager.revision}
+    with pytest.raises(ValueError, match="Configuration modifiée"):
+        await request(hass, "recalculate_all_learning", revision=manager.revision - 1)
+    task = asyncio.create_task(request(hass, "recalculate_all_learning", **args))
+    await asyncio.wait_for(started.wait(), 5)
+    try:
+        assert all(observer.summary(compact=True)[key]["recalculating"] for key in keys)
+        with pytest.raises(ValueError, match="déjà en cours"):
+            await request(hass, "recalculate_learning", room_id=keys[0], **args)
+        await request(hass, "reset_learning", room_id=keys[2], **args)
+        live = observer.models[keys[0]]
+        live.observe(Reading(dt_util.utcnow().timestamp(), 18, 20, True))
+        heating = live.heating
+        assert heating
+    finally:
+        finish.set()
+    result = await task
+    assert calls == [set(keys)] * 14
+    assert set(result) == set(keys[:2])
+    assert live.heating is heating
+    assert not observer.models[keys[2]].last_recalculation
+    assert not observer.recalculating
+
+    # A single failed room cannot leave a partial update or block the others.
+    failed = observer.models[keys[1]]
+    before = deepcopy(failed.history)
+    apply = learning._ThermalReplay.apply
+
+    def apply_one(self, current, *args, **kwargs):
+        if current is failed:
+            current.history["peaks"] = [dict(time=1, gain=1, lag=5)]
+            raise ValueError("Invalid history")
+        return apply(self, current, *args, **kwargs)
+
+    monkeypatch.setattr(learning._ThermalReplay, "apply", apply_one)
+    result = await request(hass, "recalculate_all_learning", **args)
+    assert set(result) == {keys[0], keys[2]}
+    assert failed.history == before
+    assert not observer.recalculating
+
+
+@pytest.mark.asyncio
 async def test_heating_replay_interruption_retry_and_concurrent_reset(
     climate_server, monkeypatch
 ):
@@ -1601,6 +1664,7 @@ async def test_upgrade_fits_old_room_from_fourteen_days_once_without_double_coun
     cooling = deepcopy(history["cooling"])
     history["cooling"].pop(1)
     del history["cooling"][-1]["forecast_error"]
+    del history["cooling"][-1]["forecast_bias"]
     before = deepcopy(history["cooling"])
     args = dict(room_id=key, revision=entry.runtime_data.revision)
     for _ in range(2):
@@ -1784,6 +1848,33 @@ def test_partial_replay_keeps_heating_forecasts_and_uses_only_earlier_cycles():
         heat(full, day)
     assert "forecast_error" not in full.completed[4][2]
     assert full.completed[5][2]["forecast_error"] == 0
+
+
+def test_replay_enriches_legacy_cooling_without_duplicate_peaks_or_votes():
+    peak = dict(time=DAY, gain=0.15, lag=15)
+    check = dict(time=DAY - 30 * MINUTE, error_30=0.1, error_60=0.2)
+    current = RoomModel({"peaks": [peak], "cooling_checks": [check]})
+    for _ in range(2):
+        replay = learning._ThermalReplay(current)
+        replay.history["peaks"] = [
+            dict(peak, heating_minutes=35),
+            dict(peak, time=DAY * 2, heating_minutes=10),
+        ]
+        replay.history["cooling_checks"] = [
+            dict(check, phase="after_heat", bias_30=-0.1, error_60=0.3, bias_60=-0.3)
+        ]
+        replay.history["steady_checks"] = [
+            dict(time=DAY, phase="steady", error_30=0.05, bias_30=0.05)
+        ]
+        replay.apply(current, 0)
+        current = RoomModel(current.history)
+        assert [p["heating_minutes"] for p in current.history["peaks"]] == [35, 10]
+        q = current.summary()["diagnostics"]["cooling"]
+        assert q["error_30"]["count"] == 1
+        assert q["error_30"]["bias"] == -0.1
+        assert q["error_60"] == {"median": 0.2, "count": 1}
+        assert q["phases"]["steady"]["error_30"]["count"] == 1
+        assert q["phases"]["after_heat"]["error_30"]["count"] == 1
 
 
 def test_replay_preserves_the_original_verification_of_unchanged_measurements():

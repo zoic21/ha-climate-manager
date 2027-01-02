@@ -25,9 +25,13 @@ export function periods({ air, target, outdoor, heating, until }, hours) {
       const span = heating[action];
       if (span?.value === 1) {
         if (goal > origin.air) origin.elapsed = (at - span.from) / MINUTE;
-        else if (at === target[i][0]) origin.stopped = 0;
+        else if (at === target[i][0]) {
+          origin.stopped = 0;
+          if (heating[action - 1]?.value === 0) origin.heating_minutes = (at - span.from) / MINUTE;
+        }
       } else if (span?.value === 0 && heating[action - 1]?.value === 1) {
         origin.stopped = (at - span.from) / MINUTE;
+        if (heating[action - 2]?.value === 0) origin.heating_minutes = (span.from - heating[action - 1].from) / MINUTE;
       }
       let end = Math.min(stop, at + hours * 60 * MINUTE);
       // Stop at a lost probe and wait for a new valid starting temperature.

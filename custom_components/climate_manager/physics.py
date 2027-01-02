@@ -1,6 +1,6 @@
 """One thermal balance per room. Temperatures in °C, rates in °C/h, times in minutes."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import exp, expm1, log, log1p
 
 MIN_MATCHES = 5
@@ -40,6 +40,8 @@ class Confidence:
     usable: int = 0
     spread: float | None = None
     score: float | None = None
+    bias: float | None = None
+    bias_count: int = 0
 
 
 def _progress(count):
@@ -82,11 +84,11 @@ def confidence(samples, rate, count, checks=None, validation=None):
     deviations = []
     errors = []
     for i, (stamp, value) in enumerate(samples):
-        margin, error = checks[i] if checks else (0, None)
+        margin, error, *bias = checks[i] if checks else (0, None)
         if rate is not None and rate > 0:
             deviations.append((stamp, max(0, abs(value - rate) - margin)))
         if error is not None:
-            errors.append((stamp, error))
+            errors.append((stamp, error, bias[0] if bias else None))
     # Each completed run gets one vote, including when preheat was disabled.
     # A stable historical speed must not hide a recent change in performance.
     errors = errors[-CHECK_WINDOW:]
@@ -95,7 +97,10 @@ def confidence(samples, rate, count, checks=None, validation=None):
     if not deviations:
         return Confidence("low", "no_change", checked=len(errors), usable=count)
     spread = recent(deviations) / rate
-    error = recent(errors) if len(errors) >= MIN_MATCHES else None
+    error = (
+        recent([(t, e) for t, e, _ in errors]) if len(errors) >= MIN_MATCHES else None
+    )
+    signed = [(t, b) for t, _, b in errors if b is not None]
     if checks is None:
         # Descriptive chart bands have no independent forecast history.
         high = count >= 10 and spread <= 0.10
@@ -109,7 +114,17 @@ def confidence(samples, rate, count, checks=None, validation=None):
         reason = "variable" if ceiling < 0.50 else "accuracy"
     high = count >= 10 and score >= 0.90
     level = "low" if reason else "high" if high else "medium"
-    return Confidence(level, reason, error, len(errors), count, spread, score)
+    return Confidence(
+        level,
+        reason,
+        error,
+        len(errors),
+        count,
+        spread,
+        score,
+        recent(signed),
+        len(signed),
+    )
 
 
 def _rounding(row, change):
@@ -135,7 +150,7 @@ def _loss(rows):
         if gap >= 2 and 0 <= drop < gap:
             samples.append((row["time"], -log1p(-drop / gap) / hours))
             margin = -log1p(-_rounding(row, drop) / gap) / hours
-            checks.append((margin, row.get("forecast_error")))
+            checks.append((margin, row.get("forecast_error"), row.get("forecast_bias")))
     return samples, checks
 
 
@@ -210,6 +225,12 @@ def _weather_curve(samples):
     return max(-0.2, min(0.2, slope))
 
 
+def _residual(peaks):
+    gain = recent([(r["time"], r["gain"]) for r in peaks]) or 0
+    lag = recent([(r["time"], r["lag"]) for r in peaks]) or 0
+    return gain, lag if gain > 0 else 0
+
+
 @dataclass(frozen=True, slots=True)
 class Balance:
     """Fitted at the median outdoor temperature. Without context use net measurements."""
@@ -236,6 +257,20 @@ class Balance:
 
     def confidence(self, outdoor):
         return self.net_quality if outdoor is None else self.quality
+
+    def after_heat(self, peaks, minutes):
+        """Use comparable completed runs only when enough have been observed."""
+        if not minutes:
+            return self
+        similar = [
+            p
+            for p in peaks
+            if minutes / 2 <= p.get("heating_minutes", 0) <= minutes * 2
+        ]
+        if len(similar) < MIN_MATCHES:
+            return self
+        gain, lag = _residual(similar)
+        return replace(self, gain=gain, lag=lag)
 
     def heat(self, outdoor):
         if outdoor is None or self.reference is None:
@@ -278,14 +313,14 @@ class Balance:
             air = value
         return air
 
-    def heating_error(self, air, outdoor, minutes, gain):
+    def heating_bias(self, air, outdoor, minutes, gain):
         """Use the forecast trajectory up to the measured end of the rise."""
         whole = int(minutes)
         predicted = self.warming(air, outdoor, whole, 0)
         if minutes > whole:
             following = self.warming(predicted, outdoor, 1, whole)
             predicted += (following - predicted) * (minutes - whole)
-        return round(abs(predicted - air - gain), 4)
+        return round(predicted - air - gain, 4)
 
     def projection(self, minutes, air, target, outdoor, elapsed=0, stopped=None):
         """One fixed-setpoint forecast. Index zero is the measured air at dispatch."""
@@ -366,12 +401,16 @@ def fit(heating, cooling, peaks, validation=None):
         margin = _rounding(row, row["gain"])
         rises += row["speed"] > 0
         net.append((row["time"], row["speed"] * factor))
-        net_checks.append((margin / response, row.get("net_error")))
+        net_checks.append(
+            (margin / response, row.get("net_error"), row.get("net_bias"))
+        )
         if row.get("air") is not None and row.get("outdoor") is not None:
             # Replacing lost heat during a stall is not a measured rise.
             paired_rises += row["speed"] > 0
             response = _response(duration, tau, loss)
-            gross_checks.append((margin / response, row.get("forecast_error")))
+            gross_checks.append(
+                (margin / response, row.get("forecast_error"), row.get("forecast_bias"))
+            )
             gross.append(
                 (
                     row["time"],
@@ -395,8 +434,7 @@ def fit(heating, cooling, peaks, validation=None):
     net_quality = confidence(
         net, net_speed, rises, net_checks, heat if reference is None else None
     )
-    gain = recent([(r["time"], r["gain"]) for r in peaks]) or 0
-    lag = recent([(r["time"], r["lag"]) for r in peaks]) or 0
+    gain, lag = _residual(peaks)
     return Balance(
         net=net_speed,
         power=power,
@@ -407,7 +445,7 @@ def fit(heating, cooling, peaks, validation=None):
         inertia_samples=inertia_samples,
         cooling=recent([(r["time"], r["rate"]) for r in cooling]),
         gain=gain,
-        lag=lag if gain > 0 else 0,
+        lag=lag,
         rises=rises,
         rests=len(losses),
         quality=confidence(values, power, paired_rises, gross_checks, heat)
@@ -434,7 +472,7 @@ def replay_forecasts(history, origins, hours):
             model = fit(*records)
             previous = records
         curves.append(
-            model.projection(
+            model.after_heat(records[2], origin.get("heating_minutes")).projection(
                 hours * 60,
                 origin["air"],
                 origin["target"],

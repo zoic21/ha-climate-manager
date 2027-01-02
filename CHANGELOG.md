@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.5.0-dev.12
+
+Préversion du 2 janvier 2027 · Refroidissement après la chauffe et recalcul de toutes les pièces
+
+- Le bouton **Tout recalculer** dans **Analyse → Apprentissage thermique** relit jusqu’à 14 jours pour toutes les pièces en une seule passe. Il indique le nombre de pièces traitées et signale les échecs éventuels.
+- Pour estimer la chaleur encore diffusée après l’arrêt, le modèle utilise les chauffes de durée comparable dès que cinq observations sont disponibles.
+- Le diagnostic précise si la température prévue est trop haute ou trop basse et si l’arrivée à la consigne est prévue trop tôt ou trop tard. Le tableau compare les prévisions faites juste après l’arrêt à celles faites après 30 minutes sans chauffe. Cette vérification supplémentaire ne change pas le poids du cycle dans le score.
+- Après installation, redémarrez Home Assistant, actualisez le panneau et lancez **Tout recalculer** une fois. Conservez l’apprentissage existant. Les nouvelles indications dépendent de l’historique disponible.
+
 ## 1.5.0-dev.11
 
 Préversion du 1er janvier 2027 · Confiance en chauffage et en refroidissement

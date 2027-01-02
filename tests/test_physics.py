@@ -652,9 +652,24 @@ def test_frozen_heating_projection_and_first_crossing_are_interpolated():
         )
     for model in (room, RoomModel(room.history)):
         q = model.summary()["diagnostics"]["heating"]
-        assert q["error_30"] == {"median": 0.1, "count": 1}
-        assert q["error_60"] == {"median": 0.2, "count": 1}
-        assert q["arrival_error"] == {"median": 15, "count": 1}
+        assert q["error_30"] == {
+            "median": 0.1,
+            "count": 1,
+            "bias": 0.1,
+            "bias_count": 1,
+        }
+        assert q["error_60"] == {
+            "median": 0.2,
+            "count": 1,
+            "bias": 0.2,
+            "bias_count": 1,
+        }
+        assert q["arrival_error"] == {
+            "median": 15,
+            "count": 1,
+            "bias": -15,
+            "bias_count": 1,
+        }
         assert q["checked"] == 1
 
 
@@ -672,8 +687,82 @@ def test_cooling_forecast_tracks_arrival_beyond_first_hour():
     assert q["error_30"]["median"] == pytest.approx(
         abs(5 + (14 * 15) ** 0.5 - 19.75), abs=0.0001
     )
-    assert q["error_60"] == {"median": 0.5, "count": 1}
-    assert q["arrival_error"] == {"median": 60, "count": 1}
+    assert q["error_60"] == {"median": 0.5, "count": 1, "bias": -0.5, "bias_count": 1}
+    # The first reading was already idle. Only the trial started after
+    # observing at least 30 minutes of cooling has a known phase.
+    assert set(q["phases"]) == {"steady"}
+    assert q["phases"]["steady"]["error_30"]["count"] == 1
+    assert q["arrival_error"] == {
+        "median": 60,
+        "count": 1,
+        "bias": -60,
+        "bias_count": 1,
+    }
+
+
+def test_residual_heat_uses_completed_runs_of_similar_duration_only():
+    stop = 12 * DAY
+    peaks = [
+        dict(time=i * DAY, gain=0.1, lag=10, heating_minutes=10) for i in range(5)
+    ] + [dict(time=i * DAY, gain=0.6, lag=20, heating_minutes=60) for i in range(5, 11)]
+    history = {
+        "peaks": peaks,
+        "cooling": [dict(time=i * DAY, air=20, outdoor=5, rate=1) for i in range(5)],
+        "heating": [],
+    }
+    origin = dict(at=1000 * stop, air=20, target=17, outdoor=5, stopped=0)
+    short = dict(origin, heating_minutes=10)
+    general, matched = replay_forecasts(history, [origin, short], 1)
+    assert general[10] == 20.3
+    assert matched[10] == 20.1
+    # Four short runs are insufficient, including when a fifth is in the future.
+    later = [dict(peaks[0], time=stop + 1), *peaks[1:]]
+    assert replay_forecasts(dict(history, peaks=later), [short], 1) == [general]
+    room = RoomModel(history)
+    room.observe(Reading(stop - 15 * MINUTE, 19.5, 17, False, 5))
+    room.observe(Reading(stop - 10 * MINUTE, 19.5, 22, True, 5))
+    room.observe(Reading(stop, 20, 17, False, 5))
+    assert room.trial.curve == matched
+    assert room.rest.heating_minutes == 10
+    for m in range(15, 91, 15):
+        room.observe(Reading(stop + m * MINUTE, 20 - m / 120, 17, False, 5))
+    assert room.history["peaks"][-1]["heating_minutes"] == 10
+    for model in (room, RoomModel(room.history)):
+        q = model.summary()["diagnostics"]["cooling"]
+        assert q["error_60"]["count"] == q["error_30"]["count"] == 1
+        assert q["phases"]["after_heat"]["error_30"] == q["error_30"]
+        assert q["error_30"]["bias"] == pytest.approx(matched[30] - 19.75)
+        cold = q["phases"]["steady"]["error_60"]
+        assert cold["count"] == 1
+        assert cold["bias"] == pytest.approx(
+            5 + (19.75 - 5) * 14 / 15 - 19.25, abs=1e-4
+        )
+        assert q["bias"] == cold["bias"]
+        assert q["bias_count"] == 1
+    # The additional trial is diagnostic only.
+    score = room.summary()["diagnostics"]["cooling"]["score"]
+    room.history.pop("steady_checks")
+    assert room.summary()["diagnostics"]["cooling"]["score"] == score
+
+
+def test_legacy_errors_without_direction_and_unobserved_start():
+    room = RoomModel(
+        {
+            "cooling_checks": [
+                dict(time=1, error_30=0.25),
+                dict(time=2, error_30=0.25, bias_30=-0.3),
+            ],
+            "peaks": [dict(time=1, gain=0.2, lag=5, heating_minutes=-2)],
+        }
+    )
+    q = room.summary()["diagnostics"]["cooling"]
+    assert q["error_30"] == {"median": 0.25, "count": 2}
+    assert not q["phases"]
+    assert "heating_minutes" not in room.history["peaks"][0]
+    room.observe(Reading(DAY, 19, 21, True))
+    room.observe(Reading(DAY + 10 * MINUTE, 20, 17, False))
+    room.observe(Reading(DAY + 40 * MINUTE, 20.25, 17, False))
+    assert "heating_minutes" not in room.history["peaks"][-1]
 
 
 @pytest.mark.parametrize("interrupt", ["target", "gap", "sources", "pause"])

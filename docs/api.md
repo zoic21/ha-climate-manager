@@ -4,7 +4,7 @@ Le panneau utilise la [connexion WebSocket de Home Assistant](https://developers
 
 ## Droits d’accès
 
-Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `import_rule`, `export_rule`, `recalculate_learning` et `reset_learning` exigent une session administrateur.
+Les administrateurs disposent de toutes les opérations et reçoivent la configuration complète avec `get`, `mode` et `save`. Les exemples de configuration ci-dessous utilisent ce format. Les opérations `save`, `import`, `export`, `import_rule`, `export_rule`, `recalculate_learning`, `recalculate_all_learning` et `reset_learning` exigent une session administrateur.
 
 Les opérations `learning` et `forecast` exigent le droit de lecture du thermostat, des sondes de température de la pièce, des contacts et de la sonde extérieure configurée. Sous ces mêmes conditions, la carte de la pièce contient aussi `outdoor_temperature_sensor` si la sonde est configurée.
 
@@ -21,6 +21,7 @@ Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage s
 | `climate_manager/learning` | `room_id` (chaîne, facultatif), `compact` (booléen, facultatif) | Recevoir les statistiques thermiques par identifiant de pièce au chargement puis à chaque changement. |
 | `climate_manager/forecast` | `room_id` (chaîne), `hours` (1, 2 ou 4), `origins` (1 à 128 départs) | Simuler la température minute par minute depuis chaque départ, en lecture seule. |
 | `climate_manager/recalculate_learning` | `room_id` (chaîne), `revision` (entier) | Relire jusqu’à 14 jours pour cette pièce. Renvoie le nombre de cycles de chauffe recalculés (`recalculated`), de maintiens seuls écartés (`maintenance`) et de mesures de refroidissement recalculées (`cooling_recalculated`). Une seule relecture à la fois. |
+| `climate_manager/recalculate_all_learning` | `revision` (entier) | Relire les mêmes 14 jours en une seule passe pour toutes les pièces. Renvoie un objet indexé par identifiant de pièce, avec les mêmes compteurs que `recalculate_learning`. Les pièces interrompues ou en échec sont absentes du résultat. Si aucune pièce ne peut être traitée, la commande renvoie une erreur. |
 | `climate_manager/reset_learning` | `room_id` (chaîne), `revision` (entier) | Effacer les observations thermiques de cette pièce. La configuration, sa révision et Recorder restent inchangés. |
 | `climate_manager/export` | Aucun | Renvoyer dans `yaml` toute la configuration enregistrée de la maison et des pièces. |
 | `climate_manager/import` | `yaml` (chaîne UTF-8, 1 Mio au maximum) | Vérifier le fichier et renvoyer le brouillon complet `config` et la `revision` courante, sans écriture. |
@@ -61,7 +62,7 @@ await stop();
 
 ### Comparer les prévisions aux relevés
 
-Le panneau détermine les départs à partir de l’historique de la journée. Chaque élément de `origins` contient `at` en **millisecondes Unix**, `air` et `target` en °C. Il peut inclure `outdoor` en °C et la durée en minutes de la chauffe déjà en cours (`elapsed`) ou du repos depuis son arrêt (`stopped`).
+Le panneau détermine les départs à partir de l’historique de la journée. Chaque élément de `origins` contient `at` en **millisecondes Unix**, `air` et `target` en °C. Il peut inclure `outdoor` en °C et la durée en minutes de la chauffe déjà en cours (`elapsed`) ou du repos depuis son arrêt (`stopped`). Si le début de la chauffe précédente est connu, `heating_minutes` indique sa durée en minutes. Au moins cinq observations de durée comprise entre la moitié et le double de cette valeur permettent d’adapter la hausse résiduelle et le délai jusqu’au pic.
 
 La réponse contient une courbe par départ, dans le même ordre. Une courbe donne `60 × hours + 1` températures en °C, du relevé initial à l’échéance incluse, ou `null` si les observations antérieures ne suffisent pas. Le panneau coupe la courbe au changement de consigne, à une perte de mesure ou à la fin de la période visible. Il compare le relevé à la prévision qui se termine avant de repartir de cette mesure.
 
@@ -69,7 +70,7 @@ La réponse contient une courbe par départ, dans le même ordre. Une courbe don
 
 L’abonnement `climate_manager/learning` est indépendant de `subscribe`. Un `room_id` limite le résultat à une pièce. L’objet est vide pour une pièce inconnue. Sans filtre, les clés sont les identifiants de toutes les pièces. Les températures sont en °C, les vitesses en °C/h, les durées en minutes et les dates en secondes Unix. Une valeur inconnue vaut `null`.
 
-Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `learned`, `ready`, `count`, `pause_reason`, `cooling_down`, `external_gain`, `slow_heating`, `heating_confidence` et `cooling_confidence`. Leur sens est identique dans les deux formats.
+Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse reçoit uniquement `loading`, `recalculating`, `learned`, `ready`, `count`, `pause_reason`, `cooling_down`, `external_gain`, `slow_heating`, `heating_confidence` et `cooling_confidence`. Leur sens est identique dans les deux formats.
 
 | Champs par pièce | Signification |
 | --- | --- |
@@ -77,6 +78,8 @@ Par défaut, la réponse reste complète. Avec `compact: true`, la liste Analyse
 | `recalculating` | Recalcul du chauffage et du refroidissement en cours. Les mesures précédentes restent disponibles pendant la lecture. |
 | `diagnostics.heating`, `diagnostics.cooling` | Confiance de chaque mode (`level`) et motif (`reason`), mesures enregistrées (`total`), exploitables (`usable`), date de la dernière mesure (`last`), nombre de vérifications en fin de période (`checked`, au plus 10), erreur médiane (`error` en °C), dispersion corrigée (`spread` en fraction) et score pondéré (`score` de 0 à 1 ou `null`, remplace `limit`). `heating.with_outdoor` indique si le modèle tient compte de l’extérieur. Quand la sonde extérieure est indisponible, `cooling.reason` indique `no_outdoor` et les statistiques historiques restent visibles. |
 | `error_30`, `error_60`, `arrival_error` dans chaque diagnostic | Objets optionnels avec la médiane pondérée des erreurs absolues (`median`) et leur nombre (`count`, 1 à 10). Unités en °C à 30 et 60 minutes et en minutes pour l’arrivée à la consigne. |
+| `bias`, `bias_count` | Écart signé médian pondéré (prévision moins mesure) et nombre de valeurs signées disponibles. Dans chaque indicateur, mêmes unités que `median`. À la racine de chaque diagnostic, ces valeurs portent sur la fin de période, en °C. Le sens peut manquer sur les anciennes mesures. |
+| `diagnostics.cooling.phases` | Les clés facultatives `after_heat` et `steady` regroupent les mêmes indicateurs selon le départ de la prévision, moins de 30 minutes après un arrêt observé ou après au moins 30 minutes sans chauffe. Une vérification supplémentaire après stabilisation reste hors du score. |
 | `diagnostics.last_recalculation` | Dernier recalcul manuel de la pièce, ou `null`. Contient `time`, les trois compteurs de `recalculate_learning`, les cycles retrouvés (`heating_found`, maintiens compris) et les intervalles de refroidissement retrouvés (`cooling_found`). Les compteurs de `heating_skipped` et `cooling_skipped` ne contiennent que les motifs rencontrés. Les clés sont `boundary` (période incomplète ou en cours), `live` (mesure en direct protégée), `overlap` (correspondance incertaine), `richer` (données enregistrées plus complètes) et `capacity` (limite de conservation). Chaque série est limitée à 120 observations. |
 | `pause_reason` | Motif de la suspension en cours, sinon `null`. Pendant une pause, `observing` vaut `false`. La pause conserve les cycles mesurés et le statut d’apprentissage. |
 | `count`, `speed`, `heating` | Nombre de cycles mesurés, vitesse médiane par cycle et tableau par écart consigne–pièce. Un cycle en cours compte dès sa première fenêtre exploitable. |

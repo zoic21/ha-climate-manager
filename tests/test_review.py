@@ -394,6 +394,7 @@ async def test_configuration_commands_are_admin_only(rig):
         "import_rule",
         "reset_learning",
         "recalculate_learning",
+        "recalculate_all_learning",
     ):
         name = f"climate_manager/{action}"
         handler, _ = hass.data["websocket_api"][name]

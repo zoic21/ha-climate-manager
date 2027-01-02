@@ -167,6 +167,9 @@ def register(hass):
         probatio.Optional("outdoor"): temperature,
         probatio.Optional("elapsed"): minutes,
         probatio.Optional("stopped"): minutes,
+        probatio.Optional("heating_minutes"): probatio.All(
+            probatio.Any(int, float), probatio.Range(min=0, max=20160)
+        ),
     }
     for action, fields in {
         "get": {},
@@ -179,6 +182,7 @@ def register(hass):
         },
         "reset_learning": learning_fields,
         "recalculate_learning": learning_fields,
+        "recalculate_all_learning": {probatio.Required("revision"): int},
         "save": {probatio.Required("revision"): int, probatio.Required("config"): dict},
         "mode": {
             probatio.Required("room_id"): str,
@@ -299,14 +303,18 @@ async def handle(hass, connection, msg):
                     name: [row.copy() for row in model.history[name]]
                     for name in ("heating", "cooling", "peaks")
                 }
-            elif action in ("reset_learning", "recalculate_learning"):
+            elif action in (
+                "reset_learning",
+                "recalculate_learning",
+                "recalculate_all_learning",
+            ):
                 if msg["revision"] != manager.revision:
                     raise ValueError("Configuration modifiée. Actualisez le panneau.")
                 if action == "reset_learning":
                     await manager.learning.reset(msg["room_id"])
                     result = None
                 else:
-                    replay = manager.learning.recalculate(msg["room_id"])
+                    replay = manager.learning.recalculate(msg.get("room_id"))
             elif action == "export":
                 config = manager.config
             elif action == "import":
@@ -338,7 +346,7 @@ async def handle(hass, connection, msg):
                 or not _can_read_model(manager, user, room)
             ):
                 raise Unauthorized
-        elif action == "recalculate_learning":
+        elif action in ("recalculate_learning", "recalculate_all_learning"):
             # Keep controls available during the query, even if the panel closes.
             try:
                 results = await asyncio.shield(replay)
@@ -346,8 +354,12 @@ async def handle(hass, connection, msg):
                 if not replay.cancelled():
                     raise
                 results = {}
-            result = results.get(msg["room_id"])
-            if result is None:
+            result = (
+                results
+                if action == "recalculate_all_learning"
+                else results.get(msg["room_id"])
+            )
+            if not result:
                 raise ValueError("Recalcul interrompu ou historique indisponible.")
         elif action == "manual_temperature":
             # The controller handles this user service call like any other
