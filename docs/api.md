@@ -8,6 +8,8 @@ Les administrateurs disposent de toutes les opérations et reçoivent la configu
 
 Les opérations `learning` et `forecast` exigent le droit de lecture du thermostat, des sondes de température de la pièce, des contacts et des capteurs extérieurs configurés. Sous ces mêmes conditions, la carte de la pièce contient aussi `outdoor_temperature_sensor` et `solar_irradiance_sensor` quand ils sont configurés.
 
+Pour un profil adaptatif, `status[room_id]` fournit la cible centrale `base_target` et la marge `tolerance` en °C. La plage du profil va de `base_target - tolerance` à `base_target + tolerance`. La consigne calculée reste `target`. Si une correction est appliquée, les comptes autorisés à consulter l’apprentissage reçoivent aussi son motif dans `correction_reason`.
+
 Pour les autres comptes, `get`, `subscribe` et la réponse de `mode` contiennent uniquement `version`, `revision`, `startup_until`, `rooms` et `status`. Le serveur filtre les pièces selon le droit de lecture du thermostat et les sondes selon leurs propres droits. Chaque carte de `rooms` contient les informations nécessaires à l’affichage, dont `can_control` et, en Auto, la frise active `today` du jour local. Relire `get` au changement de jour. Ni `config` ni `analysis` ne sont transmis.
 
 Les commandes `mode` et `manual_temperature` vérifient les droits de pilotage sur le thermostat et l’interrupteur de suivi automatique de la pièce. Une commande interdite renvoie `unauthorized`.

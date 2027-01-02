@@ -24,7 +24,7 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. L’adresse des scripts du panneau change avec la version de l’intégration ou le contenu de l’un des scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
-### Tester la 1.6.0-dev.1
+### Tester la 1.6.0-dev.2
 
 Depuis la 1.5.0, les profils et l’apprentissage existants sont conservés. Après le redémarrage, choisissez le capteur de rayonnement solaire dans **Configuration → Apprentissage thermique**. Pour adapter la consigne d’un profil, modifiez sa [tolérance](#adapter-un-profil-au-froid-et-au-soleil). Les deux options sont indépendantes.
 
@@ -189,6 +189,8 @@ Dans **Pièces → Profils**, ouvrir une consigne et régler **Tolérance ±**. 
 Le profil démarre à sa température centrale. Climate Manager la relève quand le froid extérieur augmente les pertes de cette pièce et la baisse si les apports solaires appris sont plus importants. Les deux effets peuvent se compenser. Chaque effet demande une mesure récente et un apprentissage suffisant. Sans information exploitable, la consigne revient progressivement au centre. L’humidité n’intervient pas.
 
 Le calcul se fait toutes les 5 minutes. Une tendance doit durer au moins 15 minutes. Un seul cran est autorisé à la fois, avec au moins 30 minutes entre deux corrections météo. Les changements de profil, les réglages manuels et les minimums applicables gardent la priorité. Si le pas de la vanne ne permet aucun ajustement dans la plage, la consigne reste fixe.
+
+Depuis **Vue d’ensemble**, toucher le nom de la pièce. La jauge situe la consigne actuelle dans la plage du profil et indique le motif d’une correction. Avec un compte administrateur, toucher le crayon pour faire défiler **Cible** et **Marge**. Vérifier les bornes, puis toucher **Enregistrer**. Tous les créneaux de cette pièce qui utilisent ce profil sont concernés. Pour revenir à une consigne fixe, choisir **Fixe** dans la colonne **Marge**. Fermer le réglage sans enregistrer annule les changements.
 
 **Analyse → Détail de la décision** indique la plage et le motif d’une correction. Ces bornes limitent la consigne envoyée à la vanne. Le soleil peut encore faire monter la température réelle au-dessus de la plage.
 

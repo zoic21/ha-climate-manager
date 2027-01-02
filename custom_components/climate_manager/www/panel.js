@@ -205,6 +205,77 @@ function nextTemperature(device, current, direction) {
 }
 
 // The tile and HA dialog share the same steps. Only a drag opens the ruler.
+function comfortGauge({ base_target: base, tolerance, target, correction_reason: reason }) {
+  const delta = target - base;
+  const scale = el("div", "comfort-scale", el("span", "comfort-track", el("i")),
+    ...[["Min.", base - tolerance], ["Cible", base], ["Max.", base + tolerance]].map(([label, t]) =>
+      el("div", t === target ? "current" : "", el("strong", "", temp(t)), label)));
+  scale.style.setProperty("--point", (50 + 50 * delta / tolerance) + "%");
+  const cold = reason === "Froid extérieur", sun = reason === "Apport solaire";
+  const explanation = !delta ? "Consigne à la cible" :
+    (delta > 0 ? "+" : "−") + temp(Math.abs(delta)) +
+    (cold ? " en raison du froid extérieur" : sun ? " grâce au soleil" : " par rapport à la cible");
+  return el("div", "comfort-gauge", scale,
+    el("div", cold ? "comfort-reason cold" : "comfort-reason",
+      icon(cold ? "mdi:snowflake" : sun ? "mdi:weather-sunny" : "mdi:target"), explanation));
+}
+
+// Each value occupies one row. The empty top and bottom rows let both limits snap to the centre.
+function temperatureWheel(label, initial, format, changed) {
+  const { step } = climateRange;
+  const list = el("div", "temperature-wheel");
+  list.role = "spinbutton";
+  list.ariaLabel = label;
+  list.tabIndex = 0;
+  let value = initial, min, max;
+  const paint = () => {
+    const index = (value - min) / step;
+    list.querySelector(".selected")?.classList.remove("selected");
+    list.children[index].classList.add("selected");
+    list.ariaValueNow = String(value);
+    list.ariaValueText = format(value);
+  };
+  const align = () => { list.scrollTop = (value - min) / step * list.firstChild.offsetHeight; };
+  const select = (next, scroll = true) => {
+    next = Math.max(min, Math.min(max, next));
+    if (value !== next) {
+      value = next;
+      paint();
+      changed();
+    }
+    if (scroll) align();
+  };
+  list.onscroll = () => {
+    if (list.firstChild?.offsetHeight)
+      select(min + step * Math.round(list.scrollTop / list.firstChild.offsetHeight), false);
+  };
+  list.onkeydown = (event) => {
+    const next = { ArrowUp: value + step, ArrowDown: value - step, Home: min, End: max }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    select(next);
+  };
+  return {
+    node: el("div", "", el("strong", "", label), list),
+    get value() { return value; },
+    limits(low, high) {
+      if (min === low && max === high) return;
+      min = low;
+      max = high;
+      list.ariaValueMin = String(min);
+      list.ariaValueMax = String(max);
+      list.replaceChildren();
+      for (let t = min; t <= max; t += step) {
+        const item = el("div", "", format(t));
+        item.onclick = () => select(t);
+        list.append(item);
+      }
+      paint();
+      align();
+    },
+  };
+}
+
 function temperatureWave() {
   const wave = el("span", "temperature-wave");
   wave.ariaHidden = "true";
@@ -907,8 +978,12 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-control:has(.heating) .activity{font-weight:500;color:color-mix(in srgb,var(--orange-color,#ff9800) 66%,var(--primary-text-color))}
 .room-control .valve{display:flex;align-items:center;gap:5px;margin:8px auto 0;color:var(--secondary-text-color);--mdc-icon-size:16px}
 .mini-info{display:grid;align-content:start;gap:8px;line-height:1.35}
-.mini-info.scheduled{border-top:1px solid var(--divider-color);padding-top:5px}
-.mini-info:not(.scheduled) .origin{background:color-mix(in srgb,var(--primary-text-color) 4%,transparent);padding:11px 14px;border-radius:17px}
+.mini-info.scheduled:not(.adaptive){border-top:1px solid var(--divider-color);padding-top:5px}
+.room-profile{position:relative;overflow-wrap:anywhere}
+.room-profile:has(.edit-comfort) .source{margin-inline-end:44px}
+.edit-comfort{position:absolute;inset:0 0 auto auto;color:var(--primary-color);--ha-icon-button-size:44px;--mdc-icon-size:20px}
+.mini-info:not(.scheduled) .room-profile:not(.comfort){background:color-mix(in srgb,var(--primary-text-color) 4%,transparent);padding:11px 14px;border-radius:17px}
+.mini-info:not(.scheduled) .room-profile:not(.comfort) .edit-comfort{top:11px;right:6px}
 .room-detail .source{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;cursor:pointer;min-height:44px;color:var(--secondary-text-color);--mdc-icon-size:17px}
 .source-text{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px 8px}
 .room-detail .source::-webkit-details-marker{display:none}
@@ -922,11 +997,62 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .profile-copy{display:grid;justify-items:center;gap:4px;text-align:center;border-top:1px solid var(--divider-color);padding-top:10px}
 .source .profile-label{font-size:16px;font-weight:600}
 .source .profile-label ha-icon{--mdc-icon-size:19px}
-.mini-info:not(.scheduled) .source{grid-template-columns:38px 1fr auto;gap:2px 12px}
-.mini-info:not(.scheduled) .source :is(.source-text,.profile-label){display:contents}
-.mini-info:not(.scheduled) .source .profile-label ha-icon{grid-row:1/3;display:grid;place-items:center;--mdc-icon-size:21px;width:38px;height:38px;border-radius:13px;background:color-mix(in srgb,var(--accent) 15%,transparent)}
-.mini-info:not(.scheduled) .source>ha-icon{grid-column:3;grid-row:1/3}
-.mini-info:not(.scheduled) .source .next{font-size:13px}
+.mini-info:not(.scheduled,.adaptive) .source{grid-template-columns:38px 1fr auto;gap:2px 12px}
+.mini-info:not(.scheduled,.adaptive) .source :is(.source-text,.profile-label){display:contents}
+.mini-info:not(.scheduled,.adaptive) .source .profile-label ha-icon{grid-row:1/3;display:grid;place-items:center;--mdc-icon-size:21px;width:38px;height:38px;border-radius:13px;background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.mini-info:not(.scheduled,.adaptive) .source>ha-icon{grid-column:3;grid-row:1/3}
+.mini-info:not(.scheduled,.adaptive) .source .next{font-size:13px}
+.comfort{background:var(--climate-soft);border-radius:16px;padding:0 14px 12px}
+.comfort .source{grid-template-columns:auto 1fr;gap:4px}
+.comfort .source-text{display:grid;gap:0;justify-content:start;padding-block:6px}
+.comfort .source strong{font-size:16px;color:var(--primary-color)}
+.comfort .next{font-size:13px}
+.comfort .edit-comfort{right:4px}
+.comfort-gauge{color:var(--secondary-text-color);font-variant-numeric:tabular-nums}
+.comfort-scale{display:grid;grid-template-columns:26% auto 26%;text-align:center;align-items:center;font-size:13px}
+.comfort-scale strong{display:block;color:var(--primary-text-color);white-space:nowrap;font-size:clamp(15px,4.6cqi,18px)}
+.comfort-scale .current strong{color:var(--primary-color)}
+.comfort-track{grid-column:1/-1;position:relative;height:2px;margin:12px 13%;background:var(--divider-color)}
+.comfort-track::before,.comfort-track::after,.comfort-track i::after{content:"";position:absolute;inset:50% auto auto 0;
+ transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--secondary-text-color)}
+.comfort-track::after{left:100%}
+.comfort-track i{position:absolute;inset:0;z-index:1;background:linear-gradient(to right,transparent min(50%,var(--point)),
+ var(--primary-color) min(50%,var(--point)) max(50%,var(--point)),transparent max(50%,var(--point)))}
+.comfort-track i::before{content:"";position:absolute;left:50%;top:-5px;height:12px;width:2px;background:var(--secondary-text-color)}
+.comfort-track i::after{left:var(--point);width:13px;height:13px;background:var(--primary-color)}
+.comfort-reason{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid var(--divider-color)}
+.comfort-reason ha-icon{--mdc-icon-size:18px;color:var(--primary-color);flex:none}
+.comfort-reason.cold ha-icon{color:var(--blue-color,#2196f3)}
+.comfort-editor{position:fixed;inset:auto 26px 18px auto;margin:0;padding:0;max-width:100%;max-height:calc(100dvh - 40px);
+ border:none;border-radius:20px 20px 14px 14px;background:var(--card-background-color);color:var(--primary-text-color);
+ box-shadow:0 -4px 24px #0002;overscroll-behavior:contain}
+.comfort-editor:focus{outline:none}
+.comfort-editor::backdrop{background:#0005}
+:host([narrow]) .comfort-editor{inset:auto 0 0;width:100%;border-radius:20px 20px 0 0}
+.comfort-fields{padding:10px 18px max(16px,var(--safe-area-inset-bottom,0px));overflow-wrap:anywhere}
+.comfort-grip{display:none}
+:host([narrow]) .comfort-grip{height:20px;display:grid;place-items:center;touch-action:none}
+.comfort-grip::before{content:"";width:48px;height:5px;border-radius:4px;background:var(--divider-color)}
+.comfort-fields .row{justify-content:space-between;flex-wrap:nowrap}
+.comfort-fields h2{font-weight:600}
+.comfort-fields p{color:var(--secondary-text-color);font-size:14px}
+.comfort-fields footer{display:flex;justify-content:flex-end;margin-top:12px}
+.comfort-fields footer ha-button{--ha-button-border-radius:24px}
+.comfort-fields output{display:block;text-align:center;font-size:18px;font-weight:600}
+.comfort-fields [role=alert]{color:var(--error-color);margin-top:8px}
+.comfort-fields [role=alert]:empty{display:none}
+.comfort-wheels{display:grid;grid-template-columns:1fr 1fr;text-align:center;margin:20px 0 12px;
+ --step:44px;font-variant-numeric:tabular-nums;position:relative}
+.comfort-wheels::before{content:"";position:absolute;inset:auto 0 var(--step);height:var(--step);border-radius:12px;
+ background:var(--climate-soft);pointer-events:none}
+.comfort-wheels strong{display:block;font-size:16px}
+.temperature-wheel{height:calc(3 * var(--step));padding-block:var(--step);overflow-y:auto;scrollbar-width:none;
+ overscroll-behavior:contain;scroll-snap-type:y mandatory;touch-action:pan-y;user-select:none;-webkit-user-select:none;position:relative}
+.temperature-wheel:focus-visible{outline:2px solid var(--primary-color);border-radius:12px}
+.temperature-wheel>div{line-height:var(--step);scroll-snap-align:center;cursor:pointer;font-size:17px;color:var(--secondary-text-color)}
+.temperature-wheel .selected{color:var(--primary-color);font-weight:600;font-size:20px}
+@media(prefers-reduced-motion:no-preference){.comfort-editor[open]{animation:comfort-in .18s ease-out}}
+@keyframes comfort-in{from{transform:translateY(25%);opacity:0}}
 .room-day .timeline{padding-top:22px;margin-top:8px}
 .room-day .timeline::after{top:21px;height:43px;width:2px;pointer-events:none;box-shadow:0 0 0 1px var(--card-background-color)}
 .room-day .timeline.continuous::after{top:19px;height:9px;width:9px;border-radius:0;clip-path:polygon(0 0,100% 0,50% 100%);box-shadow:none}
@@ -2384,8 +2510,80 @@ class ClimateManagerPanel extends HTMLElement {
     return el("div", "", measurements, list);
   }
   removeRoomPanel() {
+    this.comfortEditor?.close();
     this.roomPanel?.remove();
     this.roomPanel = null;
+  }
+  editComfort(room, key) {
+    if (!this.admin || this.dirty || this.busy || this.comfortEditor?.open) return;
+    const revision = this.revision;
+    const profile = room.profiles[key];
+    const title = "Profil " + profile.name;
+    const dialog = el("dialog", "comfort-editor");
+    dialog.autofocus = true;
+    const close = iconButton("Fermer le réglage", "close", () => dialog.close());
+    const target = temperatureWheel("Cible", profile.temperature, temp, update);
+    const margin = temperatureWheel("Marge", profile.tolerance, (t) => t ? "± " + temp(t) : "Fixe", update);
+    const preview = el("output");
+    const error = el("p");
+    error.role = "alert";
+    const save = button("Enregistrer", async () => {
+      if (this.busy || save.disabled) return;
+      if (this.dirty || this.revision !== revision) {
+        error.textContent = "Configuration modifiée. Fermez puis rouvrez le réglage.";
+        return;
+      }
+      const config = structuredClone(this.saved);
+      const current = config.rooms.find((r) => r.id === room.id).profiles[key];
+      current.temperature = target.value;
+      current.tolerance = margin.value;
+      dialog.inert = true;
+      await this.request(async () => {
+        try {
+          return await this.call("save", { revision, config });
+        } catch (e) {
+          error.textContent = e.message || e.error?.message || "Échec de l’enregistrement.";
+          return null;
+        }
+      }, () => dialog.close());
+      dialog.inert = false;
+    }, "mdi:content-save-outline", "accent");
+    function update() {
+      const t = target.value, m = margin.value;
+      target.limits(climateRange.min + m, climateRange.max - m);
+      margin.limits(0, Math.min(t - climateRange.min, climateRange.max - t));
+      preview.textContent = m ? "De " + temp(t - m) + " à " + temp(t + m) : "Consigne fixe à " + temp(t);
+      save.disabled = t === profile.temperature && m === profile.tolerance;
+    }
+    dialog.ariaLabel = title;
+    const grip = el("div", "comfort-grip");
+    grip.onpointerdown = (event) => {
+      grip.setPointerCapture(event.pointerId);
+      grip.onpointerup = (end) => { if (end.clientY > event.clientY + 36) dialog.close(); };
+    };
+    dialog.append(el("div", "comfort-fields", grip, row(el("h2", "", title), close),
+      el("p", "", "Tous les créneaux " + profile.name + " · " + room.name),
+      el("div", "comfort-wheels", target.node, margin.node), preview, error, el("footer", "", save)));
+    dialog.onclick = (event) => { if (event.target === dialog) dialog.close(); };
+    dialog.onkeydown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.close();
+    };
+    const { host, drawer } = this.roomPanel;
+    const observer = new ResizeObserver(() => { dialog.style.width = host.clientWidth + "px"; });
+    if (drawer) observer.observe(host);
+    dialog.onclose = () => {
+      observer.disconnect();
+      dialog.remove();
+      if (this.comfortEditor === dialog) this.comfortEditor = null;
+      host.querySelector(".edit-comfort")?.focus({ preventScroll: true });
+    };
+    this.comfortEditor = dialog;
+    this.shadowRoot.append(dialog);
+    dialog.showModal();
+    update();
   }
   mountRoomPanel(r) {
     const dismiss = () => {
@@ -2449,7 +2647,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (offline) {
       if (setpoint != null) body.append(row("Consigne prévue", el("strong", "", temp(setpoint))));
     } else {
-      body.append(el("div", "room-control", "Consigne", view.control.node, view.activity, view.valve));
+      body.append(el("div", "room-control", s.tolerance ? "Consigne actuelle" : "Consigne", view.control.node, view.activity, view.valve));
     }
     const slots = plan ? plan.week[today.day] : r.today;
     const showDay = !offline && s.enabled && slots;
@@ -2462,16 +2660,35 @@ class ClimateManagerPanel extends HTMLElement {
     const followsPlan = !suspended && s.source === "schedule" && !s.rule;
     const hint = suspended ? "Planning en pause" : !when ? "Aucun changement prévu"
       : (followsPlan ? "Jusqu’à " : "Planning · ") + at;
+    const adaptive = !suspended && s.tolerance > 0 && Number.isFinite(s.base_target) && Number.isFinite(setpoint);
+    const heading = adaptive
+      ? el("strong", "", name === "Confort" ? "Confort adaptatif" : name + " · Adaptatif")
+      : profileLabel(caption, s.manual ? manualTheme : profileTheme(name, s.profile_style));
+    let subtitle = hint;
+    if (adaptive) {
+      const origin = followsPlan ? null : s.rule || sources[s.source];
+      subtitle = [origin, when && hint].filter(Boolean).join(" · ");
+    }
     const source = el("summary", "source",
-      el("span", "source-text", profileLabel(caption, s.manual ? manualTheme : profileTheme(name, s.profile_style)),
-        el("span", "next", hint)),
+      el("span", "source-text", heading, subtitle ? el("span", "next", subtitle) : null),
       icon("mdi:chevron-right"));
     const origin = el("details", "origin", source,
       row("Origine", el("span", "", s.rule || sources[s.source] || "—")),
       row("Consigne", el("span", "", temp(setpoint))),
       row("Vanne", el("span", "", temp(s.actual))));
     origin.open = !!dialog.querySelector(".origin[open]");
-    info.append(origin);
+    const block = el("div", "room-profile", origin);
+    if (!suspended && this.admin && !this.dirty && r.profiles?.[s.profile]) {
+      const edit = iconButton("Modifier le profil " + name, "pencil", () => this.editComfort(r, s.profile));
+      edit.className = "edit-comfort";
+      block.append(edit);
+    }
+    if (adaptive) {
+      info.classList.add("adaptive");
+      block.classList.add("comfort");
+      block.append(comfortGauge(s));
+    }
+    info.append(block);
     if (contact) info.append(el("div", "next",
       icon(s.window.open ? "mdi:window-open-variant" : "mdi:window-closed-variant"), s.contact || s.window.name));
     if (s.manual && s.enabled && s.manual_until)

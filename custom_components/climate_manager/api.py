@@ -108,7 +108,8 @@ def _panel_state(manager, user, *, live=False):
         key = room["id"]
         card = {field: room[field] for field in ("id", "name", "climate", "strategy")}
         card["can_control"] = _can_control(manager, user, room)
-        if _can_read_model(manager, user, room):
+        can_read_model = _can_read_model(manager, user, room)
+        if can_read_model:
             for field in (OUTDOOR, SOLAR):
                 if manager.config.get(field):
                     card[field] = manager.config[field]
@@ -143,6 +144,8 @@ def _panel_state(manager, user, *, live=False):
                 visible.update(
                     base_target=state["base_target"], tolerance=state["tolerance"]
                 )
+                if can_read_model and state.get("correction_reason"):
+                    visible["correction_reason"] = state["correction_reason"]
             for field in ("profile_style", "next_profile_style"):
                 if field in state:
                     visible[field] = state[field]

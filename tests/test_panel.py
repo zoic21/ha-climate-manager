@@ -813,6 +813,182 @@ async def test_copy_profile_style(climate_server, monkeypatch, tmp_path, engine,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
+async def test_quick_comfort_profile(
+    climate_server, monkeypatch, tmp_path, engine, width
+):
+    """Weather changes the active marker, never the values edited in the two wheels."""
+    from custom_components.climate_manager import controller
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)[:2]
+    clock = Mock(wraps=controller.dt_util)
+    now = (controller.dt_util.now() + timedelta(days=1)).replace(
+        hour=14, minute=35, second=0, microsecond=0
+    )
+    clock.now.return_value = now
+    monkeypatch.setattr(controller, "dt_util", clock)
+    monkeypatch.setattr(
+        manager.learning,
+        "comfort_offset",
+        lambda r, *_: 0.6 if r["id"] == "room_0" else -0.6,
+    )
+    for i, room in enumerate(rooms):
+        room.update(name=["Séjour", "Bureau"][i], rules=[])
+        room["profiles"]["home"].update(temperature=20.5, tolerance=0.5)
+        room["plans"][0]["week"] = [
+            [
+                {"start": 0, "end": 600, "target": "night"},
+                {"start": 600, "end": 1440, "target": "home"},
+            ]
+            for _ in range(7)
+        ]
+        hass.states.async_set(
+            room["climate"],
+            "heat",
+            dict(
+                temperature=20.5,
+                current_temperature=20.4,
+                current_humidity=58,
+                hvac_action="heating" if not i else "idle",
+                hvac_modes=["heat", "off"],
+                supported_features=1,
+                target_temp_step=0.5,
+            ),
+        )
+
+    async def echo(call):
+        entity = call.data["entity_id"]
+        hass.states.async_set(
+            entity,
+            "heat",
+            dict(
+                hass.states.get(entity).attributes, temperature=call.data["temperature"]
+            ),
+            context=call.context,
+        )
+
+    hass.services.async_register("climate", "set_temperature", echo)
+    await manager.replace(0, {**manager.config, "rooms": rooms})
+    for minute in [5, 10, 15, 20]:
+        clock.now.return_value = now + timedelta(minutes=minute)
+        await manager.ctrl.async_recalculate()
+        await hass.async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 844},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            service_workers="block",
+        )
+        await page.clock.set_fixed_time(clock.now.return_value)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url)
+        cards = panel.locator("ha-card.compact")
+        bureau = await open_room(panel, cards.last)
+        await expect(bureau.locator(".comfort-reason")).to_have_text(
+            "−0,5 °C grâce au soleil"
+        )
+        await expect(bureau.locator(".comfort-scale .current strong")).to_have_text(
+            "20 °C"
+        )
+        await expect(bureau.locator(".activity")).to_have_text("Au repos")
+        await page.screenshot(path=tmp_path / "sun.png", animations="disabled")
+        await page.keyboard.press("Escape")
+        await expect(bureau).to_have_count(0)
+        detail = await open_room(panel, cards.first)
+        await expect(detail.locator(".comfort-reason")).to_have_text(
+            "+0,5 °C en raison du froid extérieur"
+        )
+        await expect(detail.locator(".comfort-scale .current strong")).to_have_text(
+            "21 °C"
+        )
+        await expect(detail.locator(".temperature-wave.heating")).to_be_visible()
+        await expect(detail.locator(".timeline")).to_be_visible()
+        await page.screenshot(path=tmp_path / "cold.png", animations="disabled")
+        edit = detail.get_by_role("button", name="Modifier le profil Confort")
+        await edit.click()
+        sheet = panel.locator("dialog.comfort-editor")
+        target = sheet.get_by_role("spinbutton", name="Cible")
+        margin = sheet.get_by_role("spinbutton", name="Marge")
+        save = sheet.get_by_role("button", name="Enregistrer")
+        await expect(sheet.locator("output")).to_have_text("De 20 °C à 21 °C")
+        await expect(save).to_be_disabled()
+        await expect(target).to_have_attribute("aria-valuenow", "20.5")
+        await expect(detail.locator("ha-alert")).to_have_count(0)
+        await page.screenshot(path=tmp_path / "wheels.png", animations="disabled")
+        await margin.get_by_text("± 1 °C", exact=True).click()
+        await expect(sheet.locator("output")).to_have_text("De 19,5 °C à 21,5 °C")
+        await target.press("End")
+        await expect(sheet.locator("output")).to_have_text("De 23 °C à 25 °C")
+        await page.keyboard.press("Escape")
+        await expect(sheet).to_have_count(0)
+        await expect(edit).to_be_visible()
+        assert manager.revision == 1
+        await edit.click()
+        await target.get_by_text("20 °C", exact=True).click()
+        await margin.evaluate("e => e.scrollTop = e.firstChild.offsetHeight * 2")
+        await expect(sheet.locator("output")).to_have_text("De 19 °C à 21 °C")
+        for wheel in (target, margin):
+            await expect(wheel.locator(".selected")).to_be_in_viewport(ratio=0.99)
+            assert await wheel.evaluate("""el => {
+                const active = el.querySelector('.selected').getBoundingClientRect();
+                const box = el.getBoundingClientRect();
+                return Math.abs(active.top + active.bottom - box.top - box.bottom) < 2;
+            }""")
+        await manager.ctrl.async_mode(rooms[1]["id"], True)
+        await expect(cards.last.locator(".mode")).not_to_be_checked()
+        await expect(sheet.locator("output")).to_have_text("De 19 °C à 21 °C")
+        await save.click()
+        await expect(sheet).to_have_count(0)
+        await expect(cards.first.locator(".profile-range")).to_have_text("19° – 21°")
+        await expect(detail.locator(".comfort-reason")).to_have_text(
+            "Consigne à la cible"
+        )
+        assert manager.revision == 2
+        updated = manager.config["rooms"]
+        assert updated[0]["profiles"]["home"] == dict(
+            rooms[0]["profiles"]["home"], temperature=20, tolerance=1
+        )
+        assert updated[1] == rooms[1]
+        await edit.click()
+        await margin.press("Home")
+        await expect(sheet.locator("output")).to_have_text("Consigne fixe à 20 °C")
+        await save.click()
+        await expect(sheet).to_have_count(0)
+        await expect(detail.locator(".comfort-gauge")).to_have_count(0)
+        await expect(edit).to_be_visible()
+        await expect(cards.first.locator(".profile-range")).to_have_count(0)
+        await edit.click()
+        await margin.press("ArrowUp")
+        await expect(sheet.locator("output")).to_have_text("De 19,5 °C à 20,5 °C")
+        await page.screenshot(path=tmp_path / "edit.png", animations="disabled")
+        # A concurrent edit must not be overwritten by this quick editor.
+        concurrent = deepcopy(manager.config)
+        concurrent["rooms"][0]["profiles"]["home"]["temperature"] = 19
+        await manager.replace(manager.revision, concurrent)
+        await hass.async_block_till_done()
+        await expect(cards.first.locator(".setpoint strong")).to_have_text("19 °C")
+        await save.click()
+        await expect(sheet.locator("[role=alert]")).to_contain_text(
+            "Configuration modifiée"
+        )
+        await sheet.get_by_role("button", name="Fermer le réglage").click()
+        await expect(sheet).to_have_count(0)
+        assert manager.config == concurrent
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 402)])
 async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
     """The native room sheet adapts to a changing day, a hold and a constant day."""
@@ -1232,6 +1408,14 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
         comfort = control.locator(".profile-range")
         await expect(value).to_have_text("18 °C")
         await expect(comfort).to_have_text("17° – 19°")
+        # A non-admin sees the active range but cannot change the profile.
+        detail = await open_room(panel, panel.locator(".compact"))
+        await expect(detail.locator(".comfort-scale strong")).to_have_text(
+            ["17 °C", "18 °C", "19 °C"]
+        )
+        await expect(detail.locator(".edit-comfort")).to_have_count(0)
+        await page.keyboard.press("Escape")
+        await expect(detail).to_have_count(0)
         await value.tap()
         assert await page.evaluate("window.opened") == [climate]
         # Two opposite taps cancel before dispatch and must never expand the wave.
