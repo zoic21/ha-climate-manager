@@ -136,7 +136,10 @@ const css = `
 .learning-list{--mdc-icon-size:18px}
 .learning-replay{display:flex;align-items:center;flex-wrap:wrap;gap:6px;width:100%}
 .learning-replay [role=status]{flex:1;min-width:110px;max-height:20dvh;overflow:auto;overflow-wrap:anywhere;font-size:13px;color:var(--secondary-text-color)}
-.learning-replay ha-button{margin-inline-start:auto}
+.learning-replay .room-feedback{flex-basis:100%;text-align:center}
+.learning-replay [role=status]:empty{display:none}
+.learning-replay ha-button:last-child{margin-inline-start:auto}
+@media(max-width:375px){.learning-replay ha-button::part(base){padding-inline:6px;gap:4px}}
 .confidence-columns,.confidence-scores{display:flex;align-items:center}
 .confidence-columns,.learning-list .muted{color:var(--secondary-text-color);font-size:12px;line-height:1.45}
 .confidence-columns{padding-inline-end:44px}
@@ -155,7 +158,6 @@ const css = `
 .learning-entry+.learning-entry{border-top:1px solid var(--divider-color)}
 .thermal-info,.diagnostic-heading ha-icon-button{--ha-icon-button-size:44px;--mdc-icon-size:21px;color:var(--primary-color);flex:none}
 .thermal-info{width:44px}
-.thermal footer>.thermal-info{display:block;margin-inline-start:auto}
 .diagnostic-heading{min-height:44px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
 .diagnostic-heading ha-icon-button{margin-inline-start:-8px}
 .thermal-diagnostics{font-variant-numeric:tabular-nums;font-size:14px;line-height:1.4}
@@ -281,8 +283,10 @@ const css = `
 .analysis-body .thermal-room{display:flex;flex-direction:column;flex:1}
 .analysis-body h2{font-size:17px;font-weight:600}
 .analysis-body footer{margin-top:auto;border-top:1px solid var(--divider-color)}
-.analysis-body footer:empty,.analysis-body footer .muted:empty,.analysis-body:empty{display:none}
+.analysis-body:empty{display:none}
+.analysis-body footer ha-button,.analysis-body footer ha-button::part(base){width:100%;text-align:start}
 .analysis-body footer ha-button::part(base){font-size:13px;padding:5px 0;--mdc-icon-size:16px}
+.analysis-body footer ha-button::part(label){flex:1}
 .analysis-body .muted,.thermal-pause{font-size:13px}
 .thermal-header,.thermal-eta{display:flex;align-items:center;gap:10px}
 .thermal-header{gap:4px}
@@ -385,7 +389,6 @@ const css = `
 .thermal-marker:before{content:"";position:absolute;width:8px;height:8px;left:-5px;top:-5px;background:var(--accent);border:1px solid var(--card-background-color);border-radius:50%}
 .thermal-marker strong{position:absolute;bottom:calc(100% + 8px);transform:translateX(-50%);font-size:12px;color:var(--primary-text-color);white-space:nowrap}
 .thermal-pause{padding:6px 0 12px}
-.thermal-actions,.decision-actions{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
 .thermal-stat+.comfort-row{margin-top:8px}
 .comfort-row{display:grid;gap:3px;padding:8px 0;border-top:1px solid var(--divider-color)}
 .comfort-row>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px}
@@ -492,8 +495,6 @@ const css = `
  .decision-chip strong{flex-basis:100%;text-align:center;font-size:14px}
  .decision-flow+.muted{font-size:13px}
 }
-.decision-actions ha-button,.decision-actions ha-button::part(base){width:100%;text-align:start}
-.decision-actions ha-button::part(label){flex:1}
 .drawer .detail.inspection{padding:6px 12px 12px}
 .inspection .amount{font-variant-numeric:tabular-nums;font-weight:500;white-space:nowrap}
 .decision-nav{display:flex;align-items:center;text-align:center;gap:6px;padding:10px 0 15px}
@@ -745,10 +746,10 @@ function confidenceReason(reason, cooling) {
   }[reason];
 }
 
-function infoButton(ui, room, open) {
-  const button = ui.iconButton("Diagnostic thermique · " + room.name, "information-outline", open);
-  button.className = "thermal-info";
-  return button;
+function detailsFooter(ui, label, glyph, open) {
+  const button = ui.button(label, open, glyph);
+  button.append(ui.icon("mdi:arrow-right", "end"));
+  return ui.el("footer", "", button);
 }
 
 // Keep the precision used by the model near the forecast error thresholds.
@@ -902,72 +903,81 @@ function startupCurve(el, tau, minutes) {
 
 const count = (n, unit) => n + " " + unit + (n > 1 ? "s" : "");
 
-function recalculation(panel, ui, room, { card = false } = {}) {
+function learningActions(panel, ui, room, onReset) {
+  if (!panel.admin) return { footer: null, update() {} };
   const { el, button } = ui;
-  const feedback = el("small", card ? "muted" : "", card ? "" : "14 derniers jours");
+  const feedback = el("small", room ? "room-feedback" : "", room ? "" : "14 derniers jours");
   feedback.setAttribute("role", "status");
-  const control = button(room ? "Recalculer" : "Tout recalculer",
-    () => card ? ui.refresh(run) : run(), "mdi:calculator-variant-outline");
-  control.title = "Recalculer le chauffage et le refroidissement des 14 derniers jours pour " +
+  const clear = room ? button("Réinitialiser", confirmReset, "mdi:restore") : null;
+  const recalculate = button(room ? "Recalculer" : "Tout recalculer", () => run(false), "mdi:calculator-variant-outline");
+  recalculate.title = "Recalculer le chauffage et le refroidissement des 14 derniers jours pour " +
     (room ? room.name : "toutes les pièces");
-  const footer = !card && panel.admin ? el("div", "learning-replay", feedback, control) : null;
-  let running = false, blocked = true;
-  control.disabled = true;
-  function setBusy(busy) {
-    blocked = busy || panel.dirty || panel.conflict;
-    control.disabled = running || blocked;
+  const footer = el("div", "learning-replay", feedback, clear, recalculate);
+  let running = false, busy = true, hasData = false;
+  function syncButtons() {
+    recalculate.disabled = running || busy || panel.dirty || panel.conflict;
+    if (clear) clear.disabled = recalculate.disabled || !hasData;
   }
-  async function run() {
-    if (control.disabled) return;
+  function update(data) {
+    busy = !data || data.loading || data.recalculating;
+    hasData = data && (data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length);
+    syncButtons();
+  }
+  function confirmReset() {
+    panel.dialog(
+      "Réinitialiser l’apprentissage de « " + room.name + " » ?",
+      "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
+      ["Réinitialiser", "mdi:delete-outline"],
+      () => run(true),
+    );
+  }
+  async function run(reset) {
+    if (!footer.isConnected || (reset ? clear : recalculate).disabled) return;
     // Keep Escape working in the drawer when the focused button becomes disabled.
-    if (footer) panel.inspectionDrawer.close.focus({ preventScroll: true });
-    control.disabled = running = true;
-    feedback.textContent = "Recalcul en cours…";
+    panel.inspectionDrawer.close.focus({ preventScroll: true });
+    running = true;
+    syncButtons();
+    feedback.textContent = reset ? "Réinitialisation en cours…" : "Recalcul en cours…";
     try {
       const revision = panel.revision;
-      if (!room) {
+      if (reset) {
+        await panel.call("reset_learning", { room_id: room.id, revision });
+        onReset?.();
+        feedback.textContent = "Apprentissage réinitialisé";
+      } else if (room) {
+        const { recalculated, cooling_recalculated: cooling } =
+          await panel.call("recalculate_learning", { room_id: room.id, revision });
+        feedback.textContent = "Recalcul terminé · " + count(recalculated, "cycle") + " et " + count(cooling, "mesure");
+      } else {
         const rooms = panel.saved.rooms;
         const result = await panel.call("recalculate_all_learning", { revision });
         const skipped = rooms.filter((r) => !Object.hasOwn(result, r.id));
         const done = rooms.length - skipped.length;
         feedback.textContent = count(done, "pièce") + (done === 1 ? " traitée" : " traitées") +
           (skipped.length ? " · Échec pour " + skipped.map((r) => r.name).join(", ") : " · 14 jours");
-        return;
       }
-      const { recalculated, maintenance, cooling_recalculated: cooling } =
-        await panel.call("recalculate_learning", { room_id: room.id, revision });
-      if (!card) {
-        feedback.textContent = "Recalcul terminé · " + count(recalculated, "cycle") + " et " + count(cooling, "mesure");
-        return;
-      }
-      const heat = recalculated ? count(recalculated, "cycle") + (recalculated > 1 ? " recalculés" : " recalculé")
-        : "Aucun cycle complet à recalculer";
-      const cold = cooling ? count(cooling, "mesure") + (cooling > 1 ? " recalculées" : " recalculée")
-        : "Aucune mesure recalculée";
-      feedback.replaceChildren(
-        el("span", "", "Chauffage · " + heat + (maintenance ? " (" + count(maintenance, "maintien") + " hors calcul)" : "")),
-        el("br"), "Refroidissement · " + cold);
     } catch (e) {
-      feedback.textContent = e.message || "Recalcul impossible.";
+      feedback.textContent = e.message || (reset ? "Réinitialisation impossible." : "Recalcul impossible.");
     } finally {
       running = false;
-      control.disabled = blocked;
+      syncButtons();
     }
   }
-  return { control, feedback, footer, setBusy };
+  syncButtons();
+  return { footer, update };
 }
 
 function showLearning(panel, host, signal, ui, room, onHistoryChange) {
-  const { el, note, icon, button, temp } = ui;
+  const { el, note, icon, temp } = ui;
   const view = panel.analysisView;
   const title = el("h2", "", "Apprentissage thermique");
   const card = el("ha-card", "thermal", title);
   const values = el("div");
   const detail = el("div", "", el("div", "diagnostic-heading", room.name), values);
-  const action = recalculation(panel, ui, room);
+  const action = learningActions(panel, ui, room, onHistoryChange);
   const inspect = inspector(panel, ui, signal, "Diagnostic thermique", detail, { secondaryAction: action.footer });
   let latest;
-  const info = infoButton(ui, room, () => {
+  const footer = detailsFooter(ui, "Détails", "mdi:information-outline", () => {
     values.replaceChildren(thermalDiagnostics(panel, ui, latest));
     inspect();
   });
@@ -999,22 +1009,6 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
   const group = (title, detail, ...items) => el("section", "thermal-metrics",
     el("h3", "", title, detail ? el("small", "", detail) : null), ...items);
   const increase = (value) => (value > 0 ? "+" : "") + gain(value);
-  const { control: recalculate, feedback, setBusy } = recalculation(panel, ui, room, { card: true });
-  const reset = () => panel.dialog(
-    "Réinitialiser l’apprentissage de « " + room.name + " » ?",
-    "Les observations de cette pièce seront supprimées. Les réglages et l’historique Home Assistant seront conservés.",
-    ["Réinitialiser", "mdi:delete-outline"],
-    async () => {
-      if (signal.aborted) return;
-      try {
-        await panel.call("reset_learning", { room_id: room.id, revision: panel.revision });
-        onHistoryChange();
-        feedback.textContent = "";
-      } catch (e) {
-        if (!signal.aborted) panel.message(e.message || "Réinitialisation impossible.");
-      }
-    },
-  );
   function rates(heating, bands, total, min, span) {
     if (!bands.length) return null;
     const step = heating ? 0.5 : 5;
@@ -1191,22 +1185,16 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
         stat("Plus forte hausse", data.max_gain, increase),
         data.gain > 0 ? stat("Délai médian du pic", data.lag, minutes) : null,
         stat("Dépassement médian de la consigne", data.overshoot, increase)));
-    const clear = button("Réinitialiser", reset, "mdi:restore");
-    const hasData = data.count || data.peaks || data.rests || data.live_heat || data.preheat?.recent.length;
-    const busy = data.loading || data.recalculating;
-    setBusy(busy);
-    clear.disabled = busy || panel.dirty || panel.conflict || !hasData;
     select(view.expanded);
     const focus = card.querySelector(".thermal-section:focus")?.dataset.key;
     const historyFocus = card.querySelector(".thermal-comfort summary:focus");
     const confidenceFocus = card.querySelector(".eta-confidence:focus");
-    const infoFocus = info.matches(":focus-within");
+    const detailsFocus = footer.matches(":focus-within");
     card.replaceChildren(header, el("div", "thermal-room", eta, tabs, panels, message,
       observation ? el("div", "thermal-pause",
         icon(data.pause_reason ? "mdi:pause-circle-outline" : "mdi:weather-sunny"), observation) : null,
-      panel.admin ? el("footer", "", el("div", "thermal-actions", recalculate, info, clear),
-        data.recalculating ? note("Recalcul en cours…") : feedback) : el("footer", "", info)));
-    if (infoFocus) info.focus({ preventScroll: true });
+      footer));
+    if (detailsFocus) footer.firstElementChild.focus({ preventScroll: true });
     if (focus) tabs.querySelector('[data-key="' + focus + '"]').focus({ preventScroll: true });
     if (historyFocus) panels.querySelector(".thermal-comfort summary")?.focus({ preventScroll: true });
     if (confidenceFocus) card.querySelector(".eta-confidence")?.focus({ preventScroll: true });
@@ -1220,7 +1208,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     latest = data;
     if (values.isConnected) values.replaceChildren(thermalDiagnostics(panel, ui, data));
     const busy = data?.loading || data?.recalculating;
-    action.setBusy(!data || busy);
+    action.update(data);
     if (readingHistory && !busy) onHistoryChange();
     readingHistory = busy;
     if (data) ui.refresh(() => render(data));
@@ -1228,7 +1216,7 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     ready.resolve();
   };
   panel.watchLearning(signal, room.id, receive, () => {
-    action.setBusy(true);
+    action.update(null);
     if (values.isConnected) values.replaceChildren(note("Diagnostic indisponible."));
     card.replaceChildren(title, note("Apprentissage indisponible."));
     ready.resolve();
@@ -1433,7 +1421,7 @@ function showHeating(panel, host, signal, ui) {
   const list = el("div", "learning-list",
     el("div", "confidence-columns", el("span", "", "Apprentissage"),
       el("span", "", "Chauffe"), el("span", "", "Refroidissement")));
-  const batch = recalculation(panel, ui);
+  const batch = learningActions(panel, ui);
   const content = el("div", "", list);
   let subscription;
   function restoreList() {
@@ -1446,7 +1434,7 @@ function showHeating(panel, host, signal, ui) {
   function showDiagnostic(room, opener) {
     const drawer = panel.inspectionDrawer;
     const scroll = drawer.body.scrollTop;
-    const action = recalculation(panel, ui, room);
+    const action = learningActions(panel, ui, room);
     const back = iconButton("Retour à la liste", "arrow-left", () => {
       restoreList();
       if (batch.footer) drawer.actions.replaceChildren(batch.footer);
@@ -1462,7 +1450,7 @@ function showHeating(panel, host, signal, ui) {
     back.focus({ preventScroll: true });
     subscription = new AbortController();
     function render(data) {
-      action.setBusy(!data || data.loading || data.recalculating);
+      action.update(data);
       values.replaceChildren(thermalDiagnostics(panel, ui, data));
     }
     panel.watchLearning(subscription.signal, room.id, (results) => render(results[room.id]), () => render(null));
@@ -1498,7 +1486,8 @@ function showHeating(panel, host, signal, ui) {
       scores);
     entry.type = "button";
     entry.onclick = () => open(i);
-    const info = infoButton(ui, room, () => showDiagnostic(room, info));
+    const info = iconButton("Diagnostic thermique · " + room.name, "information-outline", () => showDiagnostic(room, info));
+    info.className = "thermal-info";
     list.append(el("div", "learning-entry", entry, info));
     buffers.set(room.climate, { samples: new Map(), track, duration, percent, line, tile, room,
       status, label, hint, glyph, scores });
@@ -1547,7 +1536,10 @@ function showHeating(panel, host, signal, ui) {
       item.scores.replaceChildren(score("Chauffe", data?.heating_confidence), score("Refroidissement", data?.cooling_confidence));
       updateLabel(item);
     }
-    batch.setBusy(missing || loading || Object.values(results || {}).some((item) => item.recalculating));
+    batch.update({
+      loading: missing || loading,
+      recalculating: Object.values(results || {}).some((item) => item.recalculating),
+    });
     total.textContent = missing ? "Indisponible" : loading ? "Chargement…" : learned + "/" + buffers.size;
   }
   panel.watchLearning(signal, null, updateLearning, () => updateLearning(null));
@@ -2312,15 +2304,13 @@ export function showAnalysis(panel, room, host, signal, ui) {
   strip.hidden = true;
   strip.setAttribute("aria-hidden", "true");
   rules.append(navigation, strip, content);
-  const action = button("Détail de la décision", () => {
+  const actions = detailsFooter(ui, "Détail de la décision", "mdi:format-list-checks", () => {
     if (selected === null && lastDecision) onSelect(lastDecision[0]);
     inspect();
     panel.inspectionDrawer.card.addEventListener("keydown", navigateDecision);
     showStrip();
     ui.refresh(() => renderDecision(lastDecision));
-  }, "mdi:format-list-checks");
-  action.append(icon("mdi:arrow-right", "end"));
-  const actions = el("footer", "decision-actions", action);
+  });
   function navigateDecision(event) {
     if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
