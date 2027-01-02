@@ -1100,6 +1100,10 @@ async def test_read_only_overview(climate_server, monkeypatch):
         await page.reload(wait_until="domcontentloaded")
         await expect(panel.locator(".thermal-room")).to_be_visible()
         await expect(panel.locator(".thermal-actions")).to_have_count(0)
+        await panel.locator(".thermal .thermal-info").click()
+        await expect(panel.locator(".thermal-diagnostics")).to_be_visible()
+        await expect(panel.locator(".drawer-actions ha-button")).to_have_count(0)
+        await page.keyboard.press("Escape")
         await expect(page).to_have_url(url + "/climate-manager/analysis/room_0")
         await panel.get_by_role("button", name="Jour précédent").click()
         await expect(panel.get_by_role("button", name="Jour suivant")).to_be_enabled()
@@ -3303,10 +3307,30 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         ).to_have_text(["Apprentissage", "Chauffe", "Refroidissement"])
         await expect(entries.last.locator(".confidence-bars.empty")).to_have_count(2)
         await expect(entries.last).to_be_in_viewport()
+        if width < 600:
+            await wait_for_sheet(panel)
+        actions = panel.locator(".drawer-actions .learning-replay")
+        recalculate_all = actions.get_by_role("button", name="Tout recalculer")
+        await expect(recalculate_all).to_be_in_viewport()
+        await expect(actions.locator("ha-button")).to_have_js_property(
+            "appearance", "plain"
+        )
+        # Force overflow even with just three rooms. Only the list should move.
+        assert await actions.evaluate("""footer => {
+            const body = footer.closest(".drawer").querySelector(".detail");
+            const list = body.querySelector(".learning-list");
+            list.style.minHeight = "150vh";
+            const before = footer.getBoundingClientRect().top;
+            body.scrollTop = body.scrollHeight;
+            const fixed = body.scrollTop > 0 && before === footer.getBoundingClientRect().top
+                && before >= body.getBoundingClientRect().bottom;
+            body.scrollTop = 0;
+            list.style.removeProperty("min-height");
+            return fixed;
+        }""")
         await page.screenshot(path=tmp_path / "learning-list.png")
-        batch = panel.locator(".learning-batch")
-        await batch.get_by_role("button", name="Tout recalculer").click()
-        await expect(batch.get_by_role("status")).to_contain_text("3 pièces traitées")
+        await recalculate_all.click()
+        await expect(actions.get_by_role("status")).to_contain_text("3 pièces traitées")
         assert all(m.last_recalculation for m in manager.learning.models.values())
         model.history["cooling_checks"] = [
             dict(
@@ -3325,6 +3349,27 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         info = panel.get_by_role("button", name="Diagnostic thermique · Séjour")
         diagnostic = panel.locator(".thermal-diagnostics")
         await info.click()
+        await expect(recalculate_all).to_be_hidden()
+        recalculate_room = actions.get_by_role("button", name="Recalculer", exact=True)
+        await expect(recalculate_room).to_be_in_viewport()
+        await expect(actions.locator("ha-button")).to_have_js_property(
+            "appearance", "plain"
+        )
+
+        async def recalculate_only(key):
+            before = {
+                k: m.last_recalculation for k, m in manager.learning.models.items()
+            }
+            await recalculate_room.click()
+            await expect(actions.get_by_role("status")).to_contain_text(
+                "Recalcul terminé"
+            )
+            assert [
+                k
+                for k, m in manager.learning.models.items()
+                if m.last_recalculation is not before[k]
+            ] == [key]
+
         await expect(diagnostic.locator("h3")).to_have_text(
             ["Chauffage", "Refroidissement"]
         )
@@ -3347,6 +3392,8 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(panel.locator(".drawer")).to_have_count(1)
         await panel.get_by_role("button", name="Retour à la liste").click()
         await expect(states.first).to_have_text("Terminé")
+        await expect(recalculate_all).to_be_in_viewport()
+        await expect(actions.get_by_role("status")).to_contain_text("3 pièces traitées")
         await panel.get_by_role(
             "button", name="Diagnostic thermique · Chambre Émilie"
         ).click()
@@ -3354,6 +3401,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             "Sans mesure"
         )
         await expect(diagnostic.locator(".thermal-cooling")).to_contain_text("0 sur 1")
+        await recalculate_only("room_1")
         await close.click()
         model.slow_heating = "slow"
         manager.learning.changed()
@@ -3468,6 +3516,7 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             assert bounds["x"] > width / 2
         assert await diagnostic.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
         await page.screenshot(path=tmp_path / "diagnostics.png")
+        await recalculate_only("room_0")
         # Live updates must not reset scroll or replace the drawer.
         model.last_recalculation.update(
             recalculated=2,
