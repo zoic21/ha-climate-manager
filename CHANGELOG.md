@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.6.0-dev.2
+
+Préversion du 2 janvier 2027 · Plages de confort sur l’accueil
+
+- Les tuiles des profils adaptatifs affichent les deux bornes sous l’onde de chauffe. Les consignes fixes et manuelles restent sans plage.
+- Dans le volet d’une pièce, la jauge situe la consigne actuelle entre le minimum et le maximum. Le détail indique la correction liée au froid extérieur ou au soleil. L’onde orange signale la chauffe.
+- Le crayon ouvre deux roulettes **Cible** et **Marge** pour les administrateurs. Les bornes se mettent à jour avant l’enregistrement. Choisissez **Fixe** pour supprimer la marge.
+- **Enregistrer** modifie le profil pour tous ses créneaux dans cette pièce. Les boutons **−** et **+** restent dédiés aux réglages manuels.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les profils et l’apprentissage existants sont conservés.
+
 ## 1.6.0-dev.1
 
 Préversion du 2 janvier 2027 · Soleil et plages de confort
