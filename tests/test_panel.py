@@ -66,6 +66,19 @@ async def wait_for_sheet(panel):
     }""")
 
 
+async def select_numeric_condition(page, *, mobile):
+    """Wait for HA to mount the mobile picker before filling its search field."""
+    picker = page.locator("add-automation-element-dialog")
+    if mobile:
+        await expect(
+            picker.locator("ha-bottom-sheet dialog.open:not(.show)")
+        ).to_be_visible()
+    search = picker.get_by_placeholder("Rechercher", exact=True)
+    await search.fill("numérique")
+    await expect(search).to_have_value("numérique")
+    await picker.get_by_text("État numérique", exact=True).click()
+
+
 async def select_entity(picker, name, *, mobile):
     """Select an option in the active HA picker after its sheet has opened."""
     await picker.click()
@@ -1159,6 +1172,11 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(
             detail.get_by_role("button", name="Analyse", exact=True)
         ).to_be_in_viewport(ratio=0.95)
+        if width < 600:
+            # Raw mouse coordinates must be measured after HA finishes sliding in.
+            await expect(
+                detail.locator("ha-bottom-sheet dialog.open:not(.show)")
+            ).to_be_visible()
         await page.screenshot(path=tmp_path / "constant.png")
         box = await target.bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -3170,8 +3188,7 @@ async def test_create_edit_and_compare(
         await fits(panel)
         await expect(button("Éditeur simple")).to_have_count(0)
         await click("Ajouter une condition")
-        await page.get_by_placeholder("Rechercher", exact=True).last.fill("numérique")
-        await page.get_by_text("État numérique", exact=True).last.click()
+        await select_numeric_condition(page, mobile=width < 600)
         await native.locator("ha-entity-picker").first.wait_for()
         await entity(native, "Humidité")
         await native.get_by_role(
@@ -4642,10 +4659,11 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         save = panel.get_by_role("button", name="Enregistrer", exact=True)
         close = drawer.get_by_role("button", name="Fermer", exact=True)
         await panel.get_by_role("button", name="Ajouter une règle commune").click()
+        if width < 600:
+            await wait_for_sheet(panel)
         await drawer.get_by_role("textbox", name="Nom de la règle").fill("Grand froid")
         await drawer.get_by_role("button", name="Ajouter une condition").click()
-        await page.get_by_placeholder("Rechercher", exact=True).last.fill("numérique")
-        await page.get_by_text("État numérique", exact=True).last.click()
+        await select_numeric_condition(page, mobile=width < 600)
         native = drawer.locator("ha-automation-condition")
         await select_entity(
             native.locator("ha-entity-picker").first, "Air jardin", mobile=width < 600
