@@ -356,7 +356,8 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             assert await detail.locator('[slot="headerTitle"]').evaluate(
                 "el => el.scrollHeight <= el.clientHeight + 1"
             )
-        await expect(detail.locator(".next")).to_contain_text(end)
+        await expect(detail.locator(".transition .hours")).to_contain_text(end)
+        await expect(detail.locator(".source .next")).to_have_count(0)
         await expect(detail.locator(".room-actions, .openings")).to_have_count(0)
         tools = detail.locator(".room-tools")
         analysis = tools.locator("ha-switch + ha-icon-button")
