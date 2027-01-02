@@ -587,7 +587,7 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
             detail.locator(".source .profile-label ha-icon").first
         ).to_have_js_property("icon", "mdi:laptop")
         await expect(detail.locator(".source .profile-label")).to_have_text(
-            "Travail à domicile · Adaptatif"
+            "Travail à domicile"
         )
         assert (
             await detail.locator(".source .profile-label").evaluate(
@@ -937,7 +937,7 @@ async def test_room_profile(climate_server, monkeypatch, tmp_path, engine, width
             0
         )
         pill = detail.locator(".source .profile-label")
-        await expect(pill).to_have_text("Confort adaptatif")
+        await expect(pill).to_have_text("Confort")
         await expect(pill.locator("ha-icon").last).to_have_js_property(
             "icon", "mdi:information-outline"
         )
@@ -970,10 +970,19 @@ async def test_room_profile(climate_server, monkeypatch, tmp_path, engine, width
         clock.now.return_value += timedelta(seconds=3)
         await mode.click()
         await expect(mode).to_have_js_property("checked", True)
-        await expect(pill).to_have_text("Confort adaptatif")
-        await expect(detail.locator(".comfort-reason")).to_have_text(
-            "Consigne à la cible"
-        )
+        await expect(pill).to_have_text("Confort")
+        await expect(detail.locator(".setpoint strong")).to_have_text("20,5 °C")
+        await expect(detail.locator(".comfort-reason")).to_have_count(0)
+        scale = detail.locator(".comfort-scale")
+        await expect(scale.locator("strong")).to_have_text(["20 °C", "21 °C"])
+        # Without a reason between the labels, both stay under their own tick.
+        assert await scale.evaluate("""scale => {
+            const track = scale.querySelector(".comfort-track").getBoundingClientRect();
+            return [...scale.querySelectorAll("strong")].every((label, i) => {
+                const box = label.getBoundingClientRect();
+                return Math.abs(box.left + box.width / 2 - (i ? track.right : track.left)) < 1;
+            });
+        }""")
         await expect(detail.locator(".valve")).to_be_hidden()
         await page.screenshot(path=tmp_path / "center.png", animations="disabled")
 

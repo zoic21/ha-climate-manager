@@ -208,12 +208,12 @@ function comfortGauge({ base_target: base, tolerance, target, correction_reason:
   const delta = target - base;
   const cause = reason === "Froid extérieur" ? " en raison du froid extérieur"
     : reason === "Apport solaire" ? " grâce au soleil" : " par rapport à la cible";
-  const explanation = !delta ? "Consigne à la cible" :
-    (delta > 0 ? "+" : "−") + temp(Math.abs(delta)) + cause;
+  const explanation = delta ? el("span", "comfort-reason",
+    (delta > 0 ? "+" : "−") + temp(Math.abs(delta)) + cause) : null;
   const scale = el("div", "comfort-scale",
     el("span", "comfort-track", el("i")),
     el("strong", "", temp(base - tolerance)),
-    el("span", "comfort-reason", explanation),
+    explanation,
     el("strong", "", temp(base + tolerance)));
   scale.style.setProperty("--point", (50 + 50 * delta / tolerance) + "%");
   return scale;
@@ -233,8 +233,7 @@ function roomProfile(s, caption, setpoint, hint, expanded) {
     label = paused.name + " en pause";
     subtitle = range ? "Plage en Auto · " + range : "En Auto · " + temp(base);
   } else if (name) {
-    label = adaptive ? (name === "Confort" ? "Confort adaptatif" : name + " · Adaptatif")
-      : s.rule ? "Profil " + name : name;
+    label = s.rule && !adaptive ? "Profil " + name : name;
     if (s.rule) subtitle = "Règle « " + s.rule + " »";
     else if (s.source !== "schedule") subtitle = sources[s.source];
     else if (adaptive) subtitle = null;
@@ -980,6 +979,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .comfort-scale{display:grid;grid-template-columns:58px 1fr 58px;align-items:start;
  width:min(100%,414px);justify-self:center;text-align:center;font-variant-numeric:tabular-nums}
 .comfort-scale strong{white-space:nowrap;font-size:14px;font-weight:500}
+.comfort-scale strong:last-child{grid-column:3}
 .comfort-reason{font-size:13px;color:var(--secondary-text-color);align-self:center}
 .comfort-track{grid-column:1/-1;position:relative;height:2px;margin:5px 29px 11px;background:var(--divider-color)}
 .comfort-track::before,.comfort-track::after,.comfort-track i::after{content:"";position:absolute;top:50%;left:0;
