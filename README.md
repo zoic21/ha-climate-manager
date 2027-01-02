@@ -194,7 +194,7 @@ Le calcul se fait toutes les 5 minutes. Une tendance doit durer au moins 15 minu
 
 ### Après la mise en service
 
-Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. La consigne figure au centre de chaque tuile. En bas, le profil ou la règle active apparaît à gauche et la température mesurée à droite. Pour une règle à température fixe, la tuile affiche directement le nom de la règle.
+Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes selon la largeur disponible. La consigne figure au centre de chaque tuile. Pour un profil adaptatif, les bornes du profil apparaissent sous les petits traits, même quand la pièce chauffe. Elles restent identiques quand la météo fait varier la consigne. En bas, le profil ou la règle active apparaît à gauche et la température mesurée à droite. Pour une règle à température fixe, la tuile affiche directement le nom de la règle.
 
 Toucher le nom de la pièce ou le libellé en bas à gauche ouvre sa fiche. Sur grand écran, elle s’ouvre dans le même volet redimensionnable à droite que les réglages. Sur écran étroit, la fiche native de Home Assistant s’ouvre en bas de l’écran et se ferme en glissant vers le bas.
 

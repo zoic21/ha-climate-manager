@@ -717,8 +717,20 @@ ha-code-editor{--code-editor-max-height:50vh}
 main:has(>.room-grid){container:overview / inline-size;padding:clamp(7px,2.4vw,16px)}
 .grid.room-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(7px,2.2vw,16px);margin-bottom:0}
 ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:100%;grid-template-rows:44px 53px 32px;gap:2px;padding:2px 5px 3px;line-height:1.2}
+/* Keep the setpoints aligned across mixed grids, including while dragging. */
+.profile-range{position:absolute;inset-inline:0;bottom:-1px;text-align:center;pointer-events:none;
+ color:var(--secondary-text-color);font-size:11.5px;line-height:13px}
+.setpoint:has(.sliding) .profile-range{visibility:hidden}
+.room-grid:has(.profile-range) .setpoint .reading{padding-bottom:28px}
+.room-grid:has(.profile-range) .temperature-wave:not(.sliding){bottom:14px}
+@container overview (width < 500px){
+ .room-grid:has(.profile-range) ha-card.compact{grid-template-rows:44px 61px 32px}
+}
 @container overview (min-width:500px){
  ha-card.compact{grid-template-rows:54px 68px 40px;gap:6px;padding:8px 12px 6px}
+ .profile-range{font-size:13px;line-height:15px;bottom:-2px}
+ .room-grid:has(.profile-range) .setpoint .reading{padding-bottom:32px}
+ .room-grid:has(.profile-range) .temperature-wave:not(.sliding){bottom:15px}
 }
 @container overview (min-width:720px){.grid.room-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
@@ -806,6 +818,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 }
 @container tile (max-width:158px){
  .room-top{gap:4px}
+ .profile-range{font-size:11px;letter-spacing:-.15px}
  /* Use the side padding for the touch targets without covering the value. */
  .compact .setpoint{margin-inline:-5px}
  .compact .setpoint .unit{font-size:12px}
@@ -2180,6 +2193,13 @@ class ClimateManagerPanel extends HTMLElement {
       this.render();
     };
     const view = this.roomView(r, s, setpoint);
+    const { base_target: base, tolerance } = s;
+    let range;
+    if (!suspended && tolerance > 0 && Number.isFinite(base)) {
+      const degrees = (n) => n.toLocaleString("fr-FR") + "°";
+      range = el("span", "profile-range", degrees(base - tolerance) + "\u2009–\u2009" + degrees(base + tolerance));
+      view.control.node.append(range);
+    }
     view.mark = el("span", "room-symbol", icon(roomIcon(this.ha, r)));
     view.mark.role = "img";
     const title = el("button", "reading room-title", el("span", "", r.name));
@@ -2213,6 +2233,7 @@ class ClimateManagerPanel extends HTMLElement {
       reason.title = (issue || caption) + " · " + r.name;
     };
     this.watchRoom(r, s, setpoint, views, (available, mismatch, issue) => {
+      if (range) range.hidden = this.adjustments.has(r.id);
       if (!available) return status("Vanne hors ligne", "wifi-off", "fault");
       if (this.adjustmentErrors.has(r.id)) return status("Échec de commande", "alert-outline", "fault");
       if (s.fault) return status("Défaut de pilotage", "alert-outline", "fault");

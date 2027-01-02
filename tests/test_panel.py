@@ -127,6 +127,9 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         target = [20, 18, 18, 19, 21.5, 18, 17, 19.5, 17][i]
         item["profiles"]["night"]["temperature"] = target
         item["profiles"]["home"]["temperature"] = target
+        if i in (0, 2, 4):
+            for key in ("night", "home"):
+                item["profiles"][key]["tolerance"] = 0.5
         if i == 8:
             item["profiles"]["night"]["name"] = ("Nuit des invités en semaine " * 4)[
                 :100
@@ -228,6 +231,10 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
             3
         )
         await expect(cards.nth(4).locator(".temperature-wave.heating")).to_be_visible()
+        # Only the active adaptive profiles, both heating and idle. Room 4 is manual.
+        await expect(cards.locator(".profile-range")).to_have_text(
+            ["19,5° – 20,5°", "17,5° – 18,5°"]
+        )
         change = datetime.fromisoformat(manager.ctrl.status[rooms[2]["id"]]["next"])
         end = change.astimezone(ZoneInfo("Europe/Paris")).strftime("%H:%M")
         until = cards.nth(2).locator(".until")
@@ -249,7 +256,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         await page.screenshot(path=tmp_path / "overview.png")
         height = await cards.first.evaluate("el => getComputedStyle(el).height")
         if width < 600:
-            assert height == "140px"
+            assert height == "148px"
         hass.states.async_set(rooms[5]["climate"], "unavailable")
         offline = cards.nth(5)
         await expect(offline.locator(".reason")).to_have_text("Vanne hors ligne")
@@ -264,6 +271,15 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         for size in [402, 375, 320] if width < 600 else [1280, 1024, 1440]:
             await page.set_viewport_size({"width": size, "height": 874})
             await fits(panel, editing=False)
+            assert await cards.locator(".profile-range").evaluate_all("""ranges =>
+                ranges.every(range => {
+                    const box = range.getBoundingClientRect();
+                    const card = range.closest('ha-card');
+                    const footer = card.querySelector('.room-footer').getBoundingClientRect();
+                    return box.bottom <= footer.top &&
+                        [...card.querySelectorAll('.temperature-wave i')].every(
+                            tick => tick.getBoundingClientRect().bottom <= box.top);
+                })""")
             columns = 2 if size < 600 else 3
             layout = await cards.evaluate_all("""cards => cards.map(c => {
                 const b = c.getBoundingClientRect();
@@ -335,6 +351,7 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
                 .click()
             )
         await expect(panel.get_by_role("dialog")).to_have_accessible_name(names[2])
+        await expect(detail.locator(".profile-range")).to_have_count(0)
         if width < 600:
             assert await detail.locator('[slot="headerTitle"]').evaluate(
                 "el => el.scrollHeight <= el.clientHeight + 1"
@@ -1177,6 +1194,7 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
     manager = entry.runtime_data
     room = setup_rooms(hass)[0]
     room.update(rules=[], name="Chambre principale")
+    room["profiles"]["idle"]["tolerance"] = 1
     climate = room["climate"]
     attrs = dict(
         hass.states.get(climate).attributes,
@@ -1211,7 +1229,9 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
         control = panel.locator(".compact .adjustable")
         value = control.locator("strong")
         sliding = control.locator(".sliding")
+        comfort = control.locator(".profile-range")
         await expect(value).to_have_text("18 °C")
+        await expect(comfort).to_have_text("17° – 19°")
         await value.tap()
         assert await page.evaluate("window.opened") == [climate]
         # Two opposite taps cancel before dispatch and must never expand the wave.
@@ -1236,10 +1256,12 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
         await page.mouse.down()
         await page.mouse.move(x - box["width"] / 3, y)
         await expect(sliding).to_be_visible()
+        await expect(comfort).to_be_hidden()
         await page.mouse.move(x, y)
         await page.mouse.up()
         await expect(value).to_have_text("18 °C")
         await expect(sliding).to_have_count(0)
+        await expect(comfort).to_be_visible()
         await page.mouse.down()
         await page.mouse.move(x + box["width"] / 3, y, steps=4)
         await expect(sliding).to_be_visible()
@@ -1256,6 +1278,7 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
         call = await asyncio.wait_for(calls.get(), 5)
         assert call.data == {"entity_id": climate, "temperature": 19.5}
         await expect(panel.locator(".mode")).not_to_be_checked()
+        await expect(comfort).to_have_count(0)
         assert await page.evaluate("window.opened") == [climate]
         assert calls.empty()
         await browser.close()

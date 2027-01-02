@@ -139,6 +139,10 @@ def _panel_state(manager, user, *, live=False):
         rooms.append(card)
         if state := manager.ctrl.status.get(key):
             visible = status[key] = {field: state[field] for field in _CARD_FIELDS}
+            if "tolerance" in state:
+                visible.update(
+                    base_target=state["base_target"], tolerance=state["tolerance"]
+                )
             for field in ("profile_style", "next_profile_style"):
                 if field in state:
                     visible[field] = state[field]
