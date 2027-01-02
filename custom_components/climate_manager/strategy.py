@@ -1,6 +1,7 @@
 """Translate a zone's selected settings into a decision and a device command."""
 
 from dataclasses import dataclass
+from math import isclose
 from typing import NotRequired, TypedDict
 
 from .conditions import MISSING, number
@@ -11,6 +12,14 @@ class Command(TypedDict):
 
     hvac_mode: str
     temperature: NotRequired[float]
+
+
+def aligned(delta, step):
+    """Match the thermostat's grid relative to its minimum temperature."""
+    if step <= 0:
+        return False
+    index = delta / step
+    return isclose(index, round(index), rel_tol=0, abs_tol=1e-6)
 
 
 def setpoint(command: Command | None):
@@ -76,13 +85,18 @@ class Heating:
         )
 
     def valid_profile(self, profile):
+        if not isinstance(profile, dict) or profile.keys() - {"icon", "color"} != {
+            "name",
+            "temperature",
+            "tolerance",
+        }:
+            return False
+        base, margin = profile["temperature"], profile["tolerance"]
         return (
-            isinstance(profile, dict)
-            and profile.keys() - {"icon", "color"}
-            == {"name", "temperature", "tolerance"}
-            and self.valid_temperature(profile["temperature"])
-            and type(profile["tolerance"]) in (int, float)
-            and profile["tolerance"] == 0
+            self.valid_temperature(base)
+            and type(margin) in (int, float)
+            and 0 <= margin <= min(base - self.minimum, self.maximum - base)
+            and margin % self.step == 0
         )
 
     def decide(self, profiles, source, profile, target, rule, forced, name=None):

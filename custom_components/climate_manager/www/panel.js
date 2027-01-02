@@ -68,11 +68,14 @@ function profileTheme(name, style) {
   const [glyph, color] = profileThemes.get(key === "eco" ? "éco" : key) ?? ["thermometer", "#f47719"];
   return [style?.icon || "mdi:" + glyph, style?.color || color];
 }
+const profileTemp = (p) => p?.tolerance
+  ? p.temperature.toLocaleString("fr-FR") + " ± " + temp(p.tolerance) : temp(p?.temperature);
+const toleranceLabel = (p) => p.tolerance ? el("small", "profile-margin", "± " + temp(p.tolerance)) : null;
 const profileChoices = (room) =>
-  Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + temp(t.temperature)]);
+  Object.entries(room.profiles).map(([id, t]) => [id, t.name + " · " + profileTemp(t)]);
 const ruleTarget = (room, rule) =>
   (rule.profil
-    ? profile(room, rule.profil) + " · " + temp(room.profiles[rule.profil]?.temperature)
+    ? profile(room, rule.profil) + " · " + profileTemp(room.profiles[rule.profil])
     : temp(rule.temperature)) + (rule.minimum ? " minimum" : "");
 function activationError(rule) {
   if (!rule.conditions || (Array.isArray(rule.conditions) && !rule.conditions.length))
@@ -1158,6 +1161,8 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
  .profile-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
  .profile .setpoint-value{font-size:14px;letter-spacing:-.3px}
 }
+.profile-margin{display:block;font-size:12px;font-weight:500;white-space:nowrap;letter-spacing:normal}
+.tolerance .muted{margin:5px 0 0;font-size:13px}
 .stepper{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500}
 .stepper ha-control-number-buttons{width:148px;height:44px;flex:none;font-size:16px;--control-number-buttons-background-color:var(--primary-color);--control-number-buttons-background-opacity:.09;--control-number-buttons-border-radius:var(--climate-icon-radius)}
 .priority{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:10px;background:var(--secondary-background-color);color:var(--secondary-text-color);font-weight:500;--mdc-icon-size:17px}
@@ -3033,9 +3038,29 @@ class ClimateManagerPanel extends HTMLElement {
     if (r.rules.some((rule) => rule.profil === id || uses(rule.conditions))) labels.push("Règles");
     return labels;
   }
+  toleranceField(value, tolerance, set) {
+    const hint = note("");
+    hint.ariaLive = "polite";
+    const stepper = this.stepper("Tolérance ±", tolerance, "°C",
+      { min: 0, step: climateRange.step }, (next) => {
+        tolerance = next;
+        set(next);
+        update(value);
+      });
+    const update = (base) => {
+      value = base;
+      stepper.lastChild.max = Math.min(value - climateRange.min, climateRange.max - value);
+      hint.textContent = tolerance
+        ? "De " + temp(value - tolerance) + " à " + temp(value + tolerance) + " selon le froid et le soleil."
+        : "Consigne fixe. Augmentez la tolérance pour l’adapter au froid et au soleil.";
+    };
+    update(value);
+    return { element: el("div", "tolerance", stepper, hint), update };
+  }
   editProfile(r, id) {
     const original = id && r.profiles[id];
     let name = original?.name || "", value = original?.temperature ?? 20;
+    let tolerance = original?.tolerance ?? 0;
     let [glyph, color] = profileTheme(name, original);
     let pickedIcon = !!id, pickedColor = !!id, copyStyle = false;
     const matchingProfiles = () => {
@@ -3071,6 +3096,15 @@ class ClimateManagerPanel extends HTMLElement {
         color = next ? profileColor(swatch, next) : profileTheme(name.trim())[1];
         if (!pickedColor) swatch.value = color;
       });
+      const limits = () => ({ ...climateRange, min: climateRange.min + tolerance, max: climateRange.max - tolerance });
+      const margin = this.toleranceField(value, tolerance, (next) => {
+        tolerance = next;
+        Object.assign(center.lastChild, limits());
+      });
+      const center = this.stepper("Consigne", value, "°C", limits(), (next) => {
+        value = next;
+        margin.update(value);
+      });
       updateCopy();
       return [
         field("Nom du profil", name, (v) => {
@@ -3081,7 +3115,7 @@ class ClimateManagerPanel extends HTMLElement {
           if (!pickedColor) swatch.value = color = suggested[1];
           updateCopy();
         }, { required: true, maxLength: 100 }),
-        this.stepper("Consigne", value, "°C", climateRange, (v) => (value = v)),
+        center, margin.element,
         el("div", "profile-style", picker, swatch), copy,
       ];
     };
@@ -3108,7 +3142,7 @@ class ClimateManagerPanel extends HTMLElement {
           return "Choisissez une icône Home Assistant.";
         if (!color) return "Choisissez une couleur opaque ou un code hexadécimal valide.";
         const key = id ?? newProfileId(r, name);
-        r.profiles[key] = { ...heatingProfile(name, value), icon: glyph, color };
+        r.profiles[key] = { name, temperature: value, tolerance, icon: glyph, color };
         if (copyStyle) {
           for (const p of matchingProfiles()) Object.assign(p, { icon: glyph, color });
         }
@@ -3188,7 +3222,7 @@ class ClimateManagerPanel extends HTMLElement {
         : value === undefined ? "Ne pas appliquer"
         : value === null ? "Planning sans anticipation"
         : typeof value === "number" ? "Température fixe · " + temp(value)
-        : profile(room, value) + " · " + temp(room.profiles[value].temperature);
+        : profile(room, value) + " · " + profileTemp(room.profiles[value]);
       const mark = icon(missing ? "mdi:alert-outline" : roomIcon(this.ha, room));
       if (missing) mark.className = "missing";
       return listEntry(mark, room.name, label, () => this.commonException(rule, group, room));
@@ -3623,12 +3657,13 @@ class ClimateManagerPanel extends HTMLElement {
     if (selected) {
       const groups = new Map();
       for (const member of selected) {
-        const t = member.p.temperature;
+        const t = member.p.temperature + "/" + member.p.tolerance;
         if (!groups.has(t)) groups.set(t, []);
         groups.get(t).push(member);
       }
-      const sorted = [...groups].sort(([a, first], [b, second]) => second.length - first.length || a - b);
-      for (const [, members] of sorted) cards.append(this.temperatureGroup(members));
+      const sorted = [...groups.values()].sort((a, b) => b.length - a.length ||
+        a[0].p.temperature - b[0].p.temperature || a[0].p.tolerance - b[0].p.tolerance);
+      for (const members of sorted) cards.append(this.temperatureGroup(members));
     } else {
       // Keep tiles in palette order even if profiles were created in a different order.
       const byRoom = new Map(rooms.map((room) => [room, []]));
@@ -3656,10 +3691,10 @@ class ClimateManagerPanel extends HTMLElement {
     profiles.forEach((p, i) => {
       const [glyph, color] = themes[i];
       const b = el("button", "reading", icon(glyph), named ? el("span", "", p.name) : null,
-        el("strong", "", temp(p.temperature).replace(" °C", "°")));
+        el("strong", "", temp(p.temperature).replace(" °C", "°"), toleranceLabel(p)));
       b.style.setProperty("--accent", color);
       b.title = p.name;
-      b.ariaLabel = [room.name, p.name, temp(p.temperature)].join(" · ");
+      b.ariaLabel = [room.name, p.name, profileTemp(p)].join(" · ");
       b.onclick = () => this.editSetpoints([{ room, p }]);
       values.append(b);
     });
@@ -3670,10 +3705,10 @@ class ClimateManagerPanel extends HTMLElement {
     const [glyph, color] = profileTheme(p.name, p);
     const count = roomCount(members.length);
     const header = el("button", "reading group-level",
-      symbol(glyph, color), el("strong", "", temp(p.temperature)), el("span", "", count),
+      symbol(glyph, color), el("strong", "", temp(p.temperature), toleranceLabel(p)), el("span", "", count),
       icon("mdi:pencil-outline"), el("span", "", "Modifier"));
     header.style.setProperty("--accent", color);
-    header.ariaLabel = "Modifier la consigne " + p.name + " de " + temp(p.temperature) + " pour " + count;
+    header.ariaLabel = "Modifier la consigne " + p.name + " de " + profileTemp(p) + " pour " + count;
     header.onclick = () => this.editSetpoints(members);
     const list = el("div", "group-list", ...members.map((entry) =>
       this.profileRoomLink(entry.room, () => this.editSetpoints([entry]))));
@@ -3684,15 +3719,15 @@ class ClimateManagerPanel extends HTMLElement {
     const many = members.length > 1;
     const chosen = new Set(members);
     const initial = p.temperature;
-    let value = initial;
+    let value = initial, tolerance = p.tolerance;
     const fields = () => {
       const theme = profileTheme(p.name, p);
       const heading = el("div", "setpoint-summary", profileLabel(p.name, theme),
-        el("span", "muted", "Actuellement " + temp(initial)));
+        el("span", "muted", "Actuellement " + profileTemp(p)));
       const display = el("strong");
       display.ariaLive = "polite";
       const move = (step) => {
-        value = Math.min(climateRange.max, Math.max(climateRange.min, value + step));
+        value = Math.min(climateRange.max - tolerance, Math.max(climateRange.min + tolerance, value + step));
         refresh();
         this.changed();
       };
@@ -3714,26 +3749,34 @@ class ClimateManagerPanel extends HTMLElement {
         };
         return el("label", "", box, el("span", "", member.room.name), el("strong"));
       }) : [];
+      const margin = this.toleranceField(value, tolerance, (next) => {
+        tolerance = next;
+        refresh();
+      });
       const refresh = () => {
         display.textContent = temp(value);
-        minus.disabled = value <= climateRange.min;
-        plus.disabled = value >= climateRange.max;
+        margin.update(value);
+        minus.disabled = value <= climateRange.min + tolerance;
+        plus.disabled = value >= climateRange.max - tolerance;
         if (!many) return;
         count.textContent = chosen.size + " / " + members.length;
         rows.forEach((row, i) => {
-          const change = chosen.has(members[i]) && value !== initial;
-          row.lastChild.textContent = temp(initial) + (change ? " → " + temp(value) : "");
+          const change = chosen.has(members[i]) && (value !== initial || tolerance !== p.tolerance);
+          row.lastChild.textContent = change && tolerance !== p.tolerance
+            ? profileTemp({temperature: value, tolerance})
+            : temp(initial) + (change ? " → " + temp(value) : "");
           row.classList.toggle("updated", change);
         });
       };
       refresh();
-      return many ? [heading, adjust, summary, el("div", "setpoint-rooms", ...rows)] : [heading, adjust];
+      const controls = [heading, adjust, margin.element];
+      return many ? [...controls, summary, el("div", "setpoint-rooms", ...rows)] : controls;
     };
     this.openDetail(many ? "Modifier le groupe" : room.name, fields, () => {
-      for (const { p } of chosen) p.temperature = value;
+      for (const { p } of chosen) Object.assign(p, { temperature: value, tolerance });
     }, {
       expanded: many,
-      subject: () => members.map(({ p }) => p.temperature),
+      subject: () => members.map(({ p }) => [p.temperature, p.tolerance]),
     });
   }
   schedulesOverview() {
@@ -3874,14 +3917,14 @@ class ClimateManagerPanel extends HTMLElement {
       const uses = this.profileUses(r, id).join(" · ") || "Non utilisé";
       const item = button(
         el("span", "profile-content", el("span", "profile-title", value.name),
-          el("strong", "setpoint-value", temp(value.temperature))),
+          el("strong", "setpoint-value", temp(value.temperature), toleranceLabel(value))),
         () => this.leaveDrawer(() => this.editProfile(r, id)), symbol(glyph, color),
       );
       item.className = "profile";
       item.variant = "neutral";
       item.style.setProperty("--accent", color);
       item.title = value.name + " · " + uses;
-      item.accessibleLabel = value.name + " · " + temp(value.temperature) + " · " + uses;
+      item.accessibleLabel = value.name + " · " + profileTemp(value) + " · " + uses;
       return item;
     });
     const longNames = Object.values(r.profiles).some((value) => value.name.length > 9);

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import timedelta
+from math import exp
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +12,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from test_physics import train
+
+from custom_components.climate_manager.const import OUTDOOR
 
 GLOBAL = "switch.climate_manager_pilotage_global"
 AUTO = "switch.climate_manager_bureau_suivi_automatique"
@@ -421,3 +425,68 @@ async def test_record_planned_temperature_even_while_forced(house):
     assert source.state == "forced" and source.attributes["target"] == 21
     assert source.attributes["analysis"]["planned"] == 19
     assert orders == [("climate.bureau", 21)]
+
+
+@pytest.mark.asyncio
+async def test_comfort_range_and_live_correction(house, monkeypatch):
+    hass, entry, orders, call = house
+    manager = entry.runtime_data
+    cfg = deepcopy(manager.config)
+    cfg["rooms"][0]["profiles"]["home"]["tolerance"] = 1
+    cfg[OUTDOOR] = "sensor.outside"
+    hass.states.async_set("sensor.outside", "-5", {"unit_of_measurement": "°C"})
+    await manager.replace(1, cfg)
+    await hass.async_block_till_done()
+    bounds = hass.states.get(TEMP).attributes
+    assert (bounds["min"], bounds["max"]) == (11, 24)
+    model = manager.learning
+    model.models["bureau"] = train()
+    start = now = dt_util.now()
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    await call(FORCE, "select_option", option="Confort")
+    device = hass.states.get("climate.bureau")
+    hass.states.async_set(
+        "climate.bureau", "heat", dict(device.attributes, temperature=21)
+    )
+    await hass.async_block_till_done()
+    for minute in (5, 10, 15):
+        now = start + timedelta(minutes=minute)
+        await manager.ctrl.async_recalculate("bureau")
+        await hass.async_block_till_done()
+    assert orders == [("climate.bureau", 21), ("climate.bureau", 21.5)]
+    attrs = hass.states.get(SOURCE).attributes
+    assert (attrs["base_target"], attrs["target"], attrs["tolerance"]) == (21, 21.5, 1)
+    assert (attrs["correction"], attrs["correction_reason"]) == (0.5, "Froid extérieur")
+    await call(TEMP, "set_value", value=20.5)
+    assert orders[-1] == ("climate.bureau", 20.5)
+    assert hass.states.get(SOURCE).attributes["correction"] == 0
+    hass.states.async_set("sensor.outside", "15", {"unit_of_measurement": "°C"})
+    t = now.timestamp() + 1800
+
+    assert model._comfort_outdoor(t) == pytest.approx(-5 + 20 * (1 - exp(-0.25)))
+    assert model._comfort_outdoor(t + 3600) is None
+
+
+@pytest.mark.asyncio
+async def test_weather_does_not_end_manual_hold(house, monkeypatch):
+    hass, entry, orders, call = house
+    manager = entry.runtime_data
+    cfg = deepcopy(manager.config)
+    cfg["rooms"][0]["profiles"]["idle"]["tolerance"] = 0.5
+    await manager.replace(1, cfg)
+    await hass.async_block_till_done()
+    start = now = dt_util.now()
+    monkeypatch.setattr(dt_util, "now", lambda: now)
+    monkeypatch.setattr(manager.learning, "comfort_offset", lambda *_: 1)
+    device = hass.states.get("climate.bureau")
+    hass.states.async_set(
+        "climate.bureau", "heat", dict(device.attributes, temperature=19)
+    )
+    await hass.async_block_till_done()
+    for minute in range(5, 65, 5):
+        now = start + timedelta(minutes=minute)
+        await manager.ctrl.async_recalculate("bureau")
+        assert manager.ctrl.status["bureau"]["manual"]
+    assert not orders
+    await call(AUTO, "turn_on")
+    assert orders == [("climate.bureau", 18)]

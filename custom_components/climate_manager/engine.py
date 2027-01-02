@@ -10,6 +10,7 @@ from hashlib import sha256
 from homeassistant.helpers.json import json_bytes
 from homeassistant.util.hass_dict import HassKey
 
+from .adaptive import AdaptiveTarget
 from .conditions import (
     HELD,
     HELD_UNAVAILABLE,
@@ -20,7 +21,7 @@ from .conditions import (
     vacation_for,
 )
 from .const import DOMAIN
-from .strategy import STRATEGIES, Command, Decision, resolve
+from .strategy import STRATEGIES, Command, Decision, resolve, setpoint
 from .thermal import HORIZON, MINUTE
 from .vacation import GRACE, Trip, current_trip, return_time
 
@@ -176,6 +177,7 @@ class Planner:
         self.common = Rules(self.conditions.common)
         self.local = Rules(self.conditions.rules)
         self.last_stop = None
+        self.adaptive = None
 
     async def prepare(self, hass):
         room = self.room
@@ -422,7 +424,9 @@ class Planner:
             deadlines.append(info["start"])
         return info["state"] in ("ready", "active")
 
-    def evaluate(self, now, get_state, forced=None, predict=None, stop=None):
+    def evaluate(
+        self, now, get_state, forced=None, predict=None, stop=None, adapt=None
+    ):
         """Return status, raw schedule selection and earliest necessary re-evaluation."""
         room, profiles = self.room, self.room["profiles"]
         stamp = now.timestamp()
@@ -469,6 +473,7 @@ class Planner:
         )
         override = self._check_contacts(get_state, stamp, deadlines, status)
         if override is not None:
+            self.adaptive = None
             self.local.hold = None
             self.common.hold = None
             override.publish(status)
@@ -477,10 +482,13 @@ class Planner:
         self.closed = bool(room["contacts"] and not status["error"])
         profile, target = resolve(profiles, slot)
         source, name = "schedule", self.common_name if self.return_until else None
+        floor = self.strategy.minimum
         only_minimum = slot is None
         if common and common["target"] is not None:
             only_minimum = only_minimum and common.get("minimum")
             candidate, value = resolve(profiles, common["target"])
+            if common.get("minimum"):
+                floor = value
             if not common.get("minimum") or target is None or value > target:
                 profile, target = candidate, value
                 source, name = common.get("origin", "common"), common["nom"]
@@ -491,6 +499,7 @@ class Planner:
         else:
             match, local_missing = self.local.select(get_state, slot, stamp, deadlines)
         if common_missing or local_missing:
+            self.adaptive = None
             if not status["error"]:
                 status["error_code"], status["error"] = (
                     ("common_rule_unavailable", "Donnée de règle commune indisponible")
@@ -529,7 +538,40 @@ class Planner:
             self.auto_target = (
                 "gap" if reference.source == "gap" else reference.base_target
             )
+        # Keep the original automatic reference for manual holds. Only a
+        # selected profile may move, and never below an applicable minimum.
+        selected = profiles.get(decision.profile)
+        if (
+            adapt
+            and selected
+            and selected["tolerance"]
+            and decision.source not in ("preheat", "return")
+            and (not only_minimum or fixed_target)
+        ):
+            if fixed_target:
+                floor = self.strategy.minimum
+            elif match and match.get("minimum"):
+                minimum = match.get("profil") or match["temperature"]
+                floor = max(floor, resolve(profiles, minimum)[1])
+            if (
+                not self.adaptive
+                or self.adaptive.profile != decision.profile
+                or self.adaptive.base != decision.base_target
+                or self.adaptive.tolerance != selected["tolerance"]
+            ):
+                self.adaptive = AdaptiveTarget(
+                    decision.profile, decision.base_target, selected["tolerance"]
+                )
+            decision = self.adaptive.apply(
+                decision, room, get_state(room["climate"]), floor, stamp, adapt
+            )
+            if self.adaptive.next_sample > stamp:
+                deadlines.append(self.adaptive.next_sample)
+        else:
+            self.adaptive = None
+
         # A local minimum in a free interval is not a scheduled setpoint.
+        active_target = setpoint(decision.command)
         scheduled_change = (
             change
             and slot is not None
@@ -542,7 +584,7 @@ class Planner:
             and room.get("preheat")
             and predict
             and not fixed_target
-            and next_target > decision.base_target
+            and next_target > max(decision.base_target, active_target)
         ):
             decision = (
                 self._preheat(
@@ -556,7 +598,7 @@ class Planner:
             and stop
             and decision.source == "schedule"
             and not match
-            and next_target < target
+            and next_target < min(decision.base_target, active_target)
         ):
             window = change.timestamp() - 1800
             if stamp < window:
@@ -565,7 +607,7 @@ class Planner:
                 deadlines.append((int(stamp) // 300 + 1) * 300)
                 if self._allows_lead(
                     get_state, following, change.timestamp(), status, heating=False
-                ) and stop(room, stamp, change, target, next_target):
+                ) and stop(room, stamp, change, active_target, next_target):
                     decision = Decision(
                         "prestop",
                         next_profile,

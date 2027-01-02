@@ -790,6 +790,12 @@ class RoomModel:
             return balance.after_heat(self.history["peaks"], self.rest.heating_minutes)
         return balance
 
+    def comfort_offset(self, stamp, base, outdoor, irradiance):
+        # A stale irradiance reading removes the gain, not the learned shaded
+        # reference. Otherwise sunny intervals would suddenly lower the losses.
+        point = Reading(stamp, base, base, False, outdoor, irradiance=irradiance or 0)
+        return self._balance(point).comfort_offset(base, outdoor)
+
     def _heating_minutes(self, point):
         if self.heating and self.heating.known_start:
             return max(0, (point.time - self.heating.start.time) / MINUTE)

@@ -495,7 +495,10 @@ async def test_explanation_respects_short_circuit_and_cache(
         20,
         {"temperature": 20},
         {"temperature": 20, "tolerance": True},
-        {"temperature": 20, "tolerance": 1},
+        {"temperature": 20, "tolerance": -0.5},
+        {"temperature": 20, "tolerance": 0.25},
+        {"temperature": 24.5, "tolerance": 1},
+        {"temperature": 10, "tolerance": 0.5},
         {"temperature": True, "tolerance": 0},
         {"temperature": 20.25, "tolerance": 0},
         {"temperature": 26, "tolerance": 0},
@@ -807,3 +810,74 @@ async def test_no_thermal_lead_to_or_from_a_gap(room, conditions_hass, planners)
         assert result["target"] == expected
         if expected is None:
             assert not result["error"] and result["command"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("common", [False, True])
+async def test_weather_changes_respect_rules_and_manual_reference(
+    room, conditions_hass, planners, common
+):
+    hass = conditions_hass
+    room["profiles"]["home"]["tolerance"] = 1
+    config = {"common_rules": [], "rooms": [room]}
+    floor = drying(temperature=20.5)
+    if common:
+        floor["targets"] = {room["id"]: floor.pop("temperature")}
+        config["common_rules"].append(floor)
+    else:
+        room["rules"].append(floor)
+    validate(config)
+    hass.states.async_set("sensor.humidity", "40")
+    planner = Planner(config, room)
+    planners.append(planner)
+    await planner.prepare(hass)
+    samples = []
+
+    def sunny(room, stamp, base):
+        samples.append(stamp)
+        return -1
+
+    def evaluate(minute, forced=None):
+        return planner.evaluate(
+            MONDAY + timedelta(minutes=minute), hass.states.get, forced, adapt=sunny
+        )[0]
+
+    for minute in range(16):
+        status = evaluate(minute)
+        assert planner.auto_target == 20.5
+        assert status["target"] == (20.5 if minute < 15 else 20)
+    assert len(samples) == 4
+    assert status["correction_reason"] == "Apport solaire"
+    hass.states.async_set("sensor.humidity", "65")
+    assert evaluate(16)["target"] == 20.5
+    assert evaluate(17, "night")["target"] == 17
+    assert evaluate(18)["target"] == 20.5
+    assert evaluate(60)["source"] in ("common", "rule")
+    assert planner.adaptive is None
+
+
+@pytest.mark.asyncio
+async def test_weather_never_adjusts_fixed_setpoints_or_creates_a_scheduled_rise(
+    room, conditions_hass, planners
+):
+    room["profiles"]["home"]["tolerance"] = 0.5
+    room["preheat"] = True
+    room["plans"][0]["week"][0].append(slot(480, 540, 20.5))
+    planner = await plan(room, conditions_hass, planners)
+
+    def unexpected(*_):
+        pytest.fail("No anticipation or adjustment expected")
+
+    for minute in range(0, 60, 5):
+        status, _, _ = planner.evaluate(
+            MONDAY + timedelta(minutes=minute),
+            conditions_hass.states.get,
+            predict=unexpected,
+            adapt=lambda *_: -1,
+        )
+    assert status["target"] == 20
+    status, _, _ = planner.evaluate(
+        MONDAY + timedelta(minutes=60), conditions_hass.states.get, adapt=unexpected
+    )
+    assert status["profile"] == "fixed" and status["target"] == 20.5
+    assert planner.adaptive is None

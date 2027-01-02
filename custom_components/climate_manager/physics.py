@@ -300,6 +300,18 @@ class Balance:
         delta = max(-10, min(10, outdoor - self.reference))
         return self.power + self.slope * delta, self.loss
 
+    def comfort_offset(self, base, outdoor):
+        """One hour of extra cooling relative to mild weather, less solar gain."""
+        cold = 0
+        if outdoor is not None and self.loss and self.cooling_quality.level != "low":
+            cold = max(0, 10 - outdoor) * -expm1(-self.loss)
+        if not self.sunlight:
+            return cold
+        # Compare the same unheated room with and without sunlight. The loss
+        # and residual terms cancel, leaving only the projected contribution.
+        shade = self._passive(base, outdoor, 60, None)
+        return cold - (self.coast(base, outdoor, 60) - shade)
+
     def rates(self, air, outdoor):
         """Instantaneous rates at full output. Never deduct losses from a net fit."""
         power, _ = self.heat(outdoor)

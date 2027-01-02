@@ -109,6 +109,8 @@ class DecisionSensor(ManagerEntity, SensorEntity):
                         "fault",
                     )
                 }
+                if "tolerance" in status:
+                    attrs["tolerance"] = status["tolerance"]
                 if "profile_style" in status:
                     attrs["profile_style"] = status["profile_style"]
                 if "wait_reason" in status:

@@ -530,6 +530,11 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
         assert await drawer.locator(".profile-style").evaluate(
             "el=>el.scrollWidth <= el.clientWidth"
         )
+        await drawer.locator(".tolerance .plus").click()
+        await expect(drawer.locator(".tolerance")).to_contain_text(
+            "De 17,5 °C à 18,5 °C"
+        )
+        await fits(panel)
         await page.screenshot(path=tmp_path / "profile.png")
         await drawer.get_by_role("button", name="Fermer", exact=True).click()
         await expect(
@@ -541,6 +546,8 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
             panel.get_by_role("button", name="Enregistrer", exact=True)
         ).to_be_hidden()
         saved = manager.config["rooms"][0]["profiles"]["idle"]
+        assert saved["tolerance"] == 0.5
+        await expect(panel.locator(".profile .profile-margin")).to_have_text("± 0,5 °C")
         assert (saved["color"], saved["icon"]) == ("#9740bc", "mdi:laptop")
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         card = panel.locator("ha-card.compact")
@@ -675,10 +682,15 @@ async def test_profile_setpoints(climate_server, monkeypatch, tmp_path, engine, 
         await expect(count).to_have_text("0 / 4")
         await boxes.nth(1).check()
         await expect(count).to_have_text("1 / 4")
+        await drawer.locator(".tolerance .plus").click()
+        await drawer.locator(".tolerance .plus").click()
+        await expect(drawer.locator(".tolerance")).to_contain_text("De 16 °C à 18 °C")
+        await fits(panel)
+        await page.screenshot(path=tmp_path / "adaptive-group.png")
         await close.click()
         await save.click()
         await expect(save).to_be_hidden()
-        other["evening"]["temperature"] = 17
+        other["evening"].update(temperature=17, tolerance=1)
         assert manager.config == changed
         assert not errors
         await browser.close()
@@ -2353,7 +2365,12 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             await expect(name).to_have_value("")
             assert not await panel.evaluate("p => p.dirty")
             await name.fill("Nuit")
-        await drawer.locator("ha-control-number-buttons .plus").click()
+        await (
+            drawer.locator(".stepper")
+            .filter(has_text="Consigne")
+            .locator(".plus")
+            .click()
+        )
         if width < 600:
             await sheet.evaluate("s => s.closeSheet()")
         else:
@@ -2401,7 +2418,12 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await expect(
             drawer.get_by_text("Remplacez d’abord", exact=False)
         ).to_be_visible()
-        await drawer.locator("ha-control-number-buttons .plus").click()
+        await (
+            drawer.locator(".stepper")
+            .filter(has_text="Consigne")
+            .locator(".plus")
+            .click()
+        )
         await close.click()
         await expect(
             panel.get_by_text("Modifications non enregistrées")
@@ -2851,7 +2873,9 @@ async def test_create_edit_and_compare(
         setpoint = sheet.locator(".setpoint-value").first
         await expect(setpoint).to_have_text("20,5 °C")
         await section("Confort")
-        await activate(drawer.locator("ha-control-number-buttons .plus"))
+        await activate(
+            drawer.locator(".stepper").filter(has_text="Consigne").locator(".plus")
+        )
         await expect(
             drawer.get_by_role("spinbutton", name="Consigne")
         ).to_have_attribute("aria-valuenow", "21")
@@ -4514,8 +4538,18 @@ async def test_common_profile_created_then_renamed(climate_server, monkeypatch):
             return manager.config["common_rules"][0]
 
         await panel.get_by_role("button", name="Créer un profil").click()
-        await drawer.locator("ha-control-number-buttons .plus").click()
-        await drawer.locator("ha-control-number-buttons .plus").click()
+        await (
+            drawer.locator(".stepper")
+            .filter(has_text="Consigne")
+            .locator(".plus")
+            .click()
+        )
+        await (
+            drawer.locator(".stepper")
+            .filter(has_text="Consigne")
+            .locator(".plus")
+            .click()
+        )
         rule = await edit("confort")
         assert rule["targets"] == {"room_0": "home", "room_1": "confort"}
         assert manager.ctrl.status["room_1"]["source"] == "common"

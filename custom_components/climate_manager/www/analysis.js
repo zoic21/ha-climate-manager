@@ -2622,6 +2622,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
       body.push(note("Le planning prend le relais de la règle « " + prior.rule + " »." +
         (s.target != null && s.target === prior.target ? " La consigne reste à " + temp(s.target) + "." : "")));
     }
+    const adjustment = () => note(s.correction_reason + " · " +
+      (s.correction > 0 ? "+" : "−") + temp(Math.abs(s.correction)) +
+      " sur " + temp(s.base_target));
+    if (s.correction && s.correction_reason) body.push(adjustment());
     details.replaceChildren(...body, ...statusNotes(s), actions);
     if (!rules.isConnected) return;
 
@@ -2651,6 +2655,12 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (a?.closed || s.source === "window") checks.push(el("div", "basis",
       symbol(a?.closed ? "mdi:window-closed-variant" : "mdi:window-open-variant"),
       el("div", "spacer", "Ouvrants", note(a?.closed ? "Fenêtre fermée" : s.contact || "Fenêtre ouverte"))));
+    if (s.tolerance && s.base_target != null) {
+      checks.push(el("div", "basis", symbol("mdi:thermometer"),
+        el("div", "spacer", "Consigne du profil · " + temp(s.base_target),
+          note("Plage de " + temp(s.base_target - s.tolerance) + " à " + temp(s.base_target + s.tolerance)),
+          s.correction && s.correction_reason ? adjustment() : null)));
+    }
     content.replaceChildren(result, ...checks, ...statusNotes(s));
     const count = other.reduce((n, group) => n + group.querySelectorAll(".rule-button").length, 0);
     if (!count) return;

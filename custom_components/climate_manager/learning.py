@@ -5,6 +5,7 @@ import logging
 from collections import defaultdict, deque
 from datetime import timedelta
 from heapq import merge
+from math import expm1
 
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
@@ -601,6 +602,7 @@ class Learning:
         # Persist the scope until a successful replay, including across shutdowns.
         self.backfill = {}
         self.config = None
+        self.outdoor_mean = None
 
     async def start(self):
         try:
@@ -828,6 +830,36 @@ class Learning:
                 else:
                     self.hass.loop.call_soon(self._seed, self.hass)
 
+    def _comfort_outdoor(self, stamp):
+        """Share one two-hour exponential average across all rooms."""
+        entity = self.manager.config.get(OUTDOOR)
+        state = self.hass.states.get(entity) if entity else None
+        value = (
+            _degrees(state.state, state.attributes.get("unit_of_measurement"))
+            if state
+            else None
+        )
+        if value is None or not 0 <= stamp - state.last_reported.timestamp() <= HOUR:
+            self.outdoor_mean = None
+            return None
+        if self.outdoor_mean:
+            sensor, at, mean = self.outdoor_mean
+            if sensor == entity and 0 <= stamp - at <= HOUR:
+                value = mean + (value - mean) * -expm1(-(stamp - at) / (2 * HOUR))
+        self.outdoor_mean = entity, stamp, value
+        return value
+
+    def comfort_offset(self, room, stamp, base):
+        key = room["id"]
+        if key in self.loading:
+            return 0
+        watts = _irradiance(
+            self.hass.states.get, self.manager.config.get(SOLAR), stamp, True
+        )
+        return self.models[key].comfort_offset(
+            stamp, base, self._comfort_outdoor(stamp), watts
+        )
+
     def plan_start(self, room, stamp, due, target, limit):
         key = room["id"]
 
@@ -895,6 +927,8 @@ class Learning:
 
     @callback
     def tick(self, now):
+        if self.outdoor_mean:
+            self._comfort_outdoor(now.timestamp())
         self.sample(self.rooms, now.timestamp(), refresh=True)
 
     def sample(self, keys, stamp, *, refresh=False):

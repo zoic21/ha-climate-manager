@@ -85,7 +85,7 @@ Pour restaurer un fichier existant, suivre la procédure de [sauvegarde YAML](#s
 Dans **Pièces → Profils**, le bandeau permet de passer des tuiles aux réglages groupés.
 
 - **Tous** affiche une tuile par pièce. Toucher le nom pour ouvrir la fiche complète ou une température pour régler uniquement cette consigne. Après modification, fermer le volet.
-- Choisir un profil, par exemple **Nuit**, pour regrouper les pièces par température. Seules les pièces ayant un profil de ce nom apparaissent. Toucher une pièce pour modifier sa consigne seule, ou le crayon du groupe pour en modifier plusieurs. Décocher les pièces à exclure, vérifier les températures avant et après, puis fermer le volet.
+- Choisir un profil, par exemple **Nuit**, pour regrouper les pièces par température et par tolérance. Seules les pièces ayant un profil de ce nom apparaissent. Toucher une pièce pour modifier sa consigne seule, ou le crayon du groupe pour en modifier plusieurs. Décocher les pièces à exclure, vérifier les températures avant et après, puis fermer le volet.
 
 Les consignes modifiées restent dans le brouillon jusqu’au clic sur **Enregistrer**. Les autres profils, les icônes, les couleurs et les horaires sont conservés.
 
@@ -177,6 +177,16 @@ Une règle de minimum à 19 °C relève une cible à 18 °C et laisse inchangée
 Les créneaux suivent l’heure locale de Home Assistant. Pour couvrir la nuit, créer deux créneaux séparés à minuit. Choisir un profil pour propager ensuite les changements de sa température à tous les créneaux qui le référencent. Une température fixe reste indépendante. Consulter les [exemples de variantes et de règles](docs/plannings.md) pour gérer le télétravail, une absence ou un seuil d’humidité.
 
 Dans le **Planning** d’une pièce, **Diviser** permet de choisir tout de suite la consigne de la seconde plage. Pour décaler la limite entre deux créneaux qui se touchent, ajuster la fin du premier et activer **Ajuster aussi le début du créneau suivant**. Avant une copie de semaine, la liste des profils à créer dans la pièce de destination apparaît si nécessaire.
+
+### Adapter un profil au froid et au soleil
+
+Dans **Pièces → Profils**, ouvrir une consigne et régler **Tolérance ±**. Pour un premier essai, choisir **20,5 °C ± 0,5 °C** sur le profil Confort du séjour. Avec une vanne au demi-degré, les consignes possibles sont 20, 20,5 et 21 °C. Une tolérance à zéro garde la consigne fixe. Tous les profils existants restent fixes tant que vous ne les modifiez pas.
+
+Le profil démarre à sa température centrale. Climate Manager la relève quand le froid extérieur augmente les pertes de cette pièce et la baisse si les apports solaires appris sont plus importants. Les deux effets peuvent se compenser. Chaque effet demande une mesure récente et un apprentissage suffisant. Sans information exploitable, la consigne revient progressivement au centre. L’humidité n’intervient pas.
+
+Le calcul se fait toutes les 5 minutes. Une tendance doit durer au moins 15 minutes. Un seul cran est autorisé à la fois, avec au moins 30 minutes entre deux corrections météo. Les changements de profil, les réglages manuels et les minimums applicables gardent la priorité. Si le pas de la vanne ne permet aucun ajustement dans la plage, la consigne reste fixe.
+
+**Analyse → Détail de la décision** indique la plage et le motif d’une correction. Ces bornes limitent la consigne envoyée à la vanne. Le soleil peut encore faire monter la température réelle au-dessus de la plage.
 
 ### Après la mise en service
 

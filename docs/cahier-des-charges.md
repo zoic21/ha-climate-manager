@@ -16,7 +16,7 @@ La V1 gère les dérogations et dispose de son propre planning hebdomadaire. La 
 
 ### J2 · Profils et planning interne
 
-- Chaque zone utilise la stratégie chauffage en V1. Proposer Confort et Éco à la création. Tous les profils sont libres et identifiés par une clé stable. Conserver au moins un profil par pièce. Accepter des températures fixes. Chaque profil conserve une température de 10 à 25 °C par demi-degré et une tolérance nulle en V1.
+- Chaque zone utilise la stratégie chauffage en V1. Proposer Confort et Éco à la création. Tous les profils sont libres et identifiés par une clé stable. Conserver au moins un profil par pièce. Accepter des températures fixes. Chaque profil conserve une température centrale et une tolérance par demi-degré, dans les limites de 10 à 25 °C.
 - Semaines par pièce, heure locale HA, début inclus, fin exclue, sans chevauchement. Sur une plage libre, laisser la vanne en l’état sans règle applicable ni forçage, sous réserve de la protection des ouvrants. Gérer minuit et le changement de semaine. Présenter le prochain changement. Éditer, diviser, copier et supprimer les plages. Copier un jour ou une semaine entre pièces sans modifier la source.
 - Un planning de base et des variantes conditionnelles prioritaires. Un profil désigne une consigne et non une température dupliquée. En V1, l’heure correspond au début d’application. Le calcul d’une heure de démarrage anticipée relève de la V1.2.
 
@@ -90,10 +90,10 @@ L’apprentissage observe les cycles habituels, même panneau fermé. Il ne lanc
 - Une règle commune active suspend les anticipations du planning. Un profil de planning nommé Nuit n’a aucun effet particulier.
 - Dans **Analyse**, indiquer l’heure visée, la durée estimée, l’heure d’envoi de la consigne et l’heure à laquelle la pièce a atteint la cible. Mesurer l’avance ou le retard et distinguer les montées interrompues des cibles non atteintes.
 
-### Piste à planifier · Adaptation de la température de confort
+### Adaptation de la température de confort
 
-- Proposer une plage de confort facultative par profil, par exemple de 20 à 21 °C. Étudier l’humidité relative de la pièce pour choisir une cible dans cette plage selon le ressenti. Conserver la consigne habituelle en l’absence de mesure exploitable.
-- Tenir compte, selon les données disponibles, de la température extérieure, de la tendance intérieure, de l’ensoleillement, de l’orientation et des volets. Vérifier que les apports solaires ne sont pas comptés deux fois.
+- Proposer une plage de confort facultative par profil, par exemple 20,5 ± 0,5 °C. Garder une tolérance nulle par défaut.
+- Utiliser uniquement la température extérieure lissée et les apports solaires appris par pièce. Éviter de compter le soleil deux fois. Confirmer la tendance 15 minutes et espacer les corrections météo de 30 minutes au minimum.
 - Lisser les corrections, respecter les minimums des règles, les limites et le pas de l’appareil. Conserver la cible habituelle si les observations sont insuffisantes. Expliquer chaque adaptation dans **Analyse** avec la cible initiale, la correction et sa justification.
 - Envoyer la température de confort réellement souhaitée. Pour une cible de 19 °C, transmettre 19 °C. Ne pas amplifier artificiellement l’écart vu par la vanne ni piloter ses cycles par hystérésis. L’anticipation des horaires relève de la 1.2.
 

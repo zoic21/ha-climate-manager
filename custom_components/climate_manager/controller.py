@@ -6,7 +6,6 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from functools import partial
-from math import isclose
 from random import uniform
 
 from homeassistant.components.climate import ClimateEntityFeature
@@ -25,7 +24,7 @@ from .conditions import MISSING, local_rules, number
 from .const import DOMAIN
 from .engine import CHECKS, Planner, control
 from .measurements import MEASUREMENT_FIELDS, probes
-from .strategy import Command, Decision, profile_style, setpoint
+from .strategy import Command, Decision, aligned, profile_style, setpoint
 
 _LOGGER = logging.getLogger(__name__)
 _STARTUP_UNTIL = HassKey[datetime](f"{DOMAIN}_startup_until")
@@ -107,9 +106,7 @@ def _check_device(
             return "setpoint_out_of_range", "Consigne hors limites du thermostat"
         if attrs.get("target_temp_step") is not None:
             step = number(attrs["target_temp_step"])
-            if step <= 0 or not isclose(
-                (target - low) / step, round((target - low) / step), abs_tol=1e-6
-            ):
+            if not aligned(target - low, step):
                 return "incompatible_step", "Pas de consigne incompatible"
     except ValueError, OverflowError:
         return "invalid_capabilities", "Caractéristiques du thermostat invalides"
@@ -182,6 +179,7 @@ class Controller:
                     - {"name", "manual_duration", "rules", "profiles"}
                 )
             ):
+                planner.adaptive = old.adaptive
                 planner.local.hold = old.local.hold
                 planner.common.hold = old.common.hold
                 planner.last_stop = old.last_stop
@@ -511,6 +509,7 @@ class Controller:
                 self.forced.get(key),
                 learning.plan_start if learning else None,
                 learning.plan_stop if learning else None,
+                learning.comfort_offset if learning else None,
             )
             climate = planner.room["climate"]
             device = state(climate)
@@ -695,6 +694,8 @@ class Controller:
             Decision("disabled").publish(status)
         elif status["manual"]:
             Decision("manual").publish(status)
+        if not self.enabled or status["manual"]:
+            planner.adaptive = None
         if status["fault"] or not self.enabled or status["manual"]:
             status["wait_until"] = None
             status["contact"] = None
@@ -704,6 +705,8 @@ class Controller:
         for field in ("profile", "next_profile"):
             profile = planner.room["profiles"].get(status[field])
             status[field + "_name"] = profile["name"] if profile else None
+            if field == "profile" and profile and profile["tolerance"]:
+                status["tolerance"] = profile["tolerance"]
             if profile and (style := profile_style(profile)):
                 status[field + "_style"] = style
         # A forced profile can mask changes to the underlying schedule.

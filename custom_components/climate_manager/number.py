@@ -37,11 +37,13 @@ class ProfileTemperature(ManagerEntity, NumberEntity):
 
     def read(self, ctrl, status):
         planner = ctrl.planners[self.key]
-        self._attr_native_min_value = planner.strategy.minimum
-        self._attr_native_max_value = planner.strategy.maximum
+        profile = planner.room["profiles"][self.profile]
+        margin = profile["tolerance"]
+        self._attr_native_min_value = planner.strategy.minimum + margin
+        self._attr_native_max_value = planner.strategy.maximum - margin
         self._attr_native_step = planner.strategy.step
-        self._attr_native_value = planner.room["profiles"][self.profile]["temperature"]
-        return self._attr_native_value
+        self._attr_native_value = profile["temperature"]
+        return self._attr_native_value, margin
 
     async def async_set_native_value(self, value):
         async with self.control():

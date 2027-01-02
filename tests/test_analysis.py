@@ -731,6 +731,10 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
                 plan="Standard",
                 target=value,
                 actual=value,
+                base_target=value - 0.5,
+                tolerance=0.5,
+                correction=0.5,
+                correction_reason="Froid extérieur",
                 pending=False,
                 profile_style={"color": "#e87823"} if minute == 813 else None,
                 command=minute,
@@ -839,6 +843,12 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
                 ).to_be_in_viewport(ratio=1)
                 await expect(side.locator(".decision-content")).not_to_contain_text(
                     "null"
+                )
+                await expect(side.locator(".decision-content")).to_contain_text(
+                    "Plage de "
+                )
+                await expect(side.locator(".decision-content")).to_contain_text(
+                    "Froid extérieur · +0,5 °C"
                 )
                 await page.screenshot(path=tmp_path / f"decision-{width}.png")
                 overlay = await side.bounding_box()
