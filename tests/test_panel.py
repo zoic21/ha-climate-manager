@@ -74,6 +74,10 @@ async def select_entity(picker, name, *, mobile):
     await picker.get_by_role("option").get_by_text(name, exact=True).click()
 
 
+def increase_setpoint(drawer):
+    return drawer.locator(".stepper").filter(has_text="Consigne").locator(".plus")
+
+
 async def fits(panel, *, editing=True):
     assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
         ...el.shadowRoot.querySelectorAll('ha-card, article')]
@@ -2365,12 +2369,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             await expect(name).to_have_value("")
             assert not await panel.evaluate("p => p.dirty")
             await name.fill("Nuit")
-        await (
-            drawer.locator(".stepper")
-            .filter(has_text="Consigne")
-            .locator(".plus")
-            .click()
-        )
+        await increase_setpoint(drawer).click()
         if width < 600:
             await sheet.evaluate("s => s.closeSheet()")
         else:
@@ -2418,12 +2417,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
         await expect(
             drawer.get_by_text("Remplacez d’abord", exact=False)
         ).to_be_visible()
-        await (
-            drawer.locator(".stepper")
-            .filter(has_text="Consigne")
-            .locator(".plus")
-            .click()
-        )
+        await increase_setpoint(drawer).click()
         await close.click()
         await expect(
             panel.get_by_text("Modifications non enregistrées")
@@ -2873,9 +2867,7 @@ async def test_create_edit_and_compare(
         setpoint = sheet.locator(".setpoint-value").first
         await expect(setpoint).to_have_text("20,5 °C")
         await section("Confort")
-        await activate(
-            drawer.locator(".stepper").filter(has_text="Consigne").locator(".plus")
-        )
+        await activate(increase_setpoint(drawer))
         await expect(
             drawer.get_by_role("spinbutton", name="Consigne")
         ).to_have_attribute("aria-valuenow", "21")
@@ -4538,18 +4530,8 @@ async def test_common_profile_created_then_renamed(climate_server, monkeypatch):
             return manager.config["common_rules"][0]
 
         await panel.get_by_role("button", name="Créer un profil").click()
-        await (
-            drawer.locator(".stepper")
-            .filter(has_text="Consigne")
-            .locator(".plus")
-            .click()
-        )
-        await (
-            drawer.locator(".stepper")
-            .filter(has_text="Consigne")
-            .locator(".plus")
-            .click()
-        )
+        await increase_setpoint(drawer).click()
+        await increase_setpoint(drawer).click()
         rule = await edit("confort")
         assert rule["targets"] == {"room_0": "home", "room_1": "confort"}
         assert manager.ctrl.status["room_1"]["source"] == "common"

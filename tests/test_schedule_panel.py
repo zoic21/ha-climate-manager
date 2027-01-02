@@ -7,7 +7,7 @@ import pytest
 from benchmark_conditions import setup_rooms
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
-from test_panel import fits, open_panel, wait_for_sheet
+from test_panel import fits, increase_setpoint, open_panel, wait_for_sheet
 
 
 @pytest.mark.asyncio
@@ -272,7 +272,7 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(
             drawer.get_by_text("Règle commune · Absence", exact=False)
         ).to_have_count(0)
-        await drawer.locator("ha-control-number-buttons .plus").click()
+        await increase_setpoint(drawer).click()
         await close.click()
         await expect(rows.first.locator(".track b")).to_have_text(["Éco · 18,5°"] * 2)
         await panel.get_by_role("button", name="Voir les 7 jours").click()
@@ -286,6 +286,7 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(save).to_be_hidden()
         actual = manager.config["rooms"][0]
         assert actual["profiles"]["idle"]["temperature"] == 18.5
+        assert actual["profiles"]["idle"]["tolerance"] == 0
         result = actual["plans"][0]["week"]
         assert [len(d) for d in result] == [2, 1, 2, 2, 2, 1, 1]
         assert result[5:] == week[5:]
