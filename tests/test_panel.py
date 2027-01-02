@@ -292,9 +292,9 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
         await expect(detail.locator(".room-body > .row")).to_contain_text("18 °C")
         await expect(detail.locator(".room-control")).to_have_count(0)
         await expect(detail.locator("ha-switch")).to_have_js_property("disabled", True)
-        await expect(detail.locator(".day-tools ha-button")).to_be_in_viewport(
-            ratio=0.95
-        )
+        await expect(
+            detail.get_by_role("button", name="Analyse", exact=True)
+        ).to_be_in_viewport(ratio=0.95)
         await page.screenshot(path=tmp_path / "offline.png")
         await detail.get_by_role("button", name="Fermer").click()
         await cards.last.locator(".room-title").click()
@@ -314,9 +314,9 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
                 (a.right <= b.left || a.bottom <= b.top) &&
                 end.scrollWidth <= end.clientWidth + 1;
         }""")
-        await expect(detail.locator(".day-tools ha-button")).to_be_in_viewport(
-            ratio=0.95
-        )
+        await expect(
+            detail.get_by_role("button", name="Analyse", exact=True)
+        ).to_be_in_viewport(ratio=0.95)
         await page.screenshot(path=tmp_path / "long.png")
         await page.keyboard.press("Escape")
         await expect(detail).to_have_count(0)
@@ -331,12 +331,29 @@ async def test_overview_grid(climate_server, monkeypatch, tmp_path, engine, widt
                 .click()
             )
         await expect(panel.get_by_role("dialog")).to_have_accessible_name(names[2])
+        if width < 600:
+            assert await detail.locator('[slot="headerTitle"]').evaluate(
+                "el => el.scrollHeight <= el.clientHeight + 1"
+            )
         await expect(detail.locator(".next")).to_contain_text(end)
         await expect(detail.locator(".room-actions, .openings")).to_have_count(0)
+        tools = detail.locator(".room-tools")
+        analysis = tools.locator("ha-switch + ha-icon-button")
         await expect(
-            detail.get_by_role("button", name="Réglages et planning")
-        ).to_be_visible()
-        await expect(detail.locator(".day-tools ha-button")).to_have_text("Analyse")
+            analysis.get_by_role("button", name="Analyse", exact=True)
+        ).to_be_in_viewport(ratio=0.95)
+        await expect(analysis.locator("ha-icon")).to_have_js_property(
+            "icon", "mdi:chart-line"
+        )
+        await expect(analysis).to_have_text("")
+        await expect(
+            tools.locator("ha-icon-button + ha-icon-button").get_by_role(
+                "button", name="Réglages et planning"
+            )
+        ).to_be_in_viewport(ratio=0.95)
+        await expect(
+            detail.locator(".room-body").get_by_role("button", name="Analyse")
+        ).to_have_count(0)
         await page.screenshot(path=tmp_path / "actions.png")
         await detail.get_by_role("button", name="Analyse").click()
         await expect(page).to_have_url(
@@ -831,11 +848,12 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(detail.locator(".humidity")).to_have_text("57 %")
         await expect(detail.locator(".temperature-wave.heating")).to_be_visible()
         await expect(detail.locator(".activity")).to_have_text("En chauffe")
+        await expect(detail.locator(".room-day > strong")).to_have_text("Aujourd’hui")
         await expect(detail.locator(".room-day time")).to_have_text("10:55")
         await expect(detail.locator(".source")).to_contain_text("Jusqu’à 12:00")
-        await expect(detail.locator(".day-tools ha-button")).to_be_in_viewport(
-            ratio=0.95
-        )
+        await expect(
+            detail.get_by_role("button", name="Analyse", exact=True)
+        ).to_be_in_viewport(ratio=0.95)
         transition = detail.locator(".transition")
         await expect(transition).to_contain_text("18,5 °C")
         await page.screenshot(path=tmp_path / "scheduled.png")
@@ -873,12 +891,13 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         await page.keyboard.press("Escape")
         await open_room(panel, cards.last)
         await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.get_by_text("Aujourd’hui", exact=True)).to_have_count(0)
         await expect(detail.locator(".source")).to_contain_text(
             "Aucun changement prévu"
         )
-        await expect(detail.locator(".day-tools ha-button")).to_be_in_viewport(
-            ratio=0.95
-        )
+        await expect(
+            detail.get_by_role("button", name="Analyse", exact=True)
+        ).to_be_in_viewport(ratio=0.95)
         await page.screenshot(path=tmp_path / "constant.png")
         box = await target.bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
@@ -972,7 +991,9 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
                 await expect(
                     panel.locator(f'nav a[href="/climate-manager/{path}"]')
                 ).to_be_visible()
-            await expect(panel.locator(".room-tools ha-icon-button")).to_have_count(0)
+            await expect(
+                panel.get_by_role("button", name="Réglages et planning")
+            ).to_have_count(0)
 
         await expect(page).to_have_url(url + "/climate-manager/overview")
         await expect(panel.get_by_text("Aucune pièce disponible")).to_be_visible()
@@ -987,6 +1008,7 @@ async def test_household_overview(climate_server, monkeypatch, engine, width):
         detail = await open_room(panel, card)
         await household_tabs()
         await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.get_by_text("Aujourd’hui", exact=True)).to_have_count(0)
         await expect(detail.locator(".source")).to_contain_text(
             "Aucun changement prévu"
         )
@@ -1095,7 +1117,9 @@ async def test_read_only_overview(climate_server, monkeypatch):
         await expect(detail.locator(".transition")).to_contain_text("Éco")
         await expect(detail.locator(".transition")).to_contain_text("18 °C")
         await expect(detail.locator(".setpoint strong")).to_have_text("19 °C")
-        await expect(detail.locator(".day-tools ha-button")).to_have_text(["Analyse"])
+        await expect(
+            detail.locator(".room-tools ha-icon-button").get_by_role("button")
+        ).to_have_accessible_name("Analyse")
         await detail.get_by_role("button", name="Analyse").click()
         await expect(panel.locator(".thermal-room")).to_be_visible()
         await page.reload(wait_until="domcontentloaded")
@@ -1776,6 +1800,7 @@ async def test_window_countdown(climate_server, monkeypatch, engine, width, tmp_
         await expect(card.locator(".mode")).to_be_checked()
         detail = await open_room(panel, card)
         await expect(detail.locator(".timeline")).to_have_count(0)
+        await expect(detail.get_by_text("Aujourd’hui", exact=True)).to_have_count(0)
         await expect(detail.locator(".source")).to_contain_text(
             "Aucun changement prévu"
         )
@@ -5268,9 +5293,9 @@ async def test_manual_service_error_keeps_reported_mode_and_target(
         ).click()
         await expect(message).to_contain_text("Échec de l’appel au thermostat")
         await expect(message).to_contain_text("Mode Manuel · Consigne relevée 18 °C")
-        await expect(detail.locator(".day-tools ha-button")).to_be_in_viewport(
-            ratio=0.95
-        )
+        await expect(
+            detail.get_by_role("button", name="Analyse", exact=True)
+        ).to_be_in_viewport(ratio=0.95)
         assert await detail.locator(".room-body").evaluate(
             "d => d.scrollWidth <= d.clientWidth"
         )

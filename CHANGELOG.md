@@ -1,5 +1,14 @@
 # Climate Manager
 
+## 1.5.0-dev.14
+
+Préversion du 2 janvier 2027 · Accès à l’analyse et actions du diagnostic thermique
+
+- Sur le thermostat, l’icône **Analyse** ouvre les courbes de la pièce depuis le haut du volet, à droite de l’interrupteur **Auto / Manuel** et avant les réglages.
+- Sur la page d’une pièce, la ligne **Détails** remplace les trois boutons de la carte **Apprentissage thermique** et ouvre le diagnostic.
+- Les administrateurs retrouvent **Réinitialiser** à gauche et **Recalculer** à droite en bas du diagnostic de la pièce. La réinitialisation demande confirmation. Dans la liste des pièces, **Tout recalculer** reste visible en bas pendant le défilement.
+- Après la mise à jour depuis la dev.12, redémarrez Home Assistant et actualisez le panneau. Aucun recalcul de l’apprentissage n’est nécessaire.
+
 ## 1.5.0-dev.12
 
 Préversion du 2 janvier 2027 · Refroidissement après la chauffe et recalcul de toutes les pièces

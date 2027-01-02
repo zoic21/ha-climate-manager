@@ -183,10 +183,9 @@ async def test_reported_day(climate_server, monkeypatch, tmp_path, engine, width
             await expect(panel.locator("ha-card.drawer.room-detail")).to_be_visible()
             await expect(info).to_contain_text("00:00 – 08:48")
             await expect(openings).to_have_text("4 fermés")
-            await expect(detail.locator(".room-tools ha-icon-button")).to_have_count(0)
-            await expect(detail.locator(".day-tools ha-button")).to_have_text(
-                ["Analyse"]
-            )
+            await expect(
+                detail.locator(".room-tools ha-icon-button").get_by_role("button")
+            ).to_have_accessible_name("Analyse")
             await page.screenshot(path=tmp_path / "tablet.png")
             await page.set_viewport_size({"width": 820, "height": 1180})
             await expect(detail.get_by_role("dialog")).to_be_visible()

@@ -178,7 +178,7 @@ Dans **Vue d’ensemble**, les pièces s’affichent sur deux ou trois colonnes 
 
 Toucher le nom de la pièce ou le libellé en bas à gauche ouvre sa fiche. Sur grand écran, elle s’ouvre dans le même volet redimensionnable à droite que les réglages. Sur écran étroit, la fiche native de Home Assistant s’ouvre en bas de l’écran et se ferme en glissant vers le bas.
 
-Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. L’interrupteur permet de passer d’**Auto** à **Manuel**. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne. **Analyse** ouvre les courbes de cette pièce, même sans frise. Pour les administrateurs, la roue dentée ouvre la fiche réunissant réglages et planning.
+Dans la fiche, la température ambiante et l’humidité figurent sous le nom de la pièce. L’interrupteur permet de passer d’**Auto** à **Manuel**. Juste à sa droite, l’icône de graphique **Analyse** ouvre les courbes de la pièce, même sans frise. Pour les administrateurs, la roue dentée ouvre la fiche réunissant réglages et planning. L’onde orange sous la consigne indique que la pièce chauffe. Les éventuels messages d’erreur apparaissent au-dessus de la consigne.
 
 À côté des mesures, toucher le bilan des ouvrants pour consulter chaque contact. Il indique le dernier état reçu de Home Assistant, même en mode manuel ou pendant le délai avant la suspension du chauffage. Un contact indisponible est signalé séparément. Le bilan apparaît si des contacts sont configurés et si le compte peut tous les lire.
 

@@ -448,7 +448,7 @@ function roomDay(room, slots, today, status, upcoming, day, info) {
   const result = el("div", "transition", ...upcoming);
   result.setAttribute("aria-live", "polite");
   const planned = dayIntervals(slots);
-  const container = el("div", "room-day");
+  const container = el("div", "room-day", el("strong", "", "Aujourd’hui"));
   const labels = { recorded: "Historique", current: "En cours", planned: "Planning" };
   function paint() {
     const now = day.minute;
@@ -719,7 +719,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 }
 @container overview (min-width:720px){.grid.room-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .room-symbol{height:44px;width:44px;display:grid;place-items:center;flex:none;border-radius:50%;background:color-mix(in srgb,var(--room-color) 17%,transparent);color:color-mix(in srgb,var(--room-color) 68%,var(--primary-text-color))}
-.room-top,.measurements,.measurements .reading,.setpoint,.reason,.reason span,.next,.room-tools,.day-tools{display:flex;align-items:center}
+.room-top,.measurements,.measurements .reading,.setpoint,.reason,.reason span,.next,.room-tools{display:flex;align-items:center}
 .room-top{gap:7px;padding-inline-end:3px}
 .room-top .room-symbol{--room-color:var(--secondary-text-color);position:relative}
 .room-top .room-symbol[data-activity=idle]{--room-color:#81909b}
@@ -848,7 +848,6 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .room-detail :is([slot="headerTitle"],[slot="title"]){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .room-tools{flex:none}
 .room-tools ha-icon-button{color:var(--primary-color);--ha-icon-button-size:44px;--mdc-icon-size:21px}
-.room-tools:has(ha-icon-button) ha-switch{margin-inline-end:2px}
 .room-detail .measurements{gap:4px 12px;flex-wrap:wrap}
 .room-detail .measurements .reading{gap:4px;font-size:14px;--mdc-icon-size:16px}
 .room-detail .measurements .openings{margin-inline-start:auto;border-radius:20px;padding:4px 10px;font-size:13px;
@@ -867,10 +866,14 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
  .room-detail .measurements .reading{font-size:13px;gap:3px}
  .room-detail .measurements .openings{padding-inline:7px;font-size:12px}
 }
-.room-detail ha-switch{flex:none;margin-inline-end:16px;--auto:color-mix(in srgb,var(--green-color,#4caf50) 74%,var(--primary-text-color));--ha-switch-checked-background-color:color-mix(in srgb,var(--auto) 16%,var(--card-background-color));--ha-switch-checked-border-color:var(--auto);--ha-switch-checked-thumb-background-color:var(--auto);--ha-switch-checked-thumb-border-color:var(--auto)}
+.room-detail ha-switch{flex:none;margin-inline-end:2px;--auto:color-mix(in srgb,var(--green-color,#4caf50) 74%,var(--primary-text-color));--ha-switch-checked-background-color:color-mix(in srgb,var(--auto) 16%,var(--card-background-color));--ha-switch-checked-border-color:var(--auto);--ha-switch-checked-thumb-background-color:var(--auto);--ha-switch-checked-thumb-border-color:var(--auto)}
 .room-detail ha-switch::part(label){font-size:14px;color:color-mix(in srgb,var(--orange-color,#ff9800) 68%,var(--primary-text-color))}
 .room-detail ha-switch.auto::part(label){color:var(--auto)}
 .room-detail ha-switch::part(base){flex-direction:row-reverse;gap:6px;min-height:44px}
+@media(max-width:359px){
+ .room-detail ha-switch::part(base){flex-direction:column-reverse;gap:0}
+ .room-detail ha-switch::part(label){font-size:12px;line-height:16px}
+}
 .room-control{text-align:center;color:var(--secondary-text-color);padding:0 3%}
 .room-control .setpoint{margin-top:3px}
 .room-control .setpoint{color:var(--primary-text-color)}
@@ -908,11 +911,7 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .mini-info:not(.scheduled) .source .profile-label ha-icon{grid-row:1/3;display:grid;place-items:center;--mdc-icon-size:21px;width:38px;height:38px;border-radius:13px;background:color-mix(in srgb,var(--accent) 15%,transparent)}
 .mini-info:not(.scheduled) .source>ha-icon{grid-column:3;grid-row:1/3}
 .mini-info:not(.scheduled) .source .next{font-size:13px}
-.day-tools{justify-content:space-between}
-.day-tools ha-button{margin-inline-start:auto}
-.day-tools ha-button::part(base){padding-inline:8px;font-size:14px}
-.mini-info:not(.scheduled) .day-tools strong{display:none}
-.room-day .timeline{padding-top:22px}
+.room-day .timeline{padding-top:22px;margin-top:8px}
 .room-day .timeline::after{top:21px;height:43px;width:2px;pointer-events:none;box-shadow:0 0 0 1px var(--card-background-color)}
 .room-day .timeline.continuous::after{top:19px;height:9px;width:9px;border-radius:0;clip-path:polygon(0 0,100% 0,50% 100%);box-shadow:none}
 .room-day time{position:absolute;top:0;white-space:nowrap;left:clamp(2.1em,var(--now),100% - 2.1em);transform:translateX(-50%);border-radius:7px;background:var(--primary-text-color);color:var(--card-background-color);font-size:12px;font-weight:600;padding:2px 6px;font-variant-numeric:tabular-nums}
@@ -2393,7 +2392,11 @@ class ClimateManagerPanel extends HTMLElement {
     const mode = this.roomMode(r, s);
     if (offline) mode.disabled = true;
     const plan = !this.dirty && r.plans?.find((p) => p.name === s.plan);
-    const tools = el("div", "room-tools", mode);
+    const analysis = iconButton("Analyse", "chart-line", () => {
+      this.historyDate = null;
+      this.navigate(2, i);
+    });
+    const tools = el("div", "room-tools", mode, analysis);
     tools.slot = drawer ? "actionItems" : "headerActionItems";
     if (this.admin) tools.append(iconButton("Réglages et planning", "cog-outline", () =>
       this.navigate(1, i, { plan: Math.max(0, r.plans.indexOf(plan)), day: today.day })));
@@ -2458,11 +2461,6 @@ class ClimateManagerPanel extends HTMLElement {
         upcoming.push(profileLabel(next, profileTheme(next, s.next_profile_style)), el("strong", "", temp(s.next_target)));
       }
     }
-    const analysis = button("Analyse", () => {
-      this.historyDate = null;
-      this.navigate(2, i);
-    }, "mdi:chart-line");
-    info.append(el("div", "day-tools", el("strong", "", "Aujourd’hui"), analysis));
     if (showDay) roomDay(r, slots, today, s, upcoming, this.openDay(r, today), info);
     else if (upcoming.length) info.append(el("div", "transition", ...upcoming));
     body.append(info);
