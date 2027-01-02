@@ -4,9 +4,9 @@ const MAX_AGE = 45 * MINUTE;
 
 // Each actual change resets the clock. Take the last report known at the
 // origin, never an interpolation towards a measurement still in the future.
-export function periods({ air, target, outdoor, heating, until }, hours) {
+export function periods({ air, target, outdoor, sunlight = [], heating, until }, hours) {
   const result = [];
-  let probe = -1, weather = -1, action = -1;
+  let probe = -1, weather = -1, sun = -1, action = -1;
   for (let i = 0; i < target.length; i++) {
     let [at, goal] = target[i];
     if (goal == null) continue;
@@ -22,6 +22,9 @@ export function periods({ air, target, outdoor, heating, until }, hours) {
       while (heating[action + 1]?.from <= at) action++;
       const origin = { at, air: current[1], target: goal };
       if (outdoor[weather]?.[1] != null) origin.outdoor = outdoor[weather][1];
+      while (sunlight[sun + 1]?.[0] <= at) sun++;
+      if (sunlight[sun]?.[1] != null && at - sunlight[sun][0] <= 15 * MINUTE)
+        origin.irradiance = sunlight[sun][1];
       const span = heating[action];
       if (span?.value === 1) {
         if (goal > origin.air) origin.elapsed = (at - span.from) / MINUTE;

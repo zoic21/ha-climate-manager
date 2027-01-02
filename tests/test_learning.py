@@ -17,7 +17,7 @@ from test_integration import request
 
 from custom_components.climate_manager import learning, thermal
 from custom_components.climate_manager.config_yaml import _parse, export_yaml
-from custom_components.climate_manager.const import OUTDOOR
+from custom_components.climate_manager.const import OUTDOOR, SOLAR
 from custom_components.climate_manager.controller import DEVICE_WAIT
 from custom_components.climate_manager.learning import (
     MODE_WAIT,
@@ -681,6 +681,10 @@ def test_outdoor_optional_and_legacy_config_import():
     config = {**old, OUTDOOR: "sensor.garden"}
     assert _parse(export_yaml(old)) == old
     assert _parse(export_yaml(config)) == config
+    sunlight = {**config, SOLAR: "sensor.sunlight"}
+    assert _parse(export_yaml(sunlight)) == sunlight
+    with pytest.raises(ValueError):
+        validate({**old, SOLAR: "sun.sun"})
     legacy = {**config, "water_temperature_sensor": "sensor.flow"}
     with pytest.raises(ValueError):
         _parse(export_yaml(legacy))
@@ -1158,9 +1162,9 @@ def test_heating_stats_follow_live_replacements_and_recorder_replay(monkeypatch)
     calls = []
     original = thermal.fit
 
-    def track(heating, cooling, peaks, validation):
+    def track(heating, cooling, peaks, validation, **options):
         calls.append(len(heating))
-        return original(heating, cooling, peaks, validation)
+        return original(heating, cooling, peaks, validation, **options)
 
     monkeypatch.setattr(thermal, "fit", track)
     assert model.summary(compact=True)["ready"]

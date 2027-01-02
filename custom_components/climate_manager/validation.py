@@ -3,7 +3,7 @@
 import re
 
 from .conditions import entity_id, require
-from .const import OUTDOOR
+from .const import OUTDOOR, SOLAR
 from .measurements import MEASUREMENT_FIELDS, SINGLE_SENSORS, probes
 from .strategy import STRATEGIES
 
@@ -311,12 +311,16 @@ def validate(config):
     """Raise ValueError on unsafe or ambiguous settings, without mutating config."""
     require(
         isinstance(config, dict)
-        and config.keys() - {OUTDOOR, "vacation"} == {"common_rules", "rooms"},
+        and config.keys() - {OUTDOOR, SOLAR, "vacation"} == {"common_rules", "rooms"},
         "Configuration incomplète ou inconnue",
     )
     require(
         config.get(OUTDOOR, "") == "" or entity_id(config[OUTDOOR], "sensor"),
         "Capteur de température extérieure invalide",
+    )
+    require(
+        config.get(SOLAR, "") == "" or entity_id(config[SOLAR], "sensor"),
+        "Capteur de rayonnement solaire invalide",
     )
     rooms, thermostats, outputs = {}, set(), set()
     for index, room in enumerate(_list(config["rooms"]), 1):

@@ -3,6 +3,8 @@
 from dataclasses import dataclass, replace
 from math import exp, expm1, log, log1p
 
+from . import solar
+
 MIN_MATCHES = 5
 HALF_LIFE = 30 * 86400
 CHECK_WINDOW = 10
@@ -250,6 +252,24 @@ class Balance:
     quality: Confidence
     net_quality: Confidence
     cooling_quality: Confidence
+    location: tuple | None = None
+    profile: dict | None = None
+    sunlight: tuple = ()
+    offset: int = 0
+
+    def at(self, stamp, watts):
+        if not self.profile:
+            return self
+        return replace(
+            self, sunlight=solar.forecast(self.profile, self.location, stamp, watts)
+        )
+
+    def sun(self, minute=0):
+        slot = (self.offset + minute) // solar.STEP
+        return self.sunlight[slot] if slot < len(self.sunlight) else 0
+
+    def later(self, minutes):
+        return replace(self, offset=self.offset + minutes) if self.sunlight else self
 
     @property
     def learned(self):
@@ -266,6 +286,7 @@ class Balance:
             p
             for p in peaks
             if minutes / 2 <= p.get("heating_minutes", 0) <= minutes * 2
+            and not (self.profile and solar.exposed(p, self.location, self.profile))
         ]
         if len(similar) < MIN_MATCHES:
             return self
@@ -287,8 +308,11 @@ class Balance:
         if coefficient is not None and air is not None and outdoor is not None:
             loss = coefficient * max(0, air - outdoor)
         separate = loss is not None and self.reference is not None
+        solar_gain = self.sun()
+        net = power - loss if separate else power
         return {
-            "net": power - loss if separate else power,
+            "net": net + solar_gain if net is not None else None,
+            **({"solar": solar_gain} if solar_gain else {}),
             "power": power if separate else None,
             "loss": loss,
             "loss_per_10": coefficient * 10 if coefficient is not None else None,
@@ -302,9 +326,9 @@ class Balance:
         if self.tau:
             decay = exp(-1 / self.tau)
             missing = (full - _response(1, self.tau, k)) * exp(-elapsed / self.tau)
-        for _ in range(limit):
+        for minute in range(limit):
             loss = k * max(0, air - (outdoor or 0))
-            air += power * (full - missing) - loss * full
+            air += power * (full - missing) + (self.sun(minute) - loss) * full
             missing *= decay
             yield air
 
@@ -318,7 +342,7 @@ class Balance:
         whole = int(minutes)
         predicted = self.warming(air, outdoor, whole, 0)
         if minutes > whole:
-            following = self.warming(predicted, outdoor, 1, whole)
+            following = self.later(whole).warming(predicted, outdoor, 1, whole)
             predicted += (following - predicted) * (minutes - whole)
         return round(predicted - air - gain, 4)
 
@@ -333,16 +357,20 @@ class Balance:
                 values.append(min(target, value))
                 if value >= target:
                     break
+            stopped = None
         elif air > target or (stopped is not None and stopped < self.lag):
             if not (self.loss and outdoor is not None or self.cooling):
                 return None
-            for minute in range(1, minutes + 1):
-                value = self.coast(air, outdoor, minute, stopped)
-                values.append(max(target, value))
-                if value <= target:
-                    break
-        elif not self.learned:
+        elif not self.learned and not self.sunlight:
             return None
+        # The thermostat can maintain a minimum but cannot cancel sunlight.
+        if self.sunlight or air > target or (air == target and stopped is not None):
+            for minute in range(len(values) - 1, minutes):
+                age = stopped + minute if stopped is not None else None
+                value = self._passive(values[-1], outdoor, 1, age, self.sun(minute))
+                values.append(max(target, value))
+                if value <= target and not self.sunlight:
+                    break
         # Once the target is reached the thermostat is assumed to maintain it.
         values.extend([target] * (minutes + 1 - len(values)))
         return [round(v, 4) for v in values]
@@ -352,7 +380,9 @@ class Balance:
         if air >= target:
             return 0
         power, k = self.heat(outdoor)
-        if not power or power <= k * max(0, target - (outdoor or 0)):
+        if not power or (
+            not self.sunlight and power <= k * max(0, target - (outdoor or 0))
+        ):
             return None
         for minute, value in enumerate(self._trajectory(air, outdoor, elapsed, limit)):
             if value > air and value >= target - 1e-10:
@@ -360,32 +390,84 @@ class Balance:
             air = value
         return None
 
-    def coast(self, air, outdoor, minutes, elapsed=None):
-        """Residual radiator heat, then passive cooling without a heat request."""
+    def _passive(self, air, outdoor, minutes, elapsed, sun=0):
+        """Integrate one interval of constant light with no heating request."""
         if elapsed is not None and elapsed < self.lag:
             part = min(minutes, self.lag - elapsed)
-            air += self.gain * part / self.lag
+            air += self.gain * part / self.lag + sun * part / 60
             minutes -= part
         if self.loss and outdoor is not None:
-            return air - max(0, air - outdoor) * -expm1(-self.loss * minutes / 60)
-        return air - (self.cooling or 0) * minutes / 60
+            loss = self.loss * max(0, air - outdoor)
+            return air + (sun - loss) * _response(minutes, 0, self.loss)
+        return air + (sun - (self.cooling or 0)) * minutes / 60
+
+    def coast(self, air, outdoor, minutes, elapsed=None):
+        for minute in range(0, len(self.sunlight) * solar.STEP, solar.STEP):
+            duration = min(minutes, solar.STEP)
+            air = self._passive(air, outdoor, duration, elapsed, self.sun(minute))
+            minutes -= duration
+            if minutes <= 0:
+                return air
+            if elapsed is not None:
+                elapsed += duration
+        return self._passive(air, outdoor, minutes, elapsed)
 
     def cooldown(self, air, target, outdoor, elapsed):
         if air <= target or (outdoor is not None and target <= outdoor):
             return None
+        # Beyond the solar horizon the original analytical solution still applies.
+        span = len(self.sunlight) * solar.STEP
+        for minute in range(span):
+            age = elapsed + minute if elapsed is not None else None
+            value = self._passive(air, outdoor, 1, age, self.sun(minute))
+            if value <= target:
+                return round(minute + (air - target) / (air - value), 2)
+            air = value
+        if elapsed is not None:
+            elapsed += span
         lag = max(0, self.lag - elapsed) if elapsed is not None else 0
-        air = self.coast(air, outdoor, lag, elapsed)
+        air = self._passive(air, outdoor, lag, elapsed)
         if self.loss and outdoor is not None:
             hours = log((air - outdoor) / (target - outdoor)) / self.loss
         elif self.cooling and self.cooling > 0:
             hours = (air - target) / self.cooling
         else:
             return None
-        return round(lag + 60 * hours, 2)
+        return round(span + lag + 60 * hours, 2)
 
 
-def fit(heating, cooling, peaks, validation=None):
+def _solar_fit(heating, cooling, peaks, observations, location):
+    # A cold, shaded reference is essential. Never infer both the losses and
+    # a free heat input from the same sunny intervals.
+    dark = [r for r in cooling if solar.dark(r, location)]
+    losses, checks = _loss(dark)
+    if losses:
+        k = recent(losses)
+        if not k or confidence(losses, k, len(losses), checks).level == "low":
+            return None
+        profile = solar.learn(observations, location, k, None)
+    else:
+        rates = [(r["time"], r["rate"]) for r in dark]
+        rate = recent(rates)
+        if not rate or confidence(rates, rate, len(rates)).level == "low":
+            return None
+        profile = solar.learn(observations, location, 0, rate)
+    if not profile:
+        return None
+    # Avoid learning the solar contribution a second time as radiator power.
+    shaded = [r for r in heating if not solar.exposed(r, location, profile)]
+    if heating and sum(r["speed"] > 0 for r in shaded) < MIN_MATCHES:
+        return None
+    residuals = [r for r in peaks if not solar.exposed(r, location, profile)]
+    return shaded, dark, residuals, profile
+
+
+def fit(heating, cooling, peaks, validation=None, *, observations=None, location=None):
     """Identify loss at rest first, then recover gross input during heating."""
+    profile = None
+    if observations and location:
+        if result := _solar_fit(heating, cooling, peaks, observations, location):
+            heating, cooling, peaks, profile = result
     losses, cooling_checks = _loss(cooling)
     loss = recent(losses) if len(losses) >= MIN_MATCHES else 0
     tau, inertia_samples = _inertia(heating, loss)
@@ -436,6 +518,8 @@ def fit(heating, cooling, peaks, validation=None):
     )
     gain, lag = _residual(peaks)
     return Balance(
+        location=location,
+        profile=profile,
         net=net_speed,
         power=power,
         reference=reference,
@@ -458,7 +542,7 @@ def fit(heating, cooling, peaks, validation=None):
     )
 
 
-def replay_forecasts(history, origins, hours):
+def replay_forecasts(history, origins, hours, location=None):
     """Rebuild each curve using only the observations available at its start."""
     curves = []
     previous = None
@@ -468,11 +552,17 @@ def replay_forecasts(history, origins, hours):
             [row for row in history[name] if row["time"] <= stamp]
             for name in ("heating", "cooling", "peaks")
         )
-        if records != previous:
-            model = fit(*records)
-            previous = records
+        sunlight = (
+            [r for r in history.get("solar", ()) if r["time"] <= stamp]
+            if "irradiance" in origin
+            else []
+        )
+        if (records, sunlight) != previous:
+            model = fit(*records, observations=sunlight, location=location)
+            previous = records, sunlight
+        balance = model.at(stamp, origin.get("irradiance"))
         curves.append(
-            model.after_heat(records[2], origin.get("heating_minutes")).projection(
+            balance.after_heat(records[2], origin.get("heating_minutes")).projection(
                 hours * 60,
                 origin["air"],
                 origin["target"],

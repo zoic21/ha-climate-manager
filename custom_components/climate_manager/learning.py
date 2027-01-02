@@ -21,11 +21,12 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .conditions import MISSING
-from .const import DOMAIN, OUTDOOR, device_key
+from .conditions import MISSING, number
+from .const import DOMAIN, OUTDOOR, SOLAR, device_key
 from .measurements import degrees as _degrees
 from .measurements import measure, probes
 from .preheat import Comfort
+from .solar import MAX_WATTS
 from .thermal import (
     HOUR,
     MATCH_TOLERANCE,
@@ -57,6 +58,20 @@ def _sensor(get, entity):
         if state
         else None
     )
+
+
+def _irradiance(get, entity, stamp, live):
+    state = get(entity) if entity else None
+    if not state or state.attributes.get("unit_of_measurement") != "W/m²":
+        return None
+    updated = state.last_reported if live else state.last_updated
+    if not 0 <= stamp - updated.timestamp() <= 15 * MINUTE:
+        return None
+    try:
+        watts = number(state.state)
+    except ValueError:
+        return None
+    return watts if 0 <= watts <= MAX_WATTS else None
 
 
 def _identity(room):
@@ -177,6 +192,7 @@ def _reading(room, config, get, stamp, target, live):
         _sensor(get, config.get(OUTDOOR)),
         min(stamp, reported),
         sources,
+        _irradiance(get, config.get(SOLAR), stamp, live),
     ), None
 
 
@@ -255,13 +271,14 @@ class _ThermalReplay(RoomModel):
     """Run the same model in isolation. Only a confirmed stop closes a cycle."""
 
     def __init__(self, current):
-        super().__init__()
+        super().__init__(location=current.location)
         self.completed = deque(maxlen=MAX_RECORDS)
         # A live window replaces its row. Never overwrite one that changed
         # during the query, even if it ended before Recorder caught up.
         rows = current.history["heating"]
         self.originals = {row["started"]: row for row in rows}
         self.original_peaks = list(current.history["peaks"])
+        self.original_solar = list(current.history.get("solar", ()))
         self.original_cooling = {r["time"]: r for r in current.history["cooling"]}
         self.cooling_cutoff = _cooling_cutoff(current)
         self.active = current.heating.cycle if current.heating else None
@@ -289,6 +306,10 @@ class _ThermalReplay(RoomModel):
             self.history["cooling"] = [
                 r for r in self.original_cooling.values() if r["time"] < self.first
             ]
+            if self.original_solar:
+                self.history["solar"] = [
+                    r for r in self.original_solar if r["time"] < self.first
+                ]
         heat, previous = self.heating, self.previous
         continuous = previous is not None and point.follows(previous)
         changed = super().observe(point)
@@ -315,6 +336,7 @@ class _ThermalReplay(RoomModel):
             ]
         result = self._apply_heating(current, since)
         current.merge_checks(self)
+        current.merge_solar(self)
         if upgrade:
             # The old store already contains valid observations. Fill gaps from
             # Recorder without duplicating intervals or touching the live tail.
@@ -502,7 +524,7 @@ def _replay_day(hass, config, specs, models, states, start, end):
     from homeassistant.components.recorder.history import get_significant_states
 
     watched = defaultdict(set)
-    context = {config.get(OUTDOOR)} - {None, ""}
+    context = {config.get(OUTDOOR), config.get(SOLAR)} - {None, ""}
     for key, (room, source) in specs.items():
         for entity in (*learning_entities(room), source):
             watched[entity].add(key)
@@ -551,6 +573,7 @@ def _live_state(model):
             point.air,
             point.target,
             point.outdoor,
+            point.irradiance,
             point.heating,
             bool(model.heating and model.heating.holding),
             model.slow_heating,
@@ -602,7 +625,7 @@ class Learning:
         self.sync()
 
     @callback
-    def _seed(self, hass):
+    def _seed(self, _):
         if self.backfill and (not self.replay or self.replay.done()):
             self._launch(self.backfill.copy())
 
@@ -643,7 +666,7 @@ class Learning:
         models = {
             k: _ThermalReplay(originals[k])
             if scopes[k] in ("recalculate", "upgrade")
-            else RoomModel()
+            else RoomModel(location=originals[k].location)
             for k in specs
         }
         states = {}
@@ -668,7 +691,14 @@ class Learning:
                 current = self.models.get(key)
                 if current is not originals[key]:
                     continue
-                if isinstance(model, _ThermalReplay):
+                if self.config.get(SOLAR) != config.get(SOLAR):
+                    continue
+                if scopes[key] == "solar":
+                    current.merge_solar(model)
+                    # A new room may have no night observations to use as a baseline.
+                    if not current.history["cooling"] and model.history.get("solar"):
+                        current.history["cooling"] = model.history["cooling"]
+                elif isinstance(model, _ThermalReplay):
                     # apply replaces whole series. Keep the original lists in
                     # case one room fails between heating and cooling.
                     before = current.history.copy()
@@ -704,8 +734,13 @@ class Learning:
         watched = defaultdict(set)
         models = {}
         comfort = {}
+        sensor = config.get(SOLAR)
+        location = (
+            (self.hass.config.latitude, self.hass.config.longitude) if sensor else None
+        )
         for key, room in rooms.items():
             previous = self.rooms.get(key)
+            old_sensor = self.config.get(SOLAR) if self.config else None
             if previous and _identity(room) == _identity(previous):
                 models[key] = self.models[key]
                 comfort[key] = self.comfort[key]
@@ -715,6 +750,7 @@ class Learning:
                 self.backfill.pop(key, None)
                 saved = stored.get(key) if stored is not None else None
                 if isinstance(saved, dict) and saved.get("identity") == _identity(room):
+                    old_sensor = saved.get(SOLAR)
                     models[key] = RoomModel(saved.get("history"))
                     models[key].last_recalculation = _recalculation_summary(
                         saved.get("last_recalculation")
@@ -724,6 +760,7 @@ class Learning:
                         "heating",
                         "recalculate",
                         "upgrade",
+                        "solar",
                     ):
                         self.backfill[key] = saved["backfill"]
                     elif saved.get("model_version") != 2:
@@ -736,6 +773,16 @@ class Learning:
                         self.backfill[key] = "all"
                 if self.backfill.get(key) in ("heating", "all", "upgrade"):
                     self.loading.add(key)
+            model = models[key]
+            model.location = location
+            if old_sensor != sensor:
+                model.history.pop("solar", None)
+                if model.rest:
+                    model.rest.energy = None
+                if sensor:
+                    self.backfill.setdefault(key, "solar")
+                elif self.backfill.get(key) == "solar":
+                    del self.backfill[key]
             # RoomTemperature also samples on expiry and identical reports.
             for entity in (room["climate"], *room["contacts"]):
                 watched[entity].add(key)
@@ -774,6 +821,12 @@ class Learning:
             self.watch = async_track_state_change_event(self.hass, set(watched), change)
         if stored is None:
             self.changed()
+            if "solar" in self.backfill.values():
+                # A save can arrive while a different sensor is still replaying.
+                if self.replay and not self.replay.done():
+                    self.replay.add_done_callback(self._seed)
+                else:
+                    self.hass.loop.call_soon(self._seed, self.hass)
 
     def plan_start(self, room, stamp, due, target, limit):
         key = room["id"]
@@ -884,6 +937,7 @@ class Learning:
             key: {
                 "identity": _identity(self.rooms[key]),
                 "model_version": 2,
+                SOLAR: self.config.get(SOLAR),
                 "comfort": self.comfort[key].data(),
                 "backfill": self.backfill.get(key),
                 "last_recalculation": model.last_recalculation,
@@ -923,7 +977,7 @@ class Learning:
     async def reset(self, key):
         if key not in self.models:
             raise ValueError("Pièce inconnue")
-        self.models[key] = RoomModel()
+        self.models[key] = RoomModel(location=self.models[key].location)
         self.comfort[key] = Comfort()
         self.loading.discard(key)
         self.recalculating.discard(key)
@@ -944,6 +998,7 @@ class Learning:
         if self.watch:
             self.watch()
         if self.replay and not self.replay.done():
+            self.replay.remove_done_callback(self._seed)
             self.replay.cancel()
             await asyncio.gather(self.replay, return_exceptions=True)
         await self.store.async_save(self.data())

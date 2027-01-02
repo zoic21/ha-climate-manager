@@ -1046,7 +1046,7 @@ function learningStatus(data) {
 function observationNote(data) {
   if (data?.pause_reason) return "Observation suspendue · " + data.pause_reason;
   if (data?.loading) return null;
-  if (data?.external_gain) return "La pièce se réchauffe sans chauffage. Mesure écartée.";
+  if (data?.external_gain && !data.balance?.solar) return "La pièce se réchauffe sans chauffage. Cette mesure est exclue du calcul des pertes.";
   return null;
 }
 
@@ -1342,10 +1342,12 @@ function showLearning(panel, host, signal, ui, room, onHistoryChange) {
     const min = Math.min(0, ...speeds);
     const span = Math.max(0, ...speeds) - min || 1;
     const loss = balance.loss == null ? null : -balance.loss;
+    const sunlight = balance.solar ? stat("Apport solaire estimé", balance.solar, signedRate, "weather-sunny") : null;
     const input = balance.power != null ? group("Bilan à pleine puissance", null,
       stat("Apport du radiateur", balance.power, signedRate, "fire"),
+      sunlight,
       stat("Pertes vers l’extérieur", loss, signedRate, "weather-windy"))
-      : group("Chauffe nette", null, note(balance.net == null ? "En attente d’une première mesure de chauffe."
+      : group("Chauffe nette", null, sunlight, note(balance.net == null ? "En attente d’une première mesure de chauffe."
         : "Vitesse estimée à partir des cycles, sans séparer l’apport et les pertes."));
     section("heating", "trending-up", "Chauffe", signedRate(balance.net),
       input, rates(true, data.heating, data.count, min, span), comfort(data.preheat));
@@ -2150,6 +2152,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
   const watched = (info?.entities || []).filter((id) => panel.ha.states[id]?.attributes.device_class === "humidity");
   const sensors = panel.measurementSensors(room);
   const outside = panel.saved.outdoor_temperature_sensor || room.outdoor_temperature_sensor;
+  const solar = panel.saved.solar_irradiance_sensor || room.solar_irradiance_sensor;
   const humidity = sensors.humidity || (watched.length === 1 ? watched[0] : null);
   const inputs = new Set();
   for (const item of [...common, ...local, ...(room.plans || []).slice(1)]) {
@@ -2160,7 +2163,7 @@ export function showAnalysis(panel, room, host, signal, ui) {
       }
     }
   }
-  const ids = [...new Set([decision, room.climate, sensors.temperature, humidity, outside, ...inputs].filter(Boolean))];
+  const ids = [...new Set([decision, room.climate, sensors.temperature, humidity, outside, solar, ...inputs].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
   let readings, target, heating, decisions, step;
   let decisionsDirty = true;
@@ -2260,6 +2263,10 @@ export function showAnalysis(panel, room, host, signal, ui) {
     if (forecast.active) forecast.update({
       air, target, heating: heating.spans, until,
       outdoor: pointsFor(history, outside, s => ui.sensorTemperature(s.s, s.a)),
+      sunlight: pointsFor(history, solar, s => {
+        const watts = numeric(s.s);
+        return s.a?.unit_of_measurement === "W/m²" && watts >= 0 && watts <= 1600 ? watts : null;
+      }),
     });
     renderPlot();
     ready.resolve();

@@ -3223,6 +3223,7 @@ async def test_create_edit_and_compare(
 async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_path):
     from test_learning import rise
     from test_physics import train
+    from test_solar import NOW, sunny_room
 
     from custom_components.climate_manager.thermal import Reading
 
@@ -3257,6 +3258,15 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             "friendly_name": "Sonde jardin",
         },
     )
+    hass.states.async_set(
+        "sensor.sunlight",
+        "350",
+        {
+            "device_class": "irradiance",
+            "unit_of_measurement": "W/m²",
+            "friendly_name": "Soleil jardin",
+        },
+    )
     calls = asyncio.Queue()
     hass.services.async_register("climate", "set_temperature", calls.put)
     async with async_playwright() as pw:
@@ -3279,15 +3289,19 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
             .filter(has_text="Apprentissage thermique")
             .locator("ha-entity-picker")
         )
-        await expect(fields).to_have_count(1)
-        await select_entity(fields, "Sonde jardin", mobile=width < 600)
-        await expect(fields).to_have_js_property("value", "sensor.garden")
+        await expect(fields).to_have_count(2)
+        outdoor, solar = fields.first, fields.last
+        await select_entity(outdoor, "Sonde jardin", mobile=width < 600)
+        await expect(outdoor).to_have_js_property("value", "sensor.garden")
+        await select_entity(solar, "Soleil jardin", mobile=width < 600)
+        await expect(solar).to_have_js_property("value", "sensor.sunlight")
         await fits(panel)
         await panel.get_by_role("button", name="Enregistrer", exact=True).click()
         await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
         await expect(page).to_have_url(url + "/climate-manager/config")
-        await expect(fields).to_have_js_property("value", "sensor.garden")
+        await expect(outdoor).to_have_js_property("value", "sensor.garden")
         assert manager.config["outdoor_temperature_sensor"] == "sensor.garden"
+        assert manager.config["solar_irradiance_sensor"] == "sensor.sunlight"
         assert "water_temperature_sensor" not in manager.config
         await hass.async_block_till_done()
         model = manager.learning.models["room_0"]
@@ -4003,6 +4017,19 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         )
         await fits(panel, editing=False)
         await card.screenshot(path=tmp_path / "balance-heating.png")
+        sunlit = manager.learning.models["room_2"] = sunny_room()
+        sunlit.observe(Reading(NOW, 20.5, 20.5, False, 5.5, irradiance=450))
+        manager.learning.changed()
+        await expect(values.first).to_have_text("+2,65 °C/h")
+        await expect(row.get_by_text("Apport solaire estimé")).to_be_visible()
+        await expect(row.locator(".thermal-heating .thermal-stat strong")).to_have_text(
+            ["+2,50 °C/h", "+0,90 °C/h", "−0,75 °C/h"]
+        )
+        await fits(panel, editing=False)
+        await card.screenshot(path=tmp_path / "balance-sunlight.png")
+        manager.learning.models["room_2"] = trained
+        manager.learning.changed()
+        await expect(values.first).to_have_text("+1,75 °C/h")
         await cooling.click()
         await expect(row.locator(".thermal-cooling .thermal-stat strong")).to_have_text(
             ["15 °C", "0,50 °C/h"]
@@ -4034,13 +4061,14 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await fits(panel, editing=False)
         assert manager.revision == 2 and calls.empty()
         await nav.locator('a[href="/climate-manager/config"]').click()
-        await fields.last.get_by_role("button", name="Effacer").click()
+        await outdoor.get_by_role("button", name="Effacer").click()
         await panel.get_by_role("button", name="Enregistrer", exact=True).click()
         await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
         await expect(page).to_have_url(url + "/climate-manager/config")
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(panel.locator(".compact")).to_have_count(3)
         assert "outdoor_temperature_sensor" not in manager.config
+        assert manager.config["solar_irradiance_sensor"] == "sensor.sunlight"
         assert "water_temperature_sensor" not in manager.config
         assert calls.empty() and not errors
         await browser.close()

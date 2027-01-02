@@ -22,6 +22,7 @@ def test_reference_scope():
     config = {
         "rooms": [office],
         "outdoor_temperature_sensor": "sensor.outdoor",
+        "solar_irradiance_sensor": "sensor.sunlight",
         "common_rules": [
             {
                 "nom": "sensor.not_a_reference",
@@ -60,6 +61,7 @@ def test_reference_scope():
         "input_number.limit",
         "input_datetime.end",
         "sensor.outdoor",
+        "sensor.sunlight",
         "input_datetime.return",
         "input_select.mode",
         "switch.guest",

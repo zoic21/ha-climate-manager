@@ -905,6 +905,7 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
             **manager.config,
             "rooms": [room],
             "outdoor_temperature_sensor": "sensor.outside",
+            "solar_irradiance_sensor": "sensor.sun",
         },
     )
     await hass.async_block_till_done()
@@ -949,6 +950,14 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
             ),
             timestamp=ts,
         )
+        # At 150 minutes the previous reading is stale, and the next is still in the future.
+        if minute not in (135, 150):
+            hass.states.async_set(
+                "sensor.sun",
+                str(100 + minute),
+                {"unit_of_measurement": "W/m²"},
+                timestamp=ts,
+            )
         hass.states.async_set(
             "sensor.outside",
             str(4 + minute / 60),
@@ -1041,6 +1050,9 @@ async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, w
             points = calls()[-1]["origins"]
             assert [(p["at"] - ms) / 60000 for p in points] == origins
             assert [p["outdoor"] for p in points] == [4 + m / 60 for m in origins]
+            assert [p.get("irradiance") for p in points] == [
+                None if m == 150 else 100 + m for m in origins
+            ]
             assert await chart.evaluate("""el=> {
                 const s=el.data.find(s=>s.id==='forecast');
                 return !s.showSymbol && s.data.filter((p,i)=>!i || s.data[i-1][1]===null);

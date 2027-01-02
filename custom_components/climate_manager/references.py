@@ -5,7 +5,7 @@ from copy import deepcopy
 from homeassistant.helpers import config_validation as cv
 
 from .conditions import INTERNAL, entity_id
-from .const import OUTDOOR, PANEL
+from .const import OUTDOOR, PANEL, SOLAR
 from .validation import validate
 
 REGISTRY = "alert_manager.entity_references.v1"
@@ -43,6 +43,8 @@ def _fields(config):
     fields = {}
     if outdoor := config.get(OUTDOOR):
         fields[(OUTDOOR,)] = ("Température extérieure", outdoor)
+    if solar := config.get(SOLAR):
+        fields[(SOLAR,)] = ("Rayonnement solaire", solar)
     if vacation := config.get("vacation"):
         fields[("vacation", "return_entity")] = (
             "Retour de vacances",
@@ -122,11 +124,14 @@ class References:
             field = path[-2] if isinstance(path[-1], int) else path[-1]
             if field in (
                 OUTDOOR,
+                SOLAR,
                 "temperature_sensor",
                 "temperature_sensors",
                 "humidity_sensor",
             ):
-                kind = "humidity" if field == "humidity_sensor" else "temperature"
+                kind = {SOLAR: "irradiance", "humidity_sensor": "humidity"}.get(
+                    field, "temperature"
+                )
                 state = manager.hass.states.get(value)
                 if not state or state.attributes.get("device_class") != kind:
                     raise ValueError("Incompatible sensor")

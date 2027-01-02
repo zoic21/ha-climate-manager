@@ -1470,7 +1470,7 @@ class ClimateManagerPanel extends HTMLElement {
       // thermostat updates, but rebuild it if the visible entities change.
       const keepChart = !this.admin && this.tab === 2 && update.revision === this.revision &&
         update.rooms.length === this.config.rooms.length && update.rooms.every((room, i) =>
-          ["id", "climate", "temperature_sensor", "ambient_sensor", "humidity_sensor", "decision_sensor", "outdoor_temperature_sensor"]
+          ["id", "climate", "temperature_sensor", "ambient_sensor", "humidity_sensor", "decision_sensor", "outdoor_temperature_sensor", "solar_irradiance_sensor"]
             .every((key) => room[key] === this.config.rooms[i][key]));
       this.load(update);
       if (!keepChart) this.render();
@@ -4307,6 +4307,7 @@ class ClimateManagerPanel extends HTMLElement {
           note("Règles communes · " + config.common_rules.length),
           config.vacation ? note("Retour de vacances · " + config.vacation.return_entity) : null,
           note("Température extérieure · " + (config.outdoor_temperature_sensor || "Non définie")),
+          config.solar_irradiance_sensor ? note("Rayonnement solaire · " + config.solar_irradiance_sensor) : null,
         ),
         ...config.rooms.map((r) =>
           el(
@@ -4343,6 +4344,7 @@ class ClimateManagerPanel extends HTMLElement {
   configuration() {
     const c = this.config;
     const outdoor = "outdoor_temperature_sensor";
+    const solar = "solar_irradiance_sensor";
     const file = el("input");
     file.type = "file";
     file.hidden = true;
@@ -4379,15 +4381,19 @@ class ClimateManagerPanel extends HTMLElement {
       card(
         "Apprentissage thermique",
         this.form(
-          [sensorField(outdoor, "Température extérieure")],
-          c[outdoor] ? { [outdoor]: c[outdoor] } : {},
+          [sensorField(outdoor, "Température extérieure"),
+            sensorField(solar, "Rayonnement solaire", "irradiance")],
+          { [outdoor]: c[outdoor], [solar]: c[solar] },
           (data) => {
-            if (data[outdoor]) c[outdoor] = data[outdoor];
-            else delete c[outdoor];
+            for (const key of [outdoor, solar]) {
+              if (data[key]) c[key] = data[key];
+              else delete c[key];
+            }
           },
           null, // This form always belongs to Configuration, even with a rule drawer open.
         ),
         note("La température extérieure affine les prévisions de chauffe et de refroidissement. Elle est nécessaire pour anticiper les baisses de consigne."),
+        note("Le rayonnement solaire instantané (W/m²) permet d’apprendre l’effet du soleil dans chaque pièce à partir des 14 derniers jours disponibles."),
       ),
       card(
         "Configuration YAML",

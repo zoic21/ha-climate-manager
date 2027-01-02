@@ -127,6 +127,7 @@ async def test_household_analysis_permissions(climate_server):
             **manager.config,
             "rooms": [office, hidden],
             "outdoor_temperature_sensor": "sensor.outside",
+            "solar_irradiance_sensor": "sensor.sun",
         },
     )
     await hass.async_block_till_done()
@@ -138,6 +139,7 @@ async def test_household_analysis_permissions(climate_server):
         "binary_sensor.window",
         source,
         "sensor.outside",
+        "sensor.sun",
     }
     user = SimpleNamespace(
         is_admin=False,
@@ -148,6 +150,7 @@ async def test_household_analysis_permissions(climate_server):
     result = await request(hass, "get", user=user)
     assert result["rooms"][0]["decision_sensor"] == source
     assert result["rooms"][0]["outdoor_temperature_sensor"] == "sensor.outside"
+    assert result["rooms"][0]["solar_irradiance_sensor"] == "sensor.sun"
     assert result["rooms"][0]["contacts"] == office["contacts"]
     assert "config" not in result and "analysis" not in result
     params = dict(user=user, hours=2, origins=[dict(at=0, air=18, target=20)])
@@ -180,14 +183,16 @@ async def test_household_analysis_permissions(climate_server):
             "binary_sensor.window",
             "sensor.wall",
             "sensor.outside",
+            "sensor.sun",
             office["climate"],
         ):
             readable.remove(entity)
             with pytest.raises(Unauthorized):
                 await request(hass, "forecast", room_id=office["id"], **params)
-            if entity == "sensor.outside":
+            if entity in ("sensor.outside", "sensor.sun"):
                 filtered = (await request(hass, "get", user=user))["rooms"][0]
                 assert "outdoor_temperature_sensor" not in filtered
+                assert "solar_irradiance_sensor" not in filtered
             manager.learning.changed()
             await hass.async_block_till_done()
             assert events == {1: {}, 2: {}, 3: {}}

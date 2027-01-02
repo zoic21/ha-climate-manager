@@ -10,7 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import save_json
 from homeassistant.util.json import load_json
 
-from .const import DOMAIN, OUTDOOR, device_key
+from .const import DOMAIN, OUTDOOR, SOLAR, device_key
 from .controller import Controller, finish_mutation
 from .engine import RETRIES
 from .formats import API_VERSION, STORAGE_VERSION, read_storage
@@ -417,7 +417,7 @@ class Manager:
             return
         if all(
             self.config.get(k) == config.get(k)
-            for k in (self.config.keys() | config.keys()) - {OUTDOOR}
+            for k in (self.config.keys() | config.keys()) - {OUTDOOR, SOLAR}
         ):
             # Observation sensors never change the controller or its pending orders.
             await finish_mutation(

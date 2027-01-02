@@ -4,6 +4,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from math import ceil, isfinite
 
+from . import solar
 from .physics import (
     CHECK_WINDOW,
     MIN_MATCHES,
@@ -41,6 +42,7 @@ class Reading:
     outdoor: float | None = None
     air_time: float | None = None
     sources: tuple[str, ...] = ()
+    irradiance: float | None = None
 
     @property
     def observed(self):
@@ -424,17 +426,25 @@ class Rest:
     baseline: Reading | None = None
     forecast: Balance | None = None
     external_gain: bool = False
+    energy: float | None = 0
 
-    def observe(self, point):
+    def observe(self, previous, point):
         if self.baseline is not None:
+            # Time-weight the light on the same interval as the air probes.
+            dt = point.observed - previous.observed
+            if dt > 0 and self.energy is not None:
+                if previous.irradiance is None or point.irradiance is None:
+                    self.energy = None
+                else:
+                    self.energy += dt * (previous.irradiance + point.irradiance) / 2
             elapsed = point.observed - self.baseline.observed
             if point.heating or elapsed < HOUR:
                 return None
             first = self.baseline
             self.baseline = point
             self.external_gain = point.air > first.air
-            if self.external_gain:
-                return None
+            irradiance = (self.energy or 0) / elapsed
+            self.energy = 0
             row = {
                 "time": point.observed,
                 "rate": (first.air - point.air) * HOUR / elapsed,
@@ -444,6 +454,10 @@ class Rest:
                 else None,
                 "air": first.air,
             }
+            if irradiance >= solar.MIN_WATTS:
+                row["irradiance"] = round(irradiance, 2)
+            if self.external_gain and "irradiance" not in row:
+                return None
             if self.forecast and self.forecast.loss and row["outdoor"] is not None:
                 predicted = self.forecast.coast(
                     first.air, first.outdoor, elapsed / MINUTE
@@ -494,6 +508,7 @@ def _restore(rows, series):
         "heating": ("started", "minutes", "gain", "speed"),
         "peaks": ("gain", "lag"),
         "cooling": ("rate",),
+        "solar": ("air", "rate", "hours", "irradiance"),
     }[series]
     valid = []
     for row in rows[-MAX_RECORDS:]:
@@ -524,6 +539,13 @@ def _restore(rows, series):
                 if row.get("phase") in ("after_heat", "steady"):
                     errors["phase"] = row["phase"]
                 valid.append({"time": row["time"], **errors})
+            continue
+        if series == "solar" and not (
+            1 <= row["hours"] <= 2
+            and solar.MIN_WATTS <= row["irradiance"] <= solar.MAX_WATTS
+            and -20 <= row["air"] <= 60
+            and abs(row["rate"]) <= 80
+        ):
             continue
         if series == "cooling" and (
             not 0 < (row.get("hours", 1) or 0) <= 24 or row["rate"] < 0
@@ -578,9 +600,12 @@ HEAT_BANDS = {
 class RoomModel:
     """Bounded observations, shared by Recorder replay and live control."""
 
-    def __init__(self, history=None):
+    def __init__(self, history=None, location=None):
+        self.location = location
         saved = history if isinstance(history, dict) else {}
         self.history = {key: _restore(saved.get(key), key) for key in SERIES}
+        if samples := _restore(saved.get("solar"), "solar"):
+            self.history["solar"] = samples
         for series in ("heating", "cooling"):
             previous = "previous_" + series
             if saved.get(previous):
@@ -629,7 +654,31 @@ class RoomModel:
                 earlier = [row for row in earlier if row["time"] < cutoff]
             self.history[series] = (earlier + live)[-MAX_RECORDS:]
 
+        self.merge_solar(past)
         self.merge_checks(past, heating_only=heating_only)
+
+    def merge_solar(self, past):
+        rows = self.history.get("solar", [])
+        # Recorder cannot replace a live sample or count a shifted window twice.
+        cutoff = (
+            self.rest.baseline.observed
+            if self.rest and self.rest.baseline
+            else float("inf")
+        )
+        extra = [
+            r
+            for r in past.history.get("solar", [])
+            if r["time"] <= cutoff
+            and all(
+                r["time"] <= live["time"] - live["hours"] * HOUR
+                or live["time"] <= r["time"] - r["hours"] * HOUR
+                for live in rows
+            )
+        ]
+        if extra:
+            self.history["solar"] = sorted(rows + extra, key=lambda r: r["time"])[
+                -MAX_RECORDS:
+            ]
 
     def merge_checks(self, past, *, heating_only=False):
         """Fill missing checks, preserving live outcomes and one vote per episode."""
@@ -699,7 +748,7 @@ class RoomModel:
             phase = "steady"
         elif stopped is not None:
             phase = "after_heat"
-        return ForecastTrial.begin(self._balance(), point, stopped, phase)
+        return ForecastTrial.begin(self._balance(point), point, stopped, phase)
 
     def _record(self, series, row):
         rows = self.history.setdefault(series, [])
@@ -710,25 +759,36 @@ class RoomModel:
             rows.append(row)
             del rows[:-MAX_RECORDS]
 
-    def _balance(self):
+    def _balance(self, point=None):
         # A horizon can be checked between two changes to the measured rates.
+        observations = (
+            self.history.get("solar", [])
+            if point and point.irradiance is not None
+            else []
+        )
         series = tuple(
             self.history.get(k, [])
             for k in (*SERIES, "heating_checks", "cooling_checks")
-        )
+        ) + (observations,)
         if series != self._measured:
-            heating, peaks, cooling, heat_checks, cool_checks = series
+            heating, peaks, cooling, heat_checks, cool_checks, _ = series
             self._validation = {
                 "heating": _validation(heat_checks),
                 "cooling": _validation(cool_checks),
             }
-            self._fit = fit(heating, cooling, peaks, self._validation)
-            self._measured = tuple([row.copy() for row in rows] for rows in series)
-        if self.rest and self.rest.heating_minutes and not self.rest.baseline:
-            return self._fit.after_heat(
-                self.history["peaks"], self.rest.heating_minutes
+            self._fit = fit(
+                heating,
+                cooling,
+                peaks,
+                self._validation,
+                observations=observations,
+                location=self.location,
             )
-        return self._fit
+            self._measured = tuple([row.copy() for row in rows] for rows in series)
+        balance = self._fit.at(point.time, point.irradiance) if point else self._fit
+        if self.rest and self.rest.heating_minutes and not self.rest.baseline:
+            return balance.after_heat(self.history["peaks"], self.rest.heating_minutes)
+        return balance
 
     def _heating_minutes(self, point):
         if self.heating and self.heating.known_start:
@@ -749,7 +809,7 @@ class RoomModel:
         """Raw minutes of heat at the latest feasible start before a deadline."""
         if point.gap <= 0:
             return 0
-        model = self._balance()
+        model = self._balance(point)
         if not model.learned or model.confidence(point.outdoor).level == "low":
             return None
         elapsed = self._elapsed(point)
@@ -769,7 +829,9 @@ class RoomModel:
                     if floor is not None:
                         air = max(air, min(point.air, floor))
                     age = 0
-            return model.warmup(air, point.target, point.outdoor, age, horizon)
+            return model.later(wait).warmup(
+                air, point.target, point.outdoor, age, horizon
+            )
 
         minutes = duration(0)
         if (
@@ -807,6 +869,7 @@ class RoomModel:
             return False
         if active:
             return True
+        # Do not stop a radiator early on the assumption the sun will stay out.
         model = self._balance().after_heat(peaks, self._heating_minutes(point))
         if (
             not point.heating
@@ -886,17 +949,23 @@ class RoomModel:
                 rows[-1] = closed
         if self.rest:
             earlier = self.rest.baseline
-            if observation := self.rest.observe(point):
-                self._record(*observation)
-                changed = True
+            if observation := self.rest.observe(previous, point):
+                series, row = observation
+                if "irradiance" in row:
+                    self._record("solar", row.copy())
+                    del row["irradiance"]
+                    changed = True
+                if series != "cooling" or not self.rest.external_gain:
+                    self._record(series, row)
+                    changed = True
             if not point.heating and self.rest.baseline is not earlier:
-                self.rest.forecast = self._balance()
+                self.rest.forecast = self._balance(point)
         if point.heating:
             self.rest = None
             if not self.heating:
                 self.heating = Heating(
                     point,
-                    self._balance(),
+                    self._balance(point),
                     known_start=previous is not None and previous.heating is False,
                 )
                 if self._restored and rows:
@@ -948,7 +1017,7 @@ class RoomModel:
     def summary(self, *, compact=False):
         rows = self.history["heating"]
         cooling = self.history["cooling"]
-        model = self._balance()
+        model = self._balance(self.previous)
         quality = model.confidence(
             self.previous.outdoor if self.previous else model.reference
         )

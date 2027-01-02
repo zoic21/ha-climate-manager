@@ -12,12 +12,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
+from .conditions import number
 from .config_yaml import MAX_BYTES, export_rule, export_yaml, preview, preview_rule
-from .const import DOMAIN, OUTDOOR, device_key
+from .const import DOMAIN, OUTDOOR, SOLAR, device_key
 from .formats import API_VERSION
 from .learning import SIGNAL, learning_entities
 from .measurements import SINGLE_SENSORS, probes
 from .physics import replay_forecasts
+from .solar import MAX_WATTS
 from .strategy import profile_style
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,10 +62,15 @@ def _can_control(manager, user, room):
 def _can_read_model(manager, user, room):
     if user.is_admin:
         return True
-    outdoor = manager.config.get(OUTDOOR)
-    allowed = user.permissions.check_entity
-    return all(allowed(entity, POLICY_READ) for entity in learning_entities(room)) and (
-        not outdoor or allowed(outdoor, POLICY_READ)
+    entities = (
+        *learning_entities(room),
+        manager.config.get(OUTDOOR),
+        manager.config.get(SOLAR),
+    )
+    return all(
+        user.permissions.check_entity(entity, POLICY_READ)
+        for entity in entities
+        if entity
     )
 
 
@@ -101,8 +108,10 @@ def _panel_state(manager, user, *, live=False):
         key = room["id"]
         card = {field: room[field] for field in ("id", "name", "climate", "strategy")}
         card["can_control"] = _can_control(manager, user, room)
-        if manager.config.get(OUTDOOR) and _can_read_model(manager, user, room):
-            card[OUTDOOR] = manager.config[OUTDOOR]
+        if _can_read_model(manager, user, room):
+            for field in (OUTDOOR, SOLAR):
+                if manager.config.get(field):
+                    card[field] = manager.config[field]
         for field in SINGLE_SENSORS:
             if (sensor := room.get(field)) and allowed(sensor, POLICY_READ):
                 card[field] = sensor
@@ -165,6 +174,9 @@ def register(hass):
         probatio.Required("air"): temperature,
         probatio.Required("target"): temperature,
         probatio.Optional("outdoor"): temperature,
+        probatio.Optional("irradiance"): probatio.All(
+            probatio.Any(int, float), number, probatio.Range(min=0, max=MAX_WATTS)
+        ),
         probatio.Optional("elapsed"): minutes,
         probatio.Optional("stopped"): minutes,
         probatio.Optional("heating_minutes"): probatio.All(
@@ -301,7 +313,8 @@ async def handle(hass, connection, msg):
                 # Take a snapshot before releasing the lock to live observations.
                 history = {
                     name: [row.copy() for row in model.history[name]]
-                    for name in ("heating", "cooling", "peaks")
+                    for name in ("heating", "cooling", "peaks", "solar")
+                    if name in model.history
                 }
             elif action in (
                 "reset_learning",
@@ -337,7 +350,7 @@ async def handle(hass, connection, msg):
                 result = _panel_state(manager, user)
         if action == "forecast":
             result = await hass.async_add_executor_job(
-                replay_forecasts, history, msg["origins"], msg["hours"]
+                replay_forecasts, history, msg["origins"], msg["hours"], model.location
             )
             room = manager.learning.rooms.get(key)
             if (
