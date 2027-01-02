@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.6.0-dev.4
+
+Préversion du 2 janvier 2027 · Comprendre la consigne dans une plage
+
+- Dans **Analyse → Détail de la décision**, ouvrez **Ajustement de la consigne** pour voir l’effet du froid et du soleil, même quand la consigne reste à la cible.
+- Le dépliant indique le bilan sur une heure, la correction déjà appliquée, le seuil de changement et la raison du maintien ou du déplacement de la consigne. Il distingue les délais, les limites et les mesures manquantes.
+- Les nouvelles décisions conservent le détail du calcul dans l’historique. Les anciennes restent consultables avec les informations enregistrées à l’époque.
+- Dans le volet de la pièce, la pastille affiche le nom du profil et la jauge reste sans commentaire quand la consigne correspond à la cible.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les réglages et l’apprentissage sont conservés.
+
 ## 1.6.0-dev.3
 
 Préversion du 2 janvier 2027 · Profil et consigne dans le volet de la pièce
