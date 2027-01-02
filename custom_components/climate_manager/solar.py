@@ -11,6 +11,7 @@ from astral.sun import zenith_and_azimuth
 
 STEP = 5  # Minutes, shared by every room at the same location.
 HORIZON = 240
+MAX_AGE = 15 * 60  # Seconds since the latest irradiance report.
 MIN_WATTS = 100
 MAX_WATTS = 1600
 MAX_GAIN = 1.5  # °C/h

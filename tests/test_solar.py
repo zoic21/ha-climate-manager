@@ -1,7 +1,9 @@
 """Solar gain learned from actual resting windows, with an independent heat balance."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from math import exp, log
+from types import SimpleNamespace
 
 import pytest
 from benchmark_conditions import setup_rooms
@@ -10,7 +12,7 @@ from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 from test_physics import temperature, train
 
-from custom_components.climate_manager import solar
+from custom_components.climate_manager import learning, solar
 from custom_components.climate_manager.const import OUTDOOR, SOLAR
 from custom_components.climate_manager.learning import _irradiance
 from custom_components.climate_manager.physics import replay_forecasts
@@ -107,7 +109,7 @@ def test_weak_inconsistent_or_insufficient_evidence_keeps_original_model():
     assert not solar.learn(
         rows[:3] + [dict(r, rate=1) for r in rows[3:]], LYON, 0.05, None
     )
-    assert not room._balance(Reading(NOW, 20, 22, True, 5)).profile
+    assert not room._balance(Reading(NOW, 20, 22, True, 5)).sunlight
     room.history["cooling"] = room.history["cooling"][-3:]
     assert not room._balance(Reading(NOW, 20, 22, True, 5, irradiance=500)).profile
 
@@ -217,7 +219,9 @@ async def test_configuring_sunlight_backfills_existing_room_once(climate_server)
     assert model.history["heating"] == saved
     assert not manager.learning.backfill
     (row,) = model.history["solar"]
-    assert row["irradiance"] == 460
+    # The meter reports one second before each air reading. Each 15-minute
+    # period ends with one second at the new level, after an 899-second ramp.
+    assert row["irradiance"] == round(460 + (15 / 2) / 900, 2)
     assert row["rate"] == pytest.approx(-0.6)
     assert manager.learning.data()[key][SOLAR] == SENSOR
     await manager.learning.recalculate(key)
@@ -227,3 +231,99 @@ async def test_configuring_sunlight_backfills_existing_room_once(climate_server)
     await manager.learning.replay
     assert "solar" not in model.history
     assert model.history["heating"] == saved
+
+
+def test_solar_outage_keeps_the_same_shaded_fit_in_forecasts_and_control():
+    room = sunny_room()
+    sun = Reading(NOW, 20, 18, False, 5, irradiance=450)
+    room._balance(sun)
+    fit = room._fit
+    missing = Reading(NOW, 20, 18, False, 5)
+    expected = 5 + 15 * exp(-0.05)
+    assert room._balance(missing).coast(20, 5, 60) == pytest.approx(expected)
+    assert room._balance().sun() == 0
+    assert room._fit is fit
+    origin = dict(at=int(NOW * 1000), air=20, target=18, outdoor=5)
+    curves = replay_forecasts(
+        room.history, [origin, dict(origin, irradiance=0)], 1, LYON
+    )
+    assert curves[0] == curves[1]
+    assert curves[0][-1] == pytest.approx(expected, abs=0.0001)
+
+
+@pytest.mark.parametrize("model", [RoomModel, learning._SolarReplay])
+def test_irradiance_between_wall_probe_updates_is_not_ignored(model):
+    room = model(location=LYON)
+    # The wall probe only reports every 15 minutes. A cloud covers the
+    # collector between reports, and identical reports still carry elapsed time.
+    for minute in range(0, 91, 5):
+        reported = START + (minute // 15 * 15) * MINUTE
+        watts = 0 if minute % 15 == 5 else 600
+        room.observe(
+            Reading(
+                START + minute * MINUTE,
+                20,
+                18,
+                False,
+                5,
+                air_time=reported,
+                irradiance=watts,
+            )
+        )
+    assert room.history["solar"][0]["irradiance"] == 400
+
+
+@pytest.mark.asyncio
+async def test_sensor_change_during_initial_history_resumes_pending_rooms(
+    climate_server, monkeypatch
+):
+    hass, entry, _ = climate_server
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], rules=[])
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    await hass.async_block_till_done()
+    observer = manager.learning
+    if observer.replay:
+        await observer.replay
+    started, finish = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def read_day(func, hass, config, specs, models, states, start, end):
+        calls.append(config.get(SOLAR))
+        started.set()
+        await finish.wait()
+
+    monkeypatch.setattr(
+        learning,
+        "get_instance",
+        lambda _: SimpleNamespace(async_add_executor_job=read_day),
+    )
+    observer.backfill[room["id"]] = "all"
+    observer._seed(hass)
+    original = observer.replay
+    await started.wait()
+    try:
+        await manager.replace(manager.revision, {**manager.config, SOLAR: SENSOR})
+        await hass.async_block_till_done()
+    finally:
+        finish.set()
+    await original
+    await hass.async_block_till_done()
+    await observer.replay
+    assert not observer.backfill
+    assert calls == [None] + [SENSOR] * learning.HISTORY_DAYS
+
+
+def test_solar_setup_completes_partial_night_history_without_overwriting_live_data():
+    past = sunny_room()
+    current = RoomModel(location=LYON)
+    live = dict(
+        past.history["cooling"][0], time=past.history["cooling"][0]["time"] + 60
+    )
+    current.history["cooling"] = [live]
+    for _ in range(2):
+        current.merge_solar(past, include_nights=True)
+        assert current.history["cooling"][0] is live
+        assert len(current.history["cooling"]) == 12
+        assert len(current.history["solar"]) == 6
+        assert current._balance().loss == pytest.approx(0.05)

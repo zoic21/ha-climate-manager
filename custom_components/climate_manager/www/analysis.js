@@ -2163,7 +2163,8 @@ export function showAnalysis(panel, room, host, signal, ui) {
       }
     }
   }
-  const ids = [...new Set([decision, room.climate, sensors.temperature, humidity, outside, solar, ...inputs].filter(Boolean))];
+  const chartInputs = new Set([decision, room.climate, sensors.temperature, humidity, ...inputs].filter(Boolean));
+  const ids = [...new Set([...chartInputs, outside, solar].filter(Boolean))];
   const history = new Map(ids.map((id) => [id, new Map()]));
   let readings, target, heating, decisions, step;
   let decisionsDirty = true;
@@ -2674,16 +2675,20 @@ export function showAnalysis(panel, room, host, signal, ui) {
 
   function receive({ states }) {
     if (signal.aborted) return;
+    // Keep weather for a later toggle without redrawing the entire chart on
+    // every irradiance report when forecasts are hidden.
+    let repaint = forecast.active || decisionsDirty;
     for (const [id, rows] of Object.entries(states || {})) {
       const buffer = history.get(id);
       if (!buffer) continue;
+      if (chartInputs.has(id)) repaint = true;
       if (id === decision) decisionsDirty = true;
       for (const row of rows) {
         const t = Math.max(start, Math.floor(row.lu * 1000));
         if (t < end) buffer.set(t, row);
       }
     }
-    if (!redraw)
+    if (repaint && !redraw)
       redraw = requestAnimationFrame(() => {
         redraw = null;
         update();

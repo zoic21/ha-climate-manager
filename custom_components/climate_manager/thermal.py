@@ -427,24 +427,41 @@ class Rest:
     forecast: Balance | None = None
     external_gain: bool = False
     energy: float | None = 0
+    light: tuple[float, float] | None = None
 
-    def observe(self, previous, point):
+    def sample_light(self, stamp, watts):
+        """Integrate changes in sunlight independently of wall probe updates."""
+        if self.baseline is None or self.energy is None:
+            return
+        if watts is None:
+            self.energy = None
+            return
+        if self.light:
+            last, power = self.light
+            if stamp < last:
+                return
+            if stamp - last > solar.MAX_AGE:
+                self.energy = None
+                return
+            self.energy += (stamp - last) * (power + watts) / 2
+        self.light = stamp, watts
+
+    def _begin_window(self, point):
+        self.baseline = point
+        self.energy = 0
+        self.light = None
+        self.sample_light(point.time, point.irradiance)
+
+    def observe(self, point):
         if self.baseline is not None:
-            # Time-weight the light on the same interval as the air probes.
-            dt = point.observed - previous.observed
-            if dt > 0 and self.energy is not None:
-                if previous.irradiance is None or point.irradiance is None:
-                    self.energy = None
-                else:
-                    self.energy += dt * (previous.irradiance + point.irradiance) / 2
+            self.sample_light(point.time, point.irradiance)
             elapsed = point.observed - self.baseline.observed
             if point.heating or elapsed < HOUR:
                 return None
             first = self.baseline
-            self.baseline = point
             self.external_gain = point.air > first.air
-            irradiance = (self.energy or 0) / elapsed
-            self.energy = 0
+            irradiance = (self.energy or 0) / (point.time - first.time)
+            self._begin_window(point)
             row = {
                 "time": point.observed,
                 "rate": (first.air - point.air) * HOUR / elapsed,
@@ -476,7 +493,7 @@ class Rest:
             self.peak = point if point.air > best.air else best
         if not point.heating and elapsed < SETTLING:
             return None
-        self.baseline = point
+        self._begin_window(point)
         # A stop without a subsequent idle reading gives no evidence of zero gain.
         if self.peak is None or elapsed < 10 * MINUTE:
             return None
@@ -657,8 +674,19 @@ class RoomModel:
         self.merge_solar(past)
         self.merge_checks(past, heating_only=heating_only)
 
-    def merge_solar(self, past):
-        rows = self.history.get("solar", [])
+    def merge_solar(self, past, *, include_nights=False):
+        if not past.history.get("solar"):
+            return
+        self._merge_windows("solar", past.history["solar"])
+        if include_nights and self.location:
+            # Even one recent live reading used to block the entire reference.
+            nights = (
+                r for r in past.history["cooling"] if solar.dark(r, self.location)
+            )
+            self._merge_windows("cooling", nights)
+
+    def _merge_windows(self, series, samples):
+        rows = self.history.get(series, [])
         # Recorder cannot replace a live sample or count a shifted window twice.
         cutoff = (
             self.rest.baseline.observed
@@ -667,16 +695,16 @@ class RoomModel:
         )
         extra = [
             r
-            for r in past.history.get("solar", [])
+            for r in samples
             if r["time"] <= cutoff
             and all(
-                r["time"] <= live["time"] - live["hours"] * HOUR
+                r["time"] <= live["time"] - live.get("hours", 1) * HOUR
                 or live["time"] <= r["time"] - r["hours"] * HOUR
                 for live in rows
             )
         ]
         if extra:
-            self.history["solar"] = sorted(rows + extra, key=lambda r: r["time"])[
+            self.history[series] = sorted(rows + extra, key=lambda r: r["time"])[
                 -MAX_RECORDS:
             ]
 
@@ -761,17 +789,14 @@ class RoomModel:
 
     def _balance(self, point=None):
         # A horizon can be checked between two changes to the measured rates.
-        observations = (
-            self.history.get("solar", [])
-            if point and point.irradiance is not None
-            else []
-        )
+        # Irradiance drives the forecast, not the fit. Losing the sensor must
+        # not bring sunny samples back into the shaded cooling reference.
         series = tuple(
             self.history.get(k, [])
-            for k in (*SERIES, "heating_checks", "cooling_checks")
-        ) + (observations,)
+            for k in (*SERIES, "heating_checks", "cooling_checks", "solar")
+        )
         if series != self._measured:
-            heating, peaks, cooling, heat_checks, cool_checks, _ = series
+            heating, peaks, cooling, heat_checks, cool_checks, observations = series
             self._validation = {
                 "heating": _validation(heat_checks),
                 "cooling": _validation(cool_checks),
@@ -791,9 +816,7 @@ class RoomModel:
         return balance
 
     def comfort_offset(self, stamp, base, outdoor, irradiance):
-        # A stale irradiance reading removes the gain, not the learned shaded
-        # reference. Otherwise sunny intervals would suddenly lower the losses.
-        point = Reading(stamp, base, base, False, outdoor, irradiance=irradiance or 0)
+        point = Reading(stamp, base, base, False, outdoor, irradiance=irradiance)
         return self._balance(point).comfort_offset(base, outdoor)
 
     def _heating_minutes(self, point):
@@ -917,6 +940,18 @@ class RoomModel:
         if self.check and point.observed >= self.check[0] and point.air < self.check[1]:
             self.slow_heating = "slow"
 
+    def _observe_rest(self, point):
+        observation = self.rest.observe(point)
+        if not observation:
+            return False
+        series, row = observation
+        if "irradiance" in row:
+            self._record("solar", row.copy())
+            del row["irradiance"]
+        if series != "cooling" or not self.rest.external_gain:
+            self._record(series, row)
+        return True
+
     def observe(self, point):
         """The previous activity owns the interval ending at this reading."""
         previous = self.previous
@@ -955,15 +990,7 @@ class RoomModel:
                 rows[-1] = closed
         if self.rest:
             earlier = self.rest.baseline
-            if observation := self.rest.observe(previous, point):
-                series, row = observation
-                if "irradiance" in row:
-                    self._record("solar", row.copy())
-                    del row["irradiance"]
-                    changed = True
-                if series != "cooling" or not self.rest.external_gain:
-                    self._record(series, row)
-                    changed = True
+            changed |= self._observe_rest(point)
             if not point.heating and self.rest.baseline is not earlier:
                 self.rest.forecast = self._balance(point)
         if point.heating:
@@ -1023,7 +1050,7 @@ class RoomModel:
     def summary(self, *, compact=False):
         rows = self.history["heating"]
         cooling = self.history["cooling"]
-        model = self._balance(self.previous)
+        model = self._balance(None if compact else self.previous)
         quality = model.confidence(
             self.previous.outdoor if self.previous else model.reference
         )

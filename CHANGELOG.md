@@ -1,5 +1,16 @@
 # Climate Manager
 
+## 1.6.0-dev.1
+
+Préversion du 2 janvier 2027 · Soleil et plages de confort
+
+- Dans **Configuration → Apprentissage thermique**, sélectionnez un capteur de **rayonnement solaire** en W/m². Climate Manager relit jusqu’à 14 jours d’historique et apprend séparément l’effet du soleil dans chaque pièce. Cet apport affine les prévisions et l’anticipation de la chauffe.
+- Dans **Pièces → Profils**, essayez **20,5 °C ± 0,5 °C** sur le profil Confort. La consigne peut varier entre 20 et 21 °C selon la température extérieure et les apports solaires appris. Une tolérance à zéro conserve une consigne fixe.
+- Les corrections météo demandent 15 minutes de tendance stable et sont espacées d’au moins 30 minutes. Elles respectent le pas du thermostat. Les commandes manuelles et les changements de profil gardent la priorité.
+- Dans **Analyse → Détail de la décision**, retrouvez la plage du profil et le motif de la correction.
+
+**Depuis la 1.5.0**, redémarrez Home Assistant puis actualisez le panneau. Les profils existants restent fixes. Gardez votre apprentissage et vérifiez que le capteur solaire est enregistré dans l’historique de Home Assistant.
+
 ## 1.5.0
 
 Version stable du 2 janvier 2027

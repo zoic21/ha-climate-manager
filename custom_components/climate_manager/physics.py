@@ -260,9 +260,8 @@ class Balance:
     def at(self, stamp, watts):
         if not self.profile:
             return self
-        return replace(
-            self, sunlight=solar.forecast(self.profile, self.location, stamp, watts)
-        )
+        sunlight = solar.forecast(self.profile, self.location, stamp, watts)
+        return replace(self, sunlight=sunlight) if sunlight != self.sunlight else self
 
     def sun(self, minute=0):
         slot = (self.offset + minute) // solar.STEP
@@ -561,17 +560,12 @@ def replay_forecasts(history, origins, hours, location=None):
     for origin in origins:
         stamp = origin["at"] / 1000
         records = tuple(
-            [row for row in history[name] if row["time"] <= stamp]
-            for name in ("heating", "cooling", "peaks")
+            [row for row in history.get(name, ()) if row["time"] <= stamp]
+            for name in ("heating", "cooling", "peaks", "solar")
         )
-        sunlight = (
-            [r for r in history.get("solar", ()) if r["time"] <= stamp]
-            if "irradiance" in origin
-            else []
-        )
-        if (records, sunlight) != previous:
-            model = fit(*records, observations=sunlight, location=location)
-            previous = records, sunlight
+        if records != previous:
+            model = fit(*records[:3], observations=records[3], location=location)
+            previous = records
         balance = model.at(stamp, origin.get("irradiance"))
         curves.append(
             balance.after_heat(records[2], origin.get("heating_minutes")).projection(

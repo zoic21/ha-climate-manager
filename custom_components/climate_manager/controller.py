@@ -166,6 +166,9 @@ class Controller:
         self._next_send = previous._next_send
         for key in kept:
             planner, old = self.planners[key], previous.planners[key]
+            # The planner checks the active profile and its limits on every
+            # decision. An unrelated edit must not interrupt a weather hold.
+            planner.adaptive = old.adaptive
             # Editing disabled rules must not restart a minimum duration.
             if (
                 planner.shared == old.shared
@@ -179,7 +182,6 @@ class Controller:
                     - {"name", "manual_duration", "rules", "profiles"}
                 )
             ):
-                planner.adaptive = old.adaptive
                 planner.local.hold = old.local.hold
                 planner.common.hold = old.common.hold
                 planner.last_stop = old.last_stop

@@ -24,6 +24,10 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. L’adresse des scripts du panneau change avec la version de l’intégration ou le contenu de l’un des scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
+### Tester la 1.6.0-dev.1
+
+Depuis la 1.5.0, les profils et l’apprentissage existants sont conservés. Après le redémarrage, choisissez le capteur de rayonnement solaire dans **Configuration → Apprentissage thermique**. Pour adapter la consigne d’un profil, modifiez sa [tolérance](#adapter-un-profil-au-froid-et-au-soleil). Les deux options sont indépendantes.
+
 ### Passer à la version 1.5.0
 
 **Depuis la 1.3.0 ou une préversion 1.4.0 ou 1.5.0**, installez directement la 1.5.0. Au premier démarrage du nouveau modèle thermique, Climate Manager complète les mesures existantes avec les données disponibles dans l’historique de Home Assistant, sur 14 jours au maximum. Conservez l’apprentissage de vos pièces.
@@ -407,7 +411,7 @@ Chaque cycle fournit **une vitesse par tranche**, calculée sur son temps cumul�
 
 Pour chaque pièce, le modèle compare les périodes ensoleillées sans chauffage au refroidissement nocturne. Il laisse passer 30 minutes après l’arrêt puis observe au moins une heure. Même une pièce qui refroidit peut profiter du soleil si elle perd moins de chaleur que prévu. La position du soleil est calculée à partir des coordonnées de Home Assistant. Pour une même direction, la correction demande au moins cinq observations cohérentes sur trois jours distincts et une estimation fiable du refroidissement.
 
-Dans **Analyse → Apprentissage thermique → Chauffe**, la ligne **Apport solaire estimé** apparaît quand la correction est active. Elle intervient dans les prévisions et l’anticipation de la chauffe. Le calcul part du dernier rayonnement connu depuis 15 minutes au plus. Il tient compte de la course du soleil sur quatre heures au maximum et ne prévoit pas les passages nuageux. Sans mesure récente ou sans apprentissage suffisant, le calcul habituel s’applique. L’arrêt anticipé reste indépendant du soleil.
+Dans **Analyse → Apprentissage thermique → Chauffe**, la ligne **Apport solaire estimé** apparaît quand la correction est active. Elle intervient dans les prévisions et l’anticipation de la chauffe. Le calcul part du dernier rayonnement connu depuis 15 minutes au plus. Il tient compte de la course du soleil sur quatre heures au maximum et ne prévoit pas les passages nuageux. Sans mesure récente, le moteur conserve les pertes apprises à l’ombre et cesse d’ajouter de la chaleur solaire. Sans apprentissage suffisant, il conserve son calcul habituel. L’arrêt anticipé reste indépendant du rayonnement instantané.
 
 **Maintien en température.** Si le thermostat chauffe toujours à consigne fixe, Climate Manager vérifie que tous les relevés restent à 0,2 °C ou moins de la cible pendant au moins 30 minutes. L’écart entre le minimum et le maximum doit rester inférieur ou égal à 0,1 °C. Une fois le maintien confirmé, le calcul retire la durée et les variations du plateau depuis son début. Par exemple, pour une consigne de 19 °C, une montée de 18,6 à 18,9 °C en 15 minutes conserve sa vitesse de **1,2 °C/h**, même si la pièce reste ensuite à 18,9 °C pendant deux heures.
 

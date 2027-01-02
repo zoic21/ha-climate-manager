@@ -27,7 +27,7 @@ from .const import DOMAIN, OUTDOOR, SOLAR, device_key
 from .measurements import degrees as _degrees
 from .measurements import measure, probes
 from .preheat import Comfort
-from .solar import MAX_WATTS
+from .solar import MAX_AGE, MAX_WATTS
 from .thermal import (
     HOUR,
     MATCH_TOLERANCE,
@@ -35,6 +35,7 @@ from .thermal import (
     MAX_RECORDS,
     MINUTE,
     Reading,
+    Rest,
     RoomModel,
 )
 
@@ -61,18 +62,30 @@ def _sensor(get, entity):
     )
 
 
-def _irradiance(get, entity, stamp, live):
-    state = get(entity) if entity else None
+def _watts(state):
     if not state or state.attributes.get("unit_of_measurement") != "W/m²":
-        return None
-    updated = state.last_reported if live else state.last_updated
-    if not 0 <= stamp - updated.timestamp() <= 15 * MINUTE:
         return None
     try:
         watts = number(state.state)
     except ValueError:
         return None
     return watts if 0 <= watts <= MAX_WATTS else None
+
+
+def _irradiance(get, entity, stamp, live):
+    state = get(entity) if entity else None
+    if state:
+        updated = state.last_reported if live else state.last_updated
+        if 0 <= stamp - updated.timestamp() <= MAX_AGE:
+            return _watts(state)
+    return None
+
+
+def _sample_light(models, state, stamp):
+    watts = _watts(state)
+    for model in models.values():
+        if model.rest:
+            model.rest.sample_light(stamp, watts)
 
 
 def _identity(room):
@@ -266,6 +279,18 @@ def _overlap(first, second):
         first["time"] > _cooling_start(second) + 1
         and second["time"] > _cooling_start(first) + 1
     )
+
+
+class _SolarReplay(RoomModel):
+    """Only idle windows are needed when enabling a solar sensor."""
+
+    def observe(self, point):
+        if point.heating is not False:
+            return self.interrupt()
+        if not self.previous or not point.follows(self.previous):
+            self.rest = Rest(point, None)
+        self.previous = point
+        return self._observe_rest(point)
 
 
 class _ThermalReplay(RoomModel):
@@ -539,6 +564,8 @@ def _replay_day(hass, config, specs, models, states, start, end):
     )
     for state in merge(*history.values(), key=lambda s: s.last_updated):
         states[state.entity_id] = state
+        if state.entity_id == config.get(SOLAR):
+            _sample_light(models, state, state.last_updated.timestamp())
         for key in watched.get(state.entity_id, ()):
             if key not in models:
                 continue
@@ -665,12 +692,15 @@ class Learning:
         return self.replay
 
     async def _backfill(self, specs, originals, config, scopes):
-        models = {
-            k: _ThermalReplay(originals[k])
-            if scopes[k] in ("recalculate", "upgrade")
-            else RoomModel(location=originals[k].location)
-            for k in specs
-        }
+        models = {}
+        for key in specs:
+            current = originals[key]
+            if scopes[key] in ("recalculate", "upgrade"):
+                models[key] = _ThermalReplay(current)
+            elif scopes[key] == "solar":
+                models[key] = _SolarReplay(location=current.location)
+            else:
+                models[key] = RoomModel(location=current.location)
         states = {}
         results = {}
         try:
@@ -689,17 +719,15 @@ class Learning:
                     start,
                     start + timedelta(days=1),
                 )
+                if self.config.get(SOLAR) != config.get(SOLAR):
+                    # A queued replay will use the new sensor for every day.
+                    return results
             for key, model in models.items():
                 current = self.models.get(key)
                 if current is not originals[key]:
                     continue
-                if self.config.get(SOLAR) != config.get(SOLAR):
-                    continue
                 if scopes[key] == "solar":
-                    current.merge_solar(model)
-                    # A new room may have no night observations to use as a baseline.
-                    if not current.history["cooling"] and model.history.get("solar"):
-                        current.history["cooling"] = model.history["cooling"]
+                    current.merge_solar(model, include_nights=True)
                 elif isinstance(model, _ThermalReplay):
                     # apply replaces whole series. Keep the original lists in
                     # case one room fails between heating and cooling.
@@ -737,6 +765,7 @@ class Learning:
         models = {}
         comfort = {}
         sensor = config.get(SOLAR)
+        changed_sensor = self.config is not None and sensor != self.config.get(SOLAR)
         location = (
             (self.hass.config.latitude, self.hass.config.longitude) if sensor else None
         )
@@ -796,12 +825,17 @@ class Learning:
         for key in self.backfill.keys() - rooms.keys():
             del self.backfill[key]
         if watched:
+            if sensor:
+                watched[sensor] = set()
 
             @callback
             def change(event):
                 entity = event.data["entity_id"]
                 state = event.data["new_state"]
                 keys = watched[entity]
+                if entity == sensor:
+                    _sample_light(self.models, state, event.time_fired_timestamp)
+                    return
                 # Do not lose brief openings when several events are coalesced.
                 reason = None
                 if entity.startswith("binary_sensor."):
@@ -823,7 +857,7 @@ class Learning:
             self.watch = async_track_state_change_event(self.hass, set(watched), change)
         if stored is None:
             self.changed()
-            if "solar" in self.backfill.values():
+            if self.backfill and (changed_sensor or "solar" in self.backfill.values()):
                 # A save can arrive while a different sensor is still replaying.
                 if self.replay and not self.replay.done():
                     self.replay.add_done_callback(self._seed)

@@ -457,6 +457,17 @@ async def test_comfort_range_and_live_correction(house, monkeypatch):
     attrs = hass.states.get(SOURCE).attributes
     assert (attrs["base_target"], attrs["target"], attrs["tolerance"]) == (21, 21.5, 1)
     assert (attrs["correction"], attrs["correction_reason"]) == (0.5, "Froid extérieur")
+    # Editing tomorrow's night profile must not undo today's comfort adjustment.
+    hass.states.async_set(
+        "climate.bureau", "heat", dict(device.attributes, temperature=21.5)
+    )
+    await hass.async_block_till_done()
+    cfg = deepcopy(manager.config)
+    cfg["rooms"][0]["profiles"]["night"]["temperature"] = 17.5
+    await manager.replace(manager.revision, cfg)
+    await hass.async_block_till_done()
+    assert hass.states.get(SOURCE).attributes["target"] == 21.5
+    assert len(orders) == 2
     await call(TEMP, "set_value", value=20.5)
     assert orders[-1] == ("climate.bureau", 20.5)
     assert hass.states.get(SOURCE).attributes["correction"] == 0

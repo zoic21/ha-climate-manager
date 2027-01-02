@@ -121,6 +121,8 @@ async def test_schedule_draft(climate_server, monkeypatch, engine, width):
         ):
             await open_slot("08:20 – 08:40")
             await link.nth(side).click()
+            # Ensure the neighbour is linked before moving into a free interval.
+            await expect(summary).to_have_count(2)
             await drawer.get_by_role("textbox", name="Début").fill(start)
             await drawer.get_by_role("textbox", name="Fin").fill(end)
             await close.click()
