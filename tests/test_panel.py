@@ -585,6 +585,15 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
         await expect(detail.locator(".profile-label ha-icon")).to_have_js_property(
             "icon", "mdi:laptop"
         )
+        await expect(detail.locator(".comfort .profile-label")).to_have_text(
+            "Travail à domicile · Adaptatif"
+        )
+        assert (
+            await detail.locator(".comfort .profile-label").evaluate(
+                "n=>n.style.getPropertyValue('--accent')"
+            )
+            == "#9740bc"
+        )
         await browser.close()
 
 

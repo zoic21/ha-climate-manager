@@ -1005,7 +1005,6 @@ ha-card.compact{container:tile / inline-size;display:grid;grid-template-columns:
 .comfort{background:var(--climate-soft);border-radius:16px;padding:0 14px 12px}
 .comfort .source{grid-template-columns:auto 1fr;gap:4px}
 .comfort .source-text{display:grid;gap:0;justify-content:start;padding-block:6px}
-.comfort .source strong{font-size:16px;color:var(--primary-color)}
 .comfort .next{font-size:13px}
 .comfort .edit-comfort{right:4px}
 .comfort-gauge{color:var(--secondary-text-color);font-variant-numeric:tabular-nums}
@@ -2661,9 +2660,8 @@ class ClimateManagerPanel extends HTMLElement {
     const hint = suspended ? "Planning en pause" : !when ? "Aucun changement prévu"
       : (followsPlan ? "Jusqu’à " : "Planning · ") + at;
     const adaptive = !suspended && s.tolerance > 0 && Number.isFinite(s.base_target) && Number.isFinite(setpoint);
-    const heading = adaptive
-      ? el("strong", "", name === "Confort" ? "Confort adaptatif" : name + " · Adaptatif")
-      : profileLabel(caption, s.manual ? manualTheme : profileTheme(name, s.profile_style));
+    const label = !adaptive ? caption : name === "Confort" ? "Confort adaptatif" : name + " · Adaptatif";
+    const heading = profileLabel(label, s.manual ? manualTheme : profileTheme(name, s.profile_style));
     let subtitle = hint;
     if (adaptive) {
       const origin = followsPlan ? null : s.rule || sources[s.source];
