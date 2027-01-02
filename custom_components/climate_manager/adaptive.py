@@ -1,6 +1,7 @@
 """Translate a sustained weather correction into occasional valve setpoint changes."""
 
 from dataclasses import dataclass, replace
+from math import ceil
 
 from .conditions import number
 from .strategy import aligned
@@ -21,6 +22,7 @@ class AdaptiveTarget:
     direction: int = 0
     since: float = 0
     hold_until: float = 0
+    trace: dict | None = None
 
     def apply(self, decision, room, device, floor, stamp, estimate):
         base = self.base
@@ -33,14 +35,17 @@ class AdaptiveTarget:
             if unit is not None:
                 unit = number(unit)
                 if not aligned(base - low, unit):
+                    self.trace = {"reason": "limits"}
                     return decision
             # Use the smallest increment shared by profiles and the valve.
             step = 0.5
             while unit is not None and step <= tolerance and not aligned(step, unit):
                 step += 0.5
             if step > tolerance or not low <= base <= high:
+                self.trace = {"reason": "limits"}
                 return decision
         except ValueError, OverflowError:
+            self.trace = {"reason": "limits"}
             return decision
 
         lower = max(low, base - tolerance, floor)
@@ -50,24 +55,66 @@ class AdaptiveTarget:
             self.offset = 0
             self.direction = 0
             self.hold_until = stamp + HOLD
+            self.trace = {"reason": "reset"}
 
         if stamp >= self.next_sample:
             if stamp > self.next_sample + SAMPLE:
                 self.direction = 0
             self.next_sample = stamp + SAMPLE
-            gap = round(estimate(room, stamp, base) - self.offset, 6)
+            weather = estimate(room, stamp, base)
+            previous = self.offset
+            gap = round(weather.offset - previous, 6)
+            threshold = step / 2 + MARGIN
             direction = 0
-            if abs(gap) >= step / 2 + MARGIN:
+            reason = "below"
+            if abs(gap) >= threshold:
                 direction = 1 if gap > 0 else -1
             candidate = base + self.offset + direction * step
             if not lower <= candidate <= upper:
+                if not base - tolerance <= candidate <= base + tolerance:
+                    reason = "range"
+                elif candidate < floor:
+                    reason = "floor"
+                else:
+                    reason = "valve"
                 direction = 0
             if direction != self.direction:
                 self.direction, self.since = direction, stamp
-            if direction and stamp >= max(self.since + CONFIRM, self.hold_until):
-                self.offset = candidate - base
-                self.hold_until = stamp + HOLD
-                self.direction = 0
+            due = max(self.since + CONFIRM, self.hold_until)
+            if direction:
+                if stamp >= due:
+                    self.offset = candidate - base
+                    self.hold_until = stamp + HOLD
+                    self.direction = 0
+                    reason = "applied"
+                else:
+                    reason = "hold" if due == self.hold_until else "confirm"
+
+            # Keep the actual comparison, including the offset BEFORE the step.
+            # Round only the recorded copy. Avoid spurious events from tiny changes
+            # but keep both sides of the threshold distinguishable.
+            digits = 6 if abs(gap) < threshold <= round(abs(gap), 2) else 2
+            self.trace = {
+                "cold": round(weather.cold, digits),
+                "solar": round(weather.solar, digits),
+                "net": round(weather.offset, digits),
+                "previous": previous,
+                "gap": round(gap, digits),
+                "step": step,
+                "threshold": threshold,
+                "reason": reason,
+            }
+            if weather.cold_status:
+                self.trace["cold_status"] = weather.cold_status
+            if weather.solar_status:
+                self.trace["solar_status"] = weather.solar_status
+            if self.direction:
+                self.trace["wait_minutes"] = ceil((due - stamp) / 60)
+                self.trace["delay_minutes"] = (
+                    HOLD if reason == "hold" else CONFIRM
+                ) // 60
+        elif self.trace and self.trace["reason"] == "limits":
+            self.trace = {"reason": "waiting"}
 
         if not self.offset:
             return decision

@@ -565,6 +565,16 @@ const css = `
 .inspection .other-rules summary{display:flex;align-items:center;justify-content:space-between;list-style:none;--mdc-icon-size:18px;cursor:pointer;padding:15px 10px;color:var(--secondary-text-color)}
 .inspection .other-rules summary::-webkit-details-marker{display:none}
 .inspection .other-rules[open] summary ha-icon{transform:rotate(180deg)}
+.inspection .adjustment summary{color:var(--primary-color);font-weight:500;gap:6px}
+.adjustment-body{padding:10px 12px 12px;margin:0 0 12px;border-radius:14px;background:var(--secondary-background-color);overflow-wrap:anywhere}
+.adjustment-row{display:flex;align-items:center;gap:7px;padding:6px 0;font-variant-numeric:tabular-nums}
+.adjustment-row ha-icon{--mdc-icon-size:18px;color:var(--primary-color);flex:none}
+.adjustment-row:first-child ha-icon{color:var(--blue-color,#2196f3)}
+.adjustment-row strong{font-weight:500;white-space:nowrap;margin-inline-start:auto}
+.adjustment-total{border-top:1px solid var(--divider-color);margin-top:5px;padding-top:10px;font-weight:600}
+.adjustment-body .muted{margin:3px 0 0;font-size:13px;line-height:1.4}
+.adjustment-result{padding:10px 12px;margin-top:8px;border-radius:10px;background:var(--climate-soft)}
+.adjustment-result strong{color:var(--primary-color)}
 @media(hover:hover){
  .heat-view .peak:hover{box-shadow:inset 0 0 0 1px var(--climate-heat)}
  .learning-total:hover{color:var(--primary-color)}
@@ -2072,6 +2082,59 @@ function renderChecks(context, title, items, codes, slot, variant) {
   if (other.childElementCount > 1) context.other.push(other);
 }
 
+// Read the decision as it was recorded. Today's weather and profile can differ.
+function adjustmentDetail({ el, icon, note, temp }, s) {
+  const trace = s.analysis?.adjustment;
+  const body = el("div", "adjustment-body");
+  const fold = el("details", "other-rules adjustment",
+    el("summary", "", "Ajustement de la consigne", icon("mdi:chevron-down")), body);
+  if (!trace) {
+    body.append(note("Le détail du calcul n’a pas été enregistré pour cette décision."));
+    return fold;
+  }
+  const { reason, cold, solar, net, step, threshold, previous, gap, wait_minutes: wait, delay_minutes: delay } = trace;
+  const skipped = {
+    lead: "L’anticipation du planning est prioritaire sur l’ajustement météo.",
+    minimum: "Ce profil fixe un minimum hors créneau. La météo ne le modifie pas.",
+    limits: "Le pas ou les limites de la vanne ne permettent pas d’ajuster cette consigne.",
+    reset: "La correction précédente ne respecte plus les limites autorisées.",
+    waiting: "En attente du prochain calcul météo.",
+  };
+  if (skipped[reason] || !Number.isFinite(net)) {
+    body.append(note(skipped[reason] || "Détail du calcul indisponible."));
+    return fold;
+  }
+  const signed = n => (n > 0 ? "+" : n < 0 ? "−" : "") +
+    Math.abs(n).toLocaleString("fr-FR", { maximumFractionDigits: 6 }) + " °C";
+  const unavailable = { missing: "Mesure indisponible", learning: "Apprentissage insuffisant",
+    loading: "Historique en cours de chargement" };
+  const line = (label, value, glyph, status, hint) => el("div", "adjustment-row",
+    glyph ? icon(glyph) : null, el("div", "spacer", label, hint ? note(unavailable[status] || hint) : null),
+    el("strong", "", status ? "—" : signed(value)));
+  const approx = Math.abs(cold - solar - net) > 0.000001 ? "≈ " : "";
+  body.append(
+    line("Froid extérieur", cold, "mdi:snowflake", trace.cold_status, "Pertes en plus par rapport à 10 °C dehors"),
+    line("Apport solaire", -solar, "mdi:weather-sunny", trace.solar_status, "Chaleur apportée sans chauffage"),
+    el("div", "adjustment-row adjustment-total", "Bilan sur 1 h", el("strong", "", approx + signed(net))),
+  );
+  if (previous) body.append(line("Correction précédente", previous), line("Écart à compenser", gap));
+  body.append(el("div", "adjustment-row", "Seuil pour un pas de " + temp(step), el("strong", "", temp(threshold))));
+  const explanation = {
+    below: trace.cold_status && trace.solar_status ? "Aucune estimation météo exploitable."
+      : "L’écart reste inférieur au seuil de changement.",
+    confirm: "La tendance doit durer " + delay + " min. Encore " + wait + " min de confirmation.",
+    hold: "Les changements sont espacés de " + delay + " min. Encore " + wait + " min d’attente.",
+    range: "Un cran de plus sortirait de la plage du profil.",
+    floor: "Une règle impose une température minimale.",
+    valve: "La vanne ne peut pas aller plus loin.",
+    applied: "Tendance confirmée. La consigne " + (gap > 0 ? "monte" : "baisse") + " de " + temp(step).replace(" ", " ") + ".",
+  };
+  body.append(el("div", "adjustment-result",
+    el("strong", "", (reason === "applied" ? "Nouvelle consigne" : "Consigne maintenue") + " à " + temp(s.target)),
+    note(explanation[reason])));
+  return fold;
+}
+
 export function showAnalysis(panel, room, host, signal, ui) {
   if (!room) return showHeating(panel, host, signal, ui);
   const {
@@ -2661,6 +2724,9 @@ export function showAnalysis(panel, room, host, signal, ui) {
         el("div", "spacer", "Consigne du profil · " + temp(s.base_target),
           note("Plage de " + temp(s.base_target - s.tolerance) + " à " + temp(s.base_target + s.tolerance)),
           s.correction && s.correction_reason ? adjustment() : null)));
+      const fold = adjustmentDetail(ui, s);
+      fold.open = !!content.querySelector(".adjustment[open]");
+      checks.push(fold);
     }
     content.replaceChildren(result, ...checks, ...statusNotes(s));
     const count = other.reduce((n, group) => n + group.querySelectorAll(".rule-button").length, 0);

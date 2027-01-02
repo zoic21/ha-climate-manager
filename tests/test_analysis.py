@@ -898,6 +898,102 @@ async def test_analysis_layout(climate_server, monkeypatch, tmp_path, engine, si
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1380), ("webkit", 390)])
+async def test_adjustment_history(climate_server, monkeypatch, tmp_path, engine, width):
+    """Compare successive weather decisions in Recorder with today's fixed profile."""
+    from custom_components.climate_manager.adaptive import AdaptiveTarget
+    from custom_components.climate_manager.physics import ComfortEstimate
+    from custom_components.climate_manager.strategy import Heating
+
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    room = dict(setup_rooms(hass)[0], name="Séjour", rules=[])
+    await manager.replace(0, {**manager.config, "rooms": [room]})
+    await hass.async_block_till_done()
+    sensor = manager.snapshot()["analysis"][room["id"]]["sensor"]
+    attrs = hass.states.get(sensor).attributes
+    start = dt_util.start_of_local_day() - timedelta(days=1)
+    adaptive = AdaptiveTarget("home", 20.5, 0.5)
+    decision = Heating().decide({}, "schedule", "home", 20.5, None, None)
+    for minute in range(0, 40, 5):
+        stamp = (start + timedelta(hours=12, minutes=minute)).timestamp()
+        weather = ComfortEstimate(0.48, 0.12 if minute >= 15 else 0.3)
+        if minute == 5:
+            weather = ComfortEstimate(cold_status="missing", solar_status="learning")
+        if minute == 35:
+            weather = ComfortEstimate(0.25, 0.15)
+        result = adaptive.apply(
+            decision, room, None, 10, stamp, lambda *_, value=weather: value
+        )
+        recorded = dict(attrs, profile_name="Confort", tolerance=0.5, pending=False)
+        result.publish(recorded)
+        recorded["actual"] = recorded["target"]
+        recorded["analysis"] = dict(
+            attrs["analysis"], slot="home", planned=20.5, planned_name="Confort"
+        )
+        if minute:
+            recorded["analysis"]["adjustment"] = adaptive.trace
+        hass.states.async_set(sensor, "schedule", recorded, timestamp=stamp)
+    await hass.async_block_till_done()
+    await get_instance(hass).async_block_till_done()
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 844},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            color_scheme="dark" if width < 600 else "light",
+            service_workers="block",
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.clock.set_fixed_time(start + timedelta(hours=13))
+        panel = await open_panel(page, hass, url, path="/analysis/room_0")
+        await panel.get_by_role("button", name="Détail de la décision").click()
+        fold = panel.locator(".decision-content .adjustment")
+        await expect(fold.locator("summary")).to_have_text("Ajustement de la consigne")
+        await expect(fold.locator(".adjustment-body")).to_be_hidden()
+        await fold.locator("summary").click()
+        await expect(fold).to_contain_text("Encore 25 min")
+        await expect(fold.locator(".adjustment-row strong")).to_have_text(
+            ["+0,25 °C", "−0,15 °C", "+0,1 °C", "+0,5 °C", "−0,4 °C", "0,35 °C"]
+        )
+        await page.screenshot(path=tmp_path / "hold.png", animations="disabled")
+        back = panel.get_by_role("button", name="Décision précédente")
+        await back.click()
+        await expect(fold.locator(".adjustment-result")).to_contain_text("21 °C")
+        await expect(fold).to_contain_text("monte de 0,5 °C")
+        await page.screenshot(path=tmp_path / "applied.png", animations="disabled")
+        for remaining in (5, 10, 15):
+            await back.click()
+            await expect(fold.locator(".adjustment-result")).to_contain_text(
+                f"Encore {remaining} min"
+            )
+        await back.click()
+        await expect(fold.locator(".adjustment-body")).to_be_visible()
+        await expect(fold.locator(".adjustment-row strong")).to_have_text(
+            ["+0,48 °C", "−0,3 °C", "+0,18 °C", "0,35 °C"]
+        )
+        await expect(fold).to_contain_text("Consigne maintenue à 20,5 °C")
+        await expect(fold).to_contain_text("inférieur au seuil")
+        assert await fold.evaluate("d => d.scrollWidth <= d.clientWidth + 1")
+        await page.screenshot(path=tmp_path / "unchanged.png", animations="disabled")
+        await back.click()
+        await expect(fold).to_contain_text("Mesure indisponible")
+        await expect(fold).to_contain_text("Apprentissage insuffisant")
+        await back.click()
+        await expect(fold).to_contain_text("n’a pas été enregistré")
+        await expect(fold.locator(".adjustment-row")).to_have_count(0)
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
 async def test_forecast_overlay(climate_server, monkeypatch, tmp_path, engine, width):
     """Same nine hours of Recorder data, different forecast origins."""

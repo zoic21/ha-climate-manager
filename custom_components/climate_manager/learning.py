@@ -26,6 +26,7 @@ from .conditions import MISSING, number
 from .const import DOMAIN, OUTDOOR, SOLAR, device_key
 from .measurements import degrees as _degrees
 from .measurements import measure, probes
+from .physics import ComfortEstimate
 from .preheat import Comfort
 from .solar import MAX_AGE, MAX_WATTS
 from .thermal import (
@@ -883,14 +884,14 @@ class Learning:
         self.outdoor_mean = entity, stamp, value
         return value
 
-    def comfort_offset(self, room, stamp, base):
+    def comfort_estimate(self, room, stamp, base):
         key = room["id"]
         if key in self.loading:
-            return 0
+            return ComfortEstimate(cold_status="loading", solar_status="loading")
         watts = _irradiance(
             self.hass.states.get, self.manager.config.get(SOLAR), stamp, True
         )
-        return self.models[key].comfort_offset(
+        return self.models[key].comfort_estimate(
             stamp, base, self._comfort_outdoor(stamp), watts
         )
 

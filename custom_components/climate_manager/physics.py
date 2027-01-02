@@ -234,6 +234,20 @@ def _residual(peaks):
 
 
 @dataclass(frozen=True, slots=True)
+class ComfortEstimate:
+    """One hour of extra cooling and solar gain, before valve constraints."""
+
+    cold: float = 0
+    solar: float = 0
+    cold_status: str | None = None
+    solar_status: str | None = None
+
+    @property
+    def offset(self):
+        return self.cold - self.solar
+
+
+@dataclass(frozen=True, slots=True)
 class Balance:
     """Fitted at the median outdoor temperature. Without context use net measurements."""
 
@@ -299,17 +313,25 @@ class Balance:
         delta = max(-10, min(10, outdoor - self.reference))
         return self.power + self.slope * delta, self.loss
 
-    def comfort_offset(self, base, outdoor):
+    def comfort_estimate(self, base, outdoor, irradiance):
         """One hour of extra cooling relative to mild weather, less solar gain."""
-        cold = 0
-        if outdoor is not None and self.loss and self.cooling_quality.level != "low":
+        cold = gain = 0
+        cold_status = solar_status = None
+        if outdoor is None:
+            cold_status = "missing"
+        elif not self.loss or self.cooling_quality.level == "low":
+            cold_status = "learning"
+        else:
             cold = max(0, 10 - outdoor) * -expm1(-self.loss)
-        if not self.sunlight:
-            return cold
-        # Compare the same unheated room with and without sunlight. The loss
-        # and residual terms cancel, leaving only the projected contribution.
-        shade = self._passive(base, outdoor, 60, None)
-        return cold - (self.coast(base, outdoor, 60) - shade)
+        if irradiance is None:
+            solar_status = "missing"
+        elif irradiance and not self.profile:
+            solar_status = "learning"
+        elif self.sunlight:
+            # Compare the same unheated room with and without sunlight.
+            shade = self._passive(base, outdoor, 60, None)
+            gain = self.coast(base, outdoor, 60) - shade
+        return ComfortEstimate(cold, gain, cold_status, solar_status)
 
     def rates(self, air, outdoor):
         """Instantaneous rates at full output. Never deduct losses from a net fit."""

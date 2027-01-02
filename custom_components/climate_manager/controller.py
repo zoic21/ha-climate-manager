@@ -511,7 +511,7 @@ class Controller:
                 self.forced.get(key),
                 learning.plan_start if learning else None,
                 learning.plan_stop if learning else None,
-                learning.comfort_offset if learning else None,
+                learning.comfort_estimate if learning else None,
             )
             climate = planner.room["climate"]
             device = state(climate)
@@ -723,6 +723,13 @@ class Controller:
         # A forced profile can mask changes to the underlying schedule.
         # Publish both snapshots together, even across a slow journal write.
         analysis = planner.explain()
+        if "tolerance" in status:
+            if status["source"] in ("preheat", "prestop", "return"):
+                analysis["adjustment"] = {"reason": "lead"}
+            elif planner.adaptive:
+                analysis["adjustment"] = planner.adaptive.trace
+            else:
+                analysis["adjustment"] = {"reason": "minimum"}
         if self.status.get(key) != status or self.analysis.get(key) != analysis:
             self.analysis[key] = analysis
             self.status[key] = status

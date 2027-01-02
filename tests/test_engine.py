@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.climate_manager.engine import Planner, Week
+from custom_components.climate_manager.physics import ComfortEstimate
 from custom_components.climate_manager.validation import validate
 
 MONDAY = datetime(2026, 12, 21, 7, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -835,7 +836,7 @@ async def test_weather_changes_respect_rules_and_manual_reference(
 
     def sunny(room, stamp, base):
         samples.append(stamp)
-        return -1
+        return ComfortEstimate(solar=1)
 
     def evaluate(minute, forced=None):
         return planner.evaluate(
@@ -873,7 +874,7 @@ async def test_weather_never_adjusts_fixed_setpoints_or_creates_a_scheduled_rise
             MONDAY + timedelta(minutes=minute),
             conditions_hass.states.get,
             predict=unexpected,
-            adapt=lambda *_: -1,
+            adapt=lambda *_: ComfortEstimate(solar=1),
         )
     assert status["target"] == 20
     status, _, _ = planner.evaluate(

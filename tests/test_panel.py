@@ -20,6 +20,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from playwright.async_api import async_playwright, expect
 
+from custom_components.climate_manager.physics import ComfortEstimate
+
 
 async def open_panel(page, hass, url, *, group="system-admin", path=""):
     # Home Assistant automatically makes the first user the owner.
@@ -842,8 +844,12 @@ async def test_room_profile(climate_server, monkeypatch, tmp_path, engine, width
     monkeypatch.setattr(controller, "dt_util", clock)
     monkeypatch.setattr(
         manager.learning,
-        "comfort_offset",
-        lambda r, *_: 0.6 if r["id"] == "room_0" else -0.6,
+        "comfort_estimate",
+        lambda r, *_: (
+            ComfortEstimate(cold=0.6)
+            if r["id"] == "room_0"
+            else ComfortEstimate(solar=0.6)
+        ),
     )
     for i, room in enumerate(rooms):
         room.update(name=["Séjour", "Bureau"][i], rules=[])

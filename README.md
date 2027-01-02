@@ -24,7 +24,7 @@ Pour essayer une branche de développement, télécharger le code de cette branc
 
 Redémarrer Home Assistant, puis rouvrir **Climate Manager**. L’adresse des scripts du panneau change avec la version de l’intégration ou le contenu de l’un des scripts. Ce mécanisme fonctionne aussi avec la branche `main`. Si un onglet est resté ouvert pendant le redémarrage, actualiser la page pour récupérer la nouvelle déclaration du panneau.
 
-### Tester la 1.6.0-dev.2
+### Tester la 1.6.0-dev.4
 
 Depuis la 1.5.0, les profils et l’apprentissage existants sont conservés. Après le redémarrage, choisissez le capteur de rayonnement solaire dans **Configuration → Apprentissage thermique**. Pour adapter la consigne d’un profil, modifiez sa [tolérance](#adapter-un-profil-au-froid-et-au-soleil). Les deux options sont indépendantes.
 
@@ -194,7 +194,9 @@ Depuis **Vue d’ensemble**, toucher le nom de la pièce. Sous la consigne, touc
 
 Pour modifier la plage, ouvrir la configuration des profils depuis **Pièces**, accessible aussi par la roue dentée du volet en Auto comme en Manuel. Régler **Tolérance ±**, fermer le profil et toucher **Enregistrer**. Cette modification concerne tous les créneaux et toutes les règles qui utilisent ce profil dans la pièce.
 
-**Analyse → Détail de la décision** indique la plage et le motif d’une correction. Ces bornes limitent la consigne envoyée à la vanne. Le soleil peut encore faire monter la température réelle au-dessus de la plage.
+Dans **Analyse**, choisir la pièce puis ouvrir **Détail de la décision → Ajustement de la consigne**. Le dépliant montre l’effet du froid et du soleil sur une heure, même si la consigne ne change pas. Par exemple, avec +0,48 °C pour le froid et −0,30 °C pour le soleil, le bilan vaut +0,18 °C. Si la consigne est à la cible, ce bilan reste sous le seuil de 0,35 °C pour un pas de 0,5 °C. Si une correction est déjà en place, le moteur la déduit du bilan avant de comparer l’écart au seuil.
+
+Les flèches permettent de relire les décisions de la journée. Les délais affichés correspondent au moment du calcul. Les anciennes décisions sans détail conservent leurs données d’origine. La plage limite la consigne envoyée à la vanne. Le soleil peut encore faire monter la température réelle au-dessus de cette plage.
 
 ### Après la mise en service
 

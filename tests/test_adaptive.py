@@ -7,6 +7,7 @@ import pytest
 from test_solar import NOW, sunny_room
 
 from custom_components.climate_manager.adaptive import AdaptiveTarget
+from custom_components.climate_manager.physics import ComfortEstimate
 from custom_components.climate_manager.strategy import Heating
 from custom_components.climate_manager.thermal import HOUR, MINUTE, RoomModel
 
@@ -17,15 +18,71 @@ def test_cold_and_sun_are_opposed_and_counted_once():
     # Solve the continuous heat balance independently over one hour.
     cold = 15 * decay
     sun = 0.9 / 0.05 * decay
-    assert room.comfort_offset(NOW, 20, -5, None) == pytest.approx(cold, abs=0.002)
-    assert room.comfort_offset(NOW, 20, 10, 450) == pytest.approx(-sun, abs=0.002)
-    assert room.comfort_offset(NOW, 20, -5, 450) == pytest.approx(cold - sun, abs=0.002)
-    assert room.comfort_offset(NOW + 12 * HOUR, 20, -5, 450) == pytest.approx(
+    assert room.comfort_estimate(NOW, 20, -5, None).offset == pytest.approx(
         cold, abs=0.002
     )
-    assert room.comfort_offset(NOW, 20, 18, None) == 0
-    assert room.comfort_offset(NOW, 20, None, None) == 0
-    assert RoomModel().comfort_offset(NOW, 20, -5, 450) == 0
+    assert room.comfort_estimate(NOW, 20, 10, 450).offset == pytest.approx(
+        -sun, abs=0.002
+    )
+    assert room.comfort_estimate(NOW, 20, -5, 450).offset == pytest.approx(
+        cold - sun, abs=0.002
+    )
+    assert room.comfort_estimate(NOW + 12 * HOUR, 20, -5, 450).offset == pytest.approx(
+        cold, abs=0.002
+    )
+    assert room.comfort_estimate(NOW, 20, 18, None).offset == 0
+    assert room.comfort_estimate(NOW, 20, None, None).offset == 0
+    assert RoomModel().comfort_estimate(NOW, 20, -5, 450).offset == 0
+
+    estimate = room.comfort_estimate(NOW, 20, -5, 450)
+    assert estimate.cold == pytest.approx(cold, abs=0.002)
+    assert estimate.solar == pytest.approx(sun, abs=0.002)
+    assert estimate.cold_status is estimate.solar_status is None
+    untrained = RoomModel().comfort_estimate(NOW, 20, -5, 450)
+    assert untrained.cold_status == untrained.solar_status == "learning"
+    missing = room.comfort_estimate(NOW, 20, None, None)
+    assert missing.cold_status == missing.solar_status == "missing"
+    assert room.comfort_estimate(NOW, 20, 15, 0) == ComfortEstimate()
+
+
+def test_explain_the_comparison_before_the_valve_moves():
+    adaptive = AdaptiveTarget("home", 20, 1)
+    decision = Heating().decide({}, "schedule", "home", 20, None, None)
+
+    def at(minute, cold, solar=0, floor=10, **caps):
+        device = SimpleNamespace(attributes=caps)
+        adjusted = adaptive.apply(
+            decision,
+            {},
+            device,
+            floor,
+            NOW + MINUTE * minute,
+            lambda *_: ComfortEstimate(cold, solar),
+        )
+        if adaptive.trace["reason"] == "limits":
+            assert adjusted == decision
+        else:
+            assert adjusted.command["temperature"] == 20 + adaptive.offset
+        return adaptive.trace
+
+    initial = at(0, 0.6, 0.250001)
+    assert initial["gap"] < initial["threshold"] == 0.35
+    assert initial["reason"] == "below"
+    assert at(4, 1) is initial
+    first = at(5, 0.6, 0.25)
+    assert first["reason"] == "confirm" and first["wait_minutes"] == 15
+    assert at(10, 0.7)["wait_minutes"] == 10
+    assert at(15, 0.7)["wait_minutes"] == 5
+    applied = at(20, 0.7)
+    assert applied["reason"] == "applied" and applied["previous"] == 0
+    assert adaptive.offset == 0.5
+    held = at(25, 0, 0.1)
+    assert held["previous"] == 0.5 and held["gap"] == -0.6
+    assert held["reason"] == "hold" and held["wait_minutes"] == 25
+    assert at(30, 0, 1, floor=20.5)["reason"] == "floor"
+    assert at(35, 1.2, max_temp=20.5)["reason"] == "valve"
+    assert at(40, 1, target_temp_step=2) == {"reason": "limits"}
+    assert initial["reason"] == "below" and first["wait_minutes"] == 15
 
 
 def simulate(readings, tolerance=1, **caps):
@@ -41,7 +98,7 @@ def simulate(readings, tolerance=1, **caps):
             device,
             10,
             NOW + minute * MINUTE,
-            lambda *_, value=value: value,
+            lambda *_, value=value: ComfortEstimate(max(value, 0), max(-value, 0)),
         )
         yield adjusted.command["temperature"]
 

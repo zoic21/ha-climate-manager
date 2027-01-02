@@ -815,9 +815,9 @@ class RoomModel:
             return balance.after_heat(self.history["peaks"], self.rest.heating_minutes)
         return balance
 
-    def comfort_offset(self, stamp, base, outdoor, irradiance):
+    def comfort_estimate(self, stamp, base, outdoor, irradiance):
         point = Reading(stamp, base, base, False, outdoor, irradiance=irradiance)
-        return self._balance(point).comfort_offset(base, outdoor)
+        return self._balance(point).comfort_estimate(base, outdoor, irradiance)
 
     def _heating_minutes(self, point):
         if self.heating and self.heating.known_start:

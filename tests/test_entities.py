@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from test_physics import train
 
 from custom_components.climate_manager.const import OUTDOOR
+from custom_components.climate_manager.physics import ComfortEstimate
 
 GLOBAL = "switch.climate_manager_pilotage_global"
 AUTO = "switch.climate_manager_bureau_suivi_automatique"
@@ -444,6 +445,12 @@ async def test_comfort_range_and_live_correction(house, monkeypatch):
     start = now = dt_util.now()
     monkeypatch.setattr(dt_util, "now", lambda: now)
     await call(FORCE, "select_option", option="Confort")
+    initial = hass.states.get(SOURCE).attributes
+    assert initial["correction"] == 0
+    trace = initial["analysis"]["adjustment"]
+    assert trace["reason"] == "confirm"
+    assert trace["cold"] == trace["net"] > trace["threshold"]
+    assert trace["solar_status"] == "missing"
     device = hass.states.get("climate.bureau")
     hass.states.async_set(
         "climate.bureau", "heat", dict(device.attributes, temperature=21)
@@ -453,10 +460,16 @@ async def test_comfort_range_and_live_correction(house, monkeypatch):
         now = start + timedelta(minutes=minute)
         await manager.ctrl.async_recalculate("bureau")
         await hass.async_block_till_done()
+        if minute < 15:
+            current = hass.states.get(SOURCE).attributes
+            assert current["analysis"]["adjustment"]["wait_minutes"] == 15 - minute
+            assert current["target"] == 21
     assert orders == [("climate.bureau", 21), ("climate.bureau", 21.5)]
     attrs = hass.states.get(SOURCE).attributes
     assert (attrs["base_target"], attrs["target"], attrs["tolerance"]) == (21, 21.5, 1)
     assert (attrs["correction"], attrs["correction_reason"]) == (0.5, "Froid extérieur")
+    assert attrs["analysis"]["adjustment"]["reason"] == "applied"
+    assert trace["reason"] == "confirm"
     # Editing tomorrow's night profile must not undo today's comfort adjustment.
     hass.states.async_set(
         "climate.bureau", "heat", dict(device.attributes, temperature=21.5)
@@ -488,7 +501,9 @@ async def test_weather_does_not_end_manual_hold(house, monkeypatch):
     await hass.async_block_till_done()
     start = now = dt_util.now()
     monkeypatch.setattr(dt_util, "now", lambda: now)
-    monkeypatch.setattr(manager.learning, "comfort_offset", lambda *_: 1)
+    monkeypatch.setattr(
+        manager.learning, "comfort_estimate", lambda *_: ComfortEstimate(cold=1)
+    )
     device = hass.states.get("climate.bureau")
     hass.states.async_set(
         "climate.bureau", "heat", dict(device.attributes, temperature=19)
