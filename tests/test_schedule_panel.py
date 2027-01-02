@@ -7,7 +7,13 @@ import pytest
 from benchmark_conditions import setup_rooms
 from homeassistant.components.websocket_api import commands
 from playwright.async_api import async_playwright, expect
-from test_panel import fits, increase_setpoint, open_panel, wait_for_sheet
+from test_panel import (
+    delete_from_drawer,
+    fits,
+    increase_setpoint,
+    open_panel,
+    wait_for_sheet,
+)
 
 
 @pytest.mark.asyncio
@@ -149,12 +155,12 @@ async def test_schedule_draft(climate_server, monkeypatch, engine, width):
         await expect(panel.locator("ha-dialog")).to_have_count(0)
         await choose(drawer, "Bureau 1")
         await expect(drawer.locator("ha-alert li")).to_have_text(["Nuit", "Absent"])
+        await expect(save).to_be_disabled()
         await choose(drawer, "Bureau 2")
         await expect(drawer.locator(".copy-week ha-alert")).to_be_hidden()
-        await close.click()
-        await expect(save).to_be_visible()
         assert manager.revision == 2
-        await save.click()
+        await drawer.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(drawer).to_have_count(0)
         await expect(save).to_be_hidden()
         result = manager.config["rooms"][0]
         assert result["profiles"] == destination["profiles"]
@@ -281,7 +287,7 @@ async def test_room_week(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(rows).to_have_count(7)
         await rows.nth(1).click()
         await drawer.get_by_role("button", name="12:00 – 24:00").click()
-        await drawer.get_by_role("button", name="Supprimer").click()
+        await delete_from_drawer(drawer)
         await expect(save).to_be_visible()
         assert manager.revision == 1
         await save.click()

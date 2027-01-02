@@ -17,12 +17,12 @@ Dans la fiche, toucher un profil pour régler sa consigne. À la fermeture du vo
 Les plages hachurées sont libres. Si aucune règle ni aucun profil forcé ne donne de consigne, Climate Manager laisse la vanne en l’état. Pour passer de Confort à Éco à 9 h, prévoir un créneau Éco dès 9 h. La protection des ouvrants reste active en Auto.
 
 - Toucher une plage libre ou utiliser **Ajouter un créneau** pour proposer le premier intervalle libre. Ajuster les heures, choisir un profil ou une température fixe et fermer le volet. La fin peut être **24:00**. Pour couvrir la nuit, saisir `22:00` à `24:00` puis `00:00` à `06:00` le lendemain.
-- Ouvrir un créneau pour le modifier, le supprimer ou le **Diviser**. Choisir l’heure de séparation et le profil ou la température fixe de la seconde plage. Celle-ci reprend par défaut la consigne du créneau initial.
+- Pour supprimer un créneau, l’ouvrir et choisir **⋮ → Supprimer**. Pour le **Diviser**, choisir l’heure de séparation et le profil ou la température fixe de la seconde plage. Celle-ci reprend par défaut la consigne du créneau initial.
 - Pour décaler la limite commune de deux créneaux, ouvrir le premier, modifier **Fin** et activer **Ajuster aussi le début du créneau suivant**. On peut aussi modifier **Début** depuis le second et ajuster la fin du précédent. Vérifier les deux plages avant de fermer le volet. Cette option est disponible uniquement si les créneaux se touchent.
 - **Copier la journée** remplace les créneaux des jours sélectionnés. Choisir les jours un par un ou utiliser **Lun. – ven.** ou **Week-end**, puis fermer le volet.
 - Dans le menu **⋮**, **Reprendre une semaine** copie la semaine standard d’une autre pièce dans le planning sélectionné. La copie retrouve les profils par leur nom dans la pièce de destination et conserve leurs températures locales. Les créneaux à température fixe reprennent la valeur de la semaine source, même si la destination avait une autre température. Si des profils manquent, le volet les liste et bloque la copie. Créer ces profils dans la pièce de destination ou choisir une autre source.
 
-Les copies sont indépendantes. Fermer le volet met à jour le brouillon. **Enregistrer** applique les modifications. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
+Les copies sont indépendantes. **Enregistrer** dans un volet applique ses modifications et le reste du brouillon directement dans Home Assistant. Fermer avec la croix permet de préparer plusieurs modifications avant de les enregistrer ensemble. Jusque-là, la vue d’ensemble affiche les décisions de la dernière configuration enregistrée.
 
 ## Règles communes à plusieurs pièces
 

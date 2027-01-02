@@ -80,6 +80,14 @@ def increase_setpoint(drawer):
     return drawer.locator(".stepper").filter(has_text="Consigne").locator(".plus")
 
 
+async def delete_from_drawer(drawer):
+    menu = drawer.locator("ha-dialog-header ha-dropdown")
+    await menu.get_by_role("button").click()
+    option = menu.locator("ha-dropdown-item").filter(has_text="Supprimer")
+    await expect(option).to_have_attribute("variant", "danger")
+    await option.click()
+
+
 async def fits(panel, *, editing=True):
     assert await panel.evaluate("""el => [el, el.shadowRoot.querySelector('main'),
         ...el.shadowRoot.querySelectorAll('ha-card, article')]
@@ -708,20 +716,27 @@ async def test_profile_setpoints(climate_server, monkeypatch, tmp_path, engine, 
         await expect(view.locator(".group-list .room-name")).to_have_count(7)
         await expect(groups.first.locator(".room-name")).to_have_count(4)
         await groups.first.locator(".group-level").click()
+        if width < 600:
+            await wait_for_sheet(panel)
+        display = drawer.locator(".profile-adjust strong")
+        await expect(display).to_have_text("17,5 °C")
         await lower.click()
+        await expect(display).to_have_text("17 °C")
         boxes = drawer.get_by_role("checkbox")
         for box in await boxes.all():
             await box.uncheck()
         await expect(count).to_have_text("0 / 4")
+        await expect(save).to_be_disabled()
         await boxes.nth(1).check()
+        await expect(save).to_be_enabled()
         await expect(count).to_have_text("1 / 4")
         await drawer.locator(".tolerance .plus").click()
         await drawer.locator(".tolerance .plus").click()
         await expect(drawer.locator(".tolerance")).to_contain_text("De 16 °C à 18 °C")
         await fits(panel)
         await page.screenshot(path=tmp_path / "adaptive-group.png")
-        await close.click()
-        await save.click()
+        await drawer.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(drawer).to_have_count(0)
         await expect(save).to_be_hidden()
         other["evening"].update(temperature=17, tolerance=1)
         assert manager.config == changed
@@ -1967,9 +1982,9 @@ async def test_measurement_settings(climate_server, monkeypatch, engine, width):
         await drawer.locator("ha-switch").click()
         await select_two(selectors.last, ["Vanne gauche", "Vanne droite"])
         await fits(panel)
-        await panel.get_by_role("button", name="Fermer", exact=True).click()
         assert not received
-        await panel.get_by_role("button", name="Enregistrer", exact=True).click()
+        await drawer.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(drawer).to_have_count(0)
         await expect(panel.locator('ha-button[slot="fab"]')).to_be_hidden()
         await panel.locator('nav a[href="/climate-manager/overview"]').click()
         await expect(measured).to_have_text("20,5 °C")
@@ -2471,8 +2486,11 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
         await expect(drawer).to_have_attribute("aria-modal", "false")
         await expect(name).to_have_value("Confort")
         await expect(drawer.get_by_role("button", name="Fermer")).to_be_focused()
-        await expect(drawer.locator('ha-button[variant="danger"]')).to_have_attribute(
-            "appearance", "accent"
+        await expect(
+            drawer.get_by_role("button", name="Options du profil")
+        ).to_be_visible()
+        await expect(drawer.locator(".drawer-actions ha-button")).to_have_text(
+            "Enregistrer"
         )
         # Select the field in the same frame, just before the drawer's initial focus.
         await panel.evaluate("""panel => {
@@ -2549,6 +2567,120 @@ async def test_drawer_navigation(climate_server, monkeypatch, engine, width):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 402)])
+async def test_drawer_save(climate_server, monkeypatch, tmp_path, engine, width):
+    """Save once from the drawer. Validation and failed writes retain the form."""
+    hass, entry, url = climate_server
+    monkeypatch.setattr(
+        commands, "async_get_all_service_descriptions", AsyncMock(return_value={})
+    )
+    manager = entry.runtime_data
+    rooms = setup_rooms(hass)
+    room = rooms[0]
+    room["profiles"]["home"].update(temperature=21, tolerance=0.5)
+    room["profiles"]["night"].update(temperature=18.5, tolerance=0.5)
+    room["profiles"]["vacation"] = {
+        "name": "Vacances",
+        "temperature": 17,
+        "tolerance": 0,
+    }
+    await manager.replace(0, {"rooms": rooms, "common_rules": []})
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch(
+            executable_path=os.getenv(engine.upper() + "_PATH")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 874},
+            is_mobile=width < 600,
+            has_touch=width < 600,
+            color_scheme="dark" if width < 600 else "light",
+            service_workers="block",
+        )
+        page.set_default_timeout(9000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        panel = await open_panel(page, hass, url, path="/rooms/room_0")
+        drawer = panel.locator(".drawer")
+        save = drawer.get_by_role("button", name="Enregistrer", exact=True)
+        profiles = panel.locator(".profile-tiles")
+        await expect(profiles.locator(".profile-margin")).to_have_text(["± 0,5 °C"] * 2)
+        assert await profiles.evaluate("""grid => {
+            const boxes = [...grid.querySelectorAll('.setpoint-value')].map(v => v.getBoundingClientRect());
+            return boxes.length === 5 && boxes.every(b => Math.abs(b.top - boxes[0].top) < 1)
+                && [...grid.querySelectorAll('.profile-margin')].every(m =>
+                    m.getBoundingClientRect().top > boxes[0].top + 10);
+        }""")
+        await page.screenshot(path=tmp_path / "aligned.png", animations="disabled")
+        await profiles.get_by_role("button", name=re.compile("^Confort")).click()
+        if width < 600:
+            await wait_for_sheet(panel)
+        await expect(save).to_be_in_viewport(ratio=1)
+        footer = await drawer.locator(".drawer-actions").bounding_box()
+        button = await save.bounding_box()
+        assert button["x"] + button["width"] == pytest.approx(
+            footer["x"] + footer["width"], abs=1
+        )
+        await expect(drawer.locator(".pending-edits")).to_be_hidden()
+        await expect(panel.locator('ha-button[slot="fab"]')).to_have_count(0)
+        await fits(panel)
+        await page.screenshot(path=tmp_path / "profile-save.png", animations="disabled")
+        await drawer.get_by_role("button", name="Options du profil").click()
+        await expect(drawer.locator("ha-dropdown-item")).to_be_visible()
+        await page.screenshot(path=tmp_path / "profile-menu.png", animations="disabled")
+        await page.keyboard.press("Escape")
+        await expect(drawer.locator("ha-dropdown-item")).to_be_hidden()
+        await increase_setpoint(drawer).click()
+        await save.click()
+        await expect(drawer).to_have_count(0)
+        await expect(
+            panel.get_by_role("button", name="Enregistrer", exact=True)
+        ).to_be_hidden()
+        assert manager.revision == 2
+        assert manager.config["rooms"][0]["profiles"]["home"]["temperature"] == 21.5
+        await panel.get_by_role("button", name="Créer un profil").click()
+        name = drawer.get_by_role("textbox", name="Nom du profil")
+        await name.fill("Confort")
+        await save.click()
+        await expect(drawer.locator("ha-alert")).to_contain_text("déjà utilisé")
+        await name.fill("Lecture")
+        await panel.evaluate("""p => {
+            const call = p.call.bind(p);
+            p.call = (command,args) => {
+                if (command !== "save") return call(command,args);
+                p.call = call;
+                return Promise.reject(new Error("Échec temporaire"));
+            };
+        }""")
+        await save.click()
+        await expect(drawer.locator("ha-alert")).to_contain_text("Échec temporaire")
+        await expect(name).to_have_value("Lecture")
+        assert await panel.evaluate(
+            "p => !p.dirty && !p.config.rooms[0].profiles.lecture"
+        )
+        assert manager.revision == 2
+        await save.click()
+        await expect(drawer).to_have_count(0)
+        assert manager.revision == 3
+        assert manager.config["rooms"][0]["profiles"]["lecture"]["name"] == "Lecture"
+        # A previous draft is flagged in the footer and saved in the same revision.
+        await profiles.get_by_role("button", name=re.compile("^Éco")).click()
+        await increase_setpoint(drawer).click()
+        await drawer.get_by_role("button", name="Fermer", exact=True).click()
+        assert manager.revision == 3
+        await panel.get_by_role("button", name="Pilotage").click()
+        await expect(drawer.locator(".pending-edits")).to_be_visible()
+        await drawer.get_by_role("textbox", name="Nom de la pièce").fill("Séjour")
+        await save.click()
+        await expect(drawer).to_have_count(0)
+        assert manager.revision == 4
+        assert manager.config["rooms"][0]["name"] == "Séjour"
+        assert manager.config["rooms"][0]["profiles"]["idle"]["temperature"] == 18.5
+        assert not await panel.evaluate("p => p.dirty")
+        assert not errors
+        await browser.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 390), ("webkit", 1280)])
 async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width):
     """Closing stages an edit. Only saving persists it, exactly once."""
@@ -2588,11 +2720,11 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             "button", name=re.compile("^Nuit")
         )
         checkbox = drawer.get_by_role("checkbox", name="Hors créneau")
-        delete = drawer.get_by_role("button", name="Supprimer", exact=True)
+        delete = drawer.get_by_role("button", name="Options du profil")
 
         await night.click()
         actions = drawer.locator(".drawer-actions > ha-button")
-        await expect(actions).to_have_text(["Supprimer"])
+        await expect(actions).to_have_text(["Enregistrer"])
         await expect(delete).to_be_in_viewport(ratio=1)
         await expect(drawer.get_by_text("Valider", exact=True)).to_have_count(0)
         await expect(checkbox).to_have_count(0)
@@ -2646,7 +2778,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             ] <= (await save.bounding_box())["y"]
         # Nuit is now unused. Removing it only changes the draft.
         await night.click()
-        await delete.click()
+        await delete_from_drawer(drawer)
         await expect(night).to_have_count(0)
         assert "night" in manager.config["rooms"][1]["profiles"]
         assert manager.revision == revision
@@ -2657,7 +2789,7 @@ async def test_profile_draft_and_save(climate_server, monkeypatch, engine, width
             .get_by_role("button", name=re.compile("^Absent"))
             .click()
         )
-        await delete.click()
+        await delete_from_drawer(drawer)
         await expect(
             drawer.get_by_text("Remplacez d’abord", exact=False)
         ).to_be_visible()
@@ -3076,8 +3208,10 @@ async def test_create_edit_and_compare(
         await expect(native.get_by_role("heading")).to_have_count(2)
         await expect(duration).to_have_value("10")
         await expect(
-            drawer.locator(".drawer-actions").get_by_role("button", name="Supprimer")
-        ).to_be_visible()
+            drawer.locator("ha-dialog-header ha-dropdown-item").filter(
+                has_text="Supprimer"
+            )
+        ).to_have_count(1)
         await activate(target)
         await choose(settings.locator("ha-select"), "Température fixe")
         await expect(settings.get_by_role("spinbutton", name="Fixe")).to_be_visible()
@@ -3150,7 +3284,7 @@ async def test_create_edit_and_compare(
         await drawer.get_by_role("textbox", name="Nom du profil").fill("Repos")
         await click("Fermer")
         await section("Repos")
-        await click("Supprimer")
+        await delete_from_drawer(drawer)
         await expect(markers).to_have_count(2)
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
@@ -3248,7 +3382,7 @@ async def test_create_edit_and_compare(
         await expect(native).to_have_count(0)
         await open_day("Mardi")
         await section("08:00 – 09:00")
-        await click("Supprimer")
+        await delete_from_drawer(drawer)
         await expect(button("Télétravail")).to_be_visible()
         await fits(panel)
         assert not entry.runtime_data.config["rooms"]
@@ -3375,7 +3509,7 @@ async def test_create_edit_and_compare(
         await expect(button("Ajouter une pièce")).to_have_count(0)
         # Renaming a profile used by slots, conditions and rules keeps its key.
         await section("Confort")
-        await click("Supprimer")
+        await delete_from_drawer(drawer)
         await panel.get_by_text("Remplacez d’abord ce profil", exact=False).wait_for()
         await panel.get_by_role("textbox", name="Nom du profil").fill("Journée")
         await click("Fermer")
@@ -4542,10 +4676,9 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         await drawer.get_by_text("Suspendre l’envoi des consignes").click()
         await expect(drawer.get_by_role("button", name="Éditeur JSON")).to_be_visible()
         await expect(drawer.get_by_text("Programmer un retour")).to_have_count(0)
-        await close.click()
-        await expect(save).to_be_visible()
         assert not manager.config["common_rules"]
-        await save.click()
+        await drawer.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(drawer).to_have_count(0)
         await expect(save).to_be_hidden()
         await panel.locator('nav a[href="/climate-manager/config"]').click()
         await expect(panel.locator(".common-rules")).to_contain_text(
@@ -4619,7 +4752,7 @@ async def test_common_editor(climate_server, monkeypatch, engine, width, tmp_pat
         assert rule["profile_group"]["rooms"] == ["room_0", "room_2"]
         await panel.locator('nav a[href="/climate-manager/config"]').click()
         await panel.get_by_role("button", name="Grand froid").click()
-        await drawer.get_by_role("button", name="Supprimer", exact=True).click()
+        await delete_from_drawer(drawer)
         await expect(save).to_be_visible()
         assert manager.config["common_rules"] == [rule]
         await save.click()
@@ -5234,10 +5367,9 @@ async def test_rule_yaml_editor(climate_server, monkeypatch, engine, width, tmp_
             "min_duration": 7,
         }
         await replace(yaml.safe_dump(local, allow_unicode=True, sort_keys=False))
-        await close.click()
-        await expect(save).to_be_visible()
         assert manager.revision == 2
-        await save.click()
+        await drawer.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(drawer).to_have_count(0)
         await expect(save).to_be_hidden()
         assert manager.config["rooms"][0]["rules"] == [*rooms[0]["rules"], local]
         assert manager.config["common_rules"] == [updated]
@@ -5783,13 +5915,13 @@ async def test_vacation_editor(climate_server, monkeypatch, engine, width, tmp_p
         await expect(
             drawer.get_by_text("Chaque pièce anticipe", exact=False)
         ).to_be_visible()
-        await close.click()
-        await save.click()
+        await drawer.get_by_role("button", name="Enregistrer", exact=True).click()
+        await expect(drawer).to_have_count(0)
         await expect(save).to_be_hidden()
         assert manager.config["vacation"]["advance"] == "auto"
         await panel.locator('nav a[href="/climate-manager/config"]').click()
         await open_settings.click()
-        await drawer.get_by_role("button", name="Supprimer", exact=True).click()
+        await delete_from_drawer(drawer)
         await save.click()
         await expect(save).to_be_hidden()
         assert "vacation" not in manager.config

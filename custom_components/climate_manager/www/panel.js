@@ -594,6 +594,13 @@ function dropdown(trigger, options) {
   return menu;
 }
 
+function editorMenu(label, remove, items = []) {
+  if (remove) items.push(["Supprimer", remove, deleteIcon]);
+  const menu = dropdown(iconButton(label, "dots-vertical"), items);
+  menu.placement = "bottom-end";
+  return menu;
+}
+
 function listEntry(start, headline, supportingText, action, trailing = null) {
   start.slot = "start";
   if (trailing) trailing.slot = "end";
@@ -1230,6 +1237,7 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
 .profile-tiles .profile .room-symbol{width:17px;height:17px;--mdc-icon-size:16px;background:none;color:inherit}
 .profile-content{display:grid;grid-template-rows:1fr auto;gap:5px}
 .profile .setpoint-value{white-space:nowrap;font-size:21px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.profile-tiles:has(.profile-margin) .setpoint-value{display:grid;grid-template-rows:auto 15px}
 @container(max-width:680px){
  .profile-tiles{grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:4px;padding:3px 10px 12px}
  .profile-tiles.long{grid-template-columns:repeat(auto-fit,minmax(102px,1fr))}
@@ -1256,6 +1264,8 @@ main:has(>.profiles-view){padding:clamp(7px,2.2vw,16px)}
  .rule-switch{margin-inline-end:0}
 }
 .detail{max-width:720px;margin:14px auto;gap:14px}
+.drawer-actions .save-detail{margin-inline-start:auto}
+.drawer-actions .pending-edits{flex:1 1 140px;font-size:12px;line-height:1.3;color:var(--secondary-text-color)}
 .detail>.row{align-items:flex-start}
 .detail>.row>ha-selector:first-child{flex-basis:190px}
 .detail>.row>ha-selector:nth-child(2),.detail>.row>ha-input:nth-child(2){flex:1 1 98px}
@@ -1624,6 +1634,7 @@ class ClimateManagerPanel extends HTMLElement {
       if (!this.detail.apply) return;
       this.editCount++;
       detail.modified = true;
+      if (detail.canSave) detail.secondaryAction.disabled = !detail.canSave();
       return;
     }
     this.editCount++;
@@ -1643,6 +1654,7 @@ class ClimateManagerPanel extends HTMLElement {
   setBusy(token, busy) {
     token.busy = busy;
     this.nav.inert = this.main.inert = this.save.inert = busy;
+    if (this.drawer) this.drawer.card.inert = busy;
   }
   async request(fn, afterLoad) {
     const token = this.session;
@@ -1704,8 +1716,11 @@ class ClimateManagerPanel extends HTMLElement {
   }
   commit() {
     if (this.detail || !this.dirtyTabs.has(this.tab) || !this.valid()) return;
+    return this.saveConfig(this.config);
+  }
+  saveConfig(config, afterLoad) {
     if (this.conflict) return this.notice.scrollIntoView({ block: "nearest" });
-    return this.request(() => this.call("save", { revision: this.revision, config: this.config }));
+    return this.request(() => this.call("save", { revision: this.revision, config }), afterLoad);
   }
   canVisit(tab) {
     return this.admin || tab === 0 || tab === 2;
@@ -1839,6 +1854,7 @@ class ClimateManagerPanel extends HTMLElement {
   }
   updateSave() {
     if (!this.admin) return;
+    if (this.detail?.footerNote) this.detail.footerNote.hidden = !this.dirty;
     this.save.hidden = !this.dirtyTabs.has(this.tab);
     this.page.classList.toggle("with-action", this.dirtyTabs.has(this.tab));
     if (this.detail) this.save.remove();
@@ -2660,34 +2676,53 @@ class ClimateManagerPanel extends HTMLElement {
   openDetail(title, fields, apply, options = {}) {
     if (this.drawer) return this.leaveDrawer(() => this.openDetail(title, fields, apply, options));
     const opener = this.shadowRoot.activeElement;
-    this.detail = { title, fields, apply, opener, ...options };
+    const detail = { title, fields, apply, opener, ...options };
+    if (apply) {
+      detail.footerNote = el("span", "pending-edits", "Enregistre aussi les autres modifications en attente.");
+      const save = button("Enregistrer", () => this.closeDetail({ save: true }), "mdi:content-save-outline", "accent");
+      save.classList.add("save-detail");
+      if (detail.canSave) save.disabled = !detail.canSave();
+      detail.secondaryAction = save;
+    }
+    this.detail = detail;
     this.render();
+  }
+  saveDetail(detail) {
+    // Clone together so references (including multi-room selections) point
+    // into the submitted copy. A rejected save leaves the editor intact.
+    const { target, config } = structuredClone({ target: detail.target, config: this.config });
+    const error = detail.apply(target, config);
+    if (error) return this.message(error);
+    return this.saveConfig(config, detail.afterApply);
   }
   applyDetail() {
     const subject = this.detail.subject || (() => this.tab === 3 ? this.sharedSettings() : this.config.rooms[this.index]);
     const before = JSON.stringify(subject());
-    const error = this.detail.apply();
+    const error = this.detail.apply(this.detail.target, this.config);
     if (error) {
       this.message(error);
       return false;
     }
+    this.detail.afterApply?.();
     this.detail = null;
     if (before !== JSON.stringify(subject())) this.changed(null);
     return true;
   }
-  async closeDetail({ removed = false, discard = false, next } = {}) {
+  async closeDetail({ removed = false, discard = false, next, save = false } = {}) {
     const detail = this.detail;
-    if (!detail || detail.closing) return;
-    if (detail.modified && !removed && !discard) {
+    if (!detail || detail.closing || this.busy) return;
+    if ((detail.modified || save) && !removed && !discard) {
       detail.closing = true;
       const ready = !detail.beforeAccept || await detail.beforeAccept();
       if (detail !== this.detail) return;
       detail.closing = false;
-      if (!ready || !this.valid() || !this.applyDetail()) {
+      const valid = ready && this.valid();
+      if (save) return valid && this.saveDetail(detail);
+      if (!valid || !this.applyDetail()) {
         // Browser Back or a tab click may have changed the URL already.
         this.syncPath();
         detail.discard ??= button("Abandonner la saisie", () => this.closeDetail({ discard: true }), "mdi:undo");
-        this.drawer.actions.append(detail.discard);
+        this.drawer.actions.prepend(detail.discard);
         return;
       }
     }
@@ -2959,8 +2994,7 @@ class ClimateManagerPanel extends HTMLElement {
           "info",
         ),
       ],
-      () => {
-        const rooms = this.config.rooms;
+      (r, { rooms }) => {
         if (!data.name.trim() || !data.climate)
           return "Indiquez le nom de la pièce et le thermostat.";
         if (rooms.some((o) => o !== r && o.climate === data.climate))
@@ -2979,14 +3013,17 @@ class ClimateManagerPanel extends HTMLElement {
           delete r.preheat;
           delete r.preheat_max;
         }
-        if (creating) {
-          this.index = rooms.push(r) - 1;
+        if (creating) rooms.push(r);
+      },
+      {
+        expanded: true, target: r,
+        afterApply: creating ? () => {
+          this.index = this.config.rooms.findIndex((room) => room.id === r.id);
           this.tab = 1;
           this.focusRoom = true;
           this.plan = 0;
-        }
+        } : null,
       },
-      { expanded: true },
     );
   }
   measurements(r) {
@@ -3035,9 +3072,9 @@ class ClimateManagerPanel extends HTMLElement {
             { humidity_sensor: humiditySensor }, (data) => { humiditySensor = data.humidity_sensor; }),
         ];
       },
-      () => {
+      (r, { rooms }) => {
         if (send && (!ids.length || !valves.length)) return "Choisissez au moins une sonde et une entrée de vanne.";
-        if (send && this.config.rooms.some((o) => o !== r && o.send_temperature &&
+        if (send && rooms.some((o) => o !== r && o.send_temperature &&
             o.temperature_outputs.some((id) => valves.includes(id)))) return "Cette entrée de vanne appartient déjà à une pièce.";
         if (ids.length && (!Number.isInteger(age) || age < 1 || age > 1440))
           return "Indiquez un âge maximal de 1 à 1 440 minutes.";
@@ -3054,7 +3091,7 @@ class ClimateManagerPanel extends HTMLElement {
         if (valves.length) r.temperature_outputs = valves;
         else delete r.temperature_outputs;
       },
-      { expanded: true },
+      { expanded: true, target: r },
     );
   }
   openings(r) {
@@ -3083,14 +3120,14 @@ class ClimateManagerPanel extends HTMLElement {
           minutes,
         ];
       },
-      () => {
+      (r) => {
         r.contacts = contacts;
         if (contacts.length) r.delay = delay;
       },
+      { target: r },
     );
   }
-  sharedSettings() {
-    const { common_rules, vacation } = this.config;
+  sharedSettings({ common_rules, vacation } = this.config) {
     return vacation ? [...common_rules, vacation] : common_rules;
   }
   profileUses(r, id) {
@@ -3141,9 +3178,9 @@ class ClimateManagerPanel extends HTMLElement {
     let tolerance = original?.tolerance ?? 0;
     let [glyph, color] = profileTheme(name, original);
     let pickedIcon = !!id, pickedColor = !!id, copyStyle = false;
-    const matchingProfiles = () => {
+    const matchingProfiles = (config = this.config) => {
       const key = profileKey(name.trim());
-      return this.config.rooms.filter((room) => room !== r).flatMap((room) =>
+      return config.rooms.filter((room) => room.id !== r.id).flatMap((room) =>
         Object.values(room.profiles).filter((p) => profileKey(p.name) === key));
     };
     const fields = () => {
@@ -3162,7 +3199,7 @@ class ClimateManagerPanel extends HTMLElement {
         toggle.firstChild.icon = copyStyle ? "mdi:undo" : "mdi:content-copy";
         toggle.lastChild.textContent = copyStyle ? "Annuler la copie" : "Appliquer " + scope;
         hint.textContent = copyStyle
-          ? "À la fermeture, l’icône et la couleur seront copiées " + scope + " dans le brouillon."
+          ? "L’icône et la couleur seront aussi appliquées " + scope + "."
           : "Seules l’icône et la couleur des profils du même nom seront copiées.";
       };
       const picker = this.selector("Icône", { icon: {} }, glyph, (next) => {
@@ -3210,7 +3247,7 @@ class ClimateManagerPanel extends HTMLElement {
     this.openDetail(
       id ? "Modifier le profil" : "Créer un profil",
       fields,
-      () => {
+      (r, config) => {
         name = name.trim();
         const duplicate = Object.entries(r.profiles).some(
           ([key, p]) => key !== id && p.name.toLowerCase() === name.toLowerCase(),
@@ -3222,9 +3259,9 @@ class ClimateManagerPanel extends HTMLElement {
         const key = id ?? newProfileId(r, name);
         r.profiles[key] = { name, temperature: value, tolerance, icon: glyph, color };
         if (copyStyle) {
-          for (const p of matchingProfiles()) Object.assign(p, { icon: glyph, color });
+          for (const p of matchingProfiles(config)) Object.assign(p, { icon: glyph, color });
         }
-        for (const rule of this.sharedSettings()) {
+        for (const rule of this.sharedSettings(config)) {
           const group = rule.profile_group;
           if (!group?.profile || !group.rooms.includes(r.id)) continue;
           if (rule.targets[r.id] === key && profileKey(name) !== profileKey(group.profile)) {
@@ -3236,8 +3273,8 @@ class ClimateManagerPanel extends HTMLElement {
         }
       },
       {
-        expanded: true,
-        secondaryAction: id ? button("Supprimer", remove, deleteIcon) : null,
+        expanded: true, target: r,
+        headerAction: id ? editorMenu("Options du profil", remove) : null,
         // A copy can change only the other rooms, even with an unchanged source.
         subject: () => copyStyle ? [r, ...matchingProfiles()] : r,
       },
@@ -3471,20 +3508,20 @@ class ClimateManagerPanel extends HTMLElement {
         )),
       ];
     };
-    this.openDetail("Mode vacances", fields, () => {
+    this.openDetail("Mode vacances", fields, (config) => {
       if (!settings.return_entity) return "Choisissez une date et une heure de retour.";
       const attrs = this.ha.states[settings.return_entity]?.attributes;
       if (attrs?.has_date === false || attrs?.has_time === false)
         return "Choisissez une entité avec une date et une heure.";
       if (!Object.keys(settings.targets).length && !settings.profile_group?.rooms.length)
         return "Choisissez au moins une pièce.";
-      this.config.vacation = settings;
+      config.vacation = settings;
     }, {
-      expanded: true,
-      secondaryAction: saved ? button("Supprimer", () => {
+      expanded: true, target: this.config,
+      headerAction: saved ? editorMenu("Options du mode vacances", () => {
         delete this.config.vacation;
         this.closeDetail({ removed: true });
-      }, deleteIcon) : null,
+      }) : null,
     });
   }
   ruleEditor(r, i) {
@@ -3497,10 +3534,12 @@ class ClimateManagerPanel extends HTMLElement {
       : structuredClone(rules[i]);
     let yaml = null, original, pending = false;
     const label = el("span", "", "Modifier en YAML");
-    const headerAction = dropdown(iconButton("Options de l’éditeur de règle", "dots-vertical"), [
+    const headerAction = editorMenu("Options de l’éditeur de règle", creating ? null : () => {
+      rules.splice(i, 1);
+      this.closeDetail({ removed: true });
+    }, [
       [label, () => convert(false), "mdi:playlist-edit"],
     ]);
-    headerAction.placement = "bottom-end";
     const convert = async (accept) => {
       if (pending || this.errors.size) return false;
       if (accept && yaml === null) return true;
@@ -3637,7 +3676,7 @@ class ClimateManagerPanel extends HTMLElement {
           ...timing(),
         ),
       ],
-      () => {
+      (rules) => {
         rule.nom = rule.nom.trim();
         if (!rule.nom) return "Indiquez le nom de la règle.";
         const error = rule.enabled !== false && activationError(rule);
@@ -3652,11 +3691,7 @@ class ClimateManagerPanel extends HTMLElement {
         else rules[i] = rule;
       },
       {
-        expanded: true, headerAction, beforeAccept: () => convert(true),
-        secondaryAction: creating ? null : button("Supprimer", () => {
-          rules.splice(i, 1);
-          this.closeDetail({ removed: true });
-        }, deleteIcon),
+        expanded: true, target: rules, headerAction, beforeAccept: () => convert(true),
       },
     );
   }
@@ -3850,10 +3885,11 @@ class ClimateManagerPanel extends HTMLElement {
       const controls = [heading, adjust, margin.element];
       return many ? [...controls, summary, el("div", "setpoint-rooms", ...rows)] : controls;
     };
-    this.openDetail(many ? "Modifier le groupe" : room.name, fields, () => {
+    this.openDetail(many ? "Modifier le groupe" : room.name, fields, (chosen) => {
       for (const { p } of chosen) Object.assign(p, { temperature: value, tolerance });
     }, {
-      expanded: many,
+      expanded: many, target: chosen,
+      canSave: () => chosen.size > 0,
       subject: () => members.map(({ p }) => [p.temperature, p.tolerance]),
     });
   }
@@ -4073,6 +4109,16 @@ class ClimateManagerPanel extends HTMLElement {
     planner.append(this.calendar(r, p));
     return planner;
   }
+  removeVariant(r, p) {
+    this.confirmDelete(
+      "Supprimer la variante " + p.name + " ?",
+      "Ses conditions et ses créneaux seront retirés du brouillon.",
+      () => {
+        r.plans.splice(r.plans.indexOf(p), 1);
+        this.plan = 0;
+      },
+    );
+  }
   planHeader(r, p) {
     const others = this.config.rooms.filter((o) => o !== r);
     const trigger = button(p.name, null, "mdi:calendar-month");
@@ -4097,19 +4143,7 @@ class ClimateManagerPanel extends HTMLElement {
     if (this.plan)
       options.push(
         ["Modifier la variante", () => this.variant(r, p), "mdi:pencil-outline"],
-        [
-          "Supprimer la variante",
-          () =>
-            this.confirmDelete(
-              "Supprimer la variante " + p.name + " ?",
-              "Ses conditions et ses créneaux seront retirés du brouillon.",
-              () => {
-                r.plans.splice(this.plan, 1);
-                this.plan = 0;
-              },
-            ),
-          deleteIcon,
-        ],
+        ["Supprimer la variante", () => this.removeVariant(r, p), deleteIcon],
       );
     return el("div", "sheet-title schedule-top",
       el("h2", "", "Planning"), picker,
@@ -4182,10 +4216,15 @@ class ClimateManagerPanel extends HTMLElement {
   }
   slotEditor(r, p, group, original, copy, context) {
     const slots = p.week[group[0]];
-    const assign = (values) => {
+    const assign = (p, values) => {
       for (const day of group) p.week[day] = structuredClone(values);
     };
     const creating = original.target === undefined;
+    const menu = creating ? null : editorMenu("Options du créneau", () => {
+      assign(p, slots.filter((s) => s !== original));
+      this.closeDetail({ removed: true });
+    });
+    const headerAction = copy && menu ? row(copy, menu) : copy || menu;
     const edit = new SlotEdit(slots, original, firstProfile(r));
     const { slot } = edit;
     const fields = () => {
@@ -4249,35 +4288,26 @@ class ClimateManagerPanel extends HTMLElement {
         }),
         creating
           ? note("Sur une plage libre, sans règle applicable, le thermostat conserve sa consigne.")
-          : row(
-              button("Diviser", () => {
-                if (!this.valid()) return;
-                const { error } = edit.project();
-                if (error) return this.message(error);
-                if (slot.end - slot.start < 2)
-                  return this.message("Plage trop courte pour être divisée.");
-                edit.divide();
-                this.changed();
-                this.detail.title = "Diviser le créneau";
-                this.drawer.setTitle(this.detail.title);
-                this.render();
-              }, "mdi:call-split"),
-              button(
-                "Supprimer",
-                () => {
-                  assign(slots.filter((s) => s !== original));
-                  this.closeDetail({ removed: true });
-                },
-                deleteIcon,
-              ),
-            ),
+          : button("Diviser", () => {
+              if (!this.valid()) return;
+              const { error } = edit.project();
+              if (error) return this.message(error);
+              if (slot.end - slot.start < 2)
+                return this.message("Plage trop courte pour être divisée.");
+              edit.divide();
+              this.changed();
+              this.detail.title = "Diviser le créneau";
+              this.drawer.setTitle(this.detail.title);
+              menu.remove();
+              this.render();
+            }, "mdi:call-split"),
       ];
     };
-    this.openDetail(creating ? "Ajouter un créneau" : "Modifier le créneau", fields, () => {
+    this.openDetail(creating ? "Ajouter un créneau" : "Modifier le créneau", fields, (p) => {
       const result = edit.project();
       if (result.error) return result.error;
-      assign(result.day);
-    }, { expanded: true, headerAction: copy });
+      assign(p, result.day);
+    }, { expanded: true, target: p, headerAction });
   }
   copyDay(p, group) {
     const selected = new Set();
@@ -4310,15 +4340,15 @@ class ClimateManagerPanel extends HTMLElement {
       update();
     };
     this.openDetail("Copier la journée", () => [
-      note(dayLabel(group) + " · Les créneaux des jours sélectionnés seront remplacés dans le brouillon."),
+      note(dayLabel(group) + " · Les créneaux des jours sélectionnés seront remplacés."),
       row(
         button("Lun. – ven.", () => preset(false), "mdi:briefcase-outline"),
         button("Week-end", () => preset(true), "mdi:sofa-outline"),
       ),
       el("div", "weekdays", ...buttons),
-    ], () => {
+    ], (p) => {
       for (const i of selected) p.week[i] = structuredClone(p.week[group[0]]);
-    });
+    }, { target: p, canSave: () => selected.size > 0 });
   }
   copyWeek(r, p, others) {
     let week;
@@ -4345,9 +4375,9 @@ class ClimateManagerPanel extends HTMLElement {
       note("La semaine standard de la pièce source remplacera « " + p.name +
         " ». Les profils gardent leurs températures locales. Les températures fixes de la semaine source sont copiées."),
       el("div", "copy-week", choice, warning),
-    ], () => {
+    ], (p) => {
       if (week) p.week = week;
-    });
+    }, { target: p, canSave: () => !!week });
   }
   variant(r, p) {
     const data = p
@@ -4367,14 +4397,18 @@ class ClimateManagerPanel extends HTMLElement {
             : "La variante reprend les créneaux de « " + r.plans[this.plan].name + " ».",
         ),
       ],
-      () => {
+      ({ r, p }) => {
         data.name = data.name.trim();
         if (!data.name || r.plans.some((o) => o !== p && o.name === data.name))
           return "Choisissez un nom de variante unique.";
         if (!data.conditions.length) return "Ajoutez au moins une condition.";
         if (p) Object.assign(p, data);
-        else
-          this.plan = r.plans.push({ ...data, week: structuredClone(r.plans[this.plan].week) }) - 1;
+        else r.plans.push({ ...data, week: structuredClone(r.plans[this.plan].week) });
+      },
+      {
+        target: { r, p },
+        headerAction: p ? editorMenu("Options de la variante", () => this.removeVariant(r, p)) : null,
+        afterApply: p ? null : () => { this.plan = this.config.rooms[this.index].plans.length - 1; },
       },
     );
   }
