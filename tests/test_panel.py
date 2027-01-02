@@ -3410,9 +3410,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(
             diagnostic.locator(".diagnostic-title > span:first-of-type")
         ).to_have_text(["Chauffage", "Refroidissement"])
-        await expect(diagnostic.locator(".diagnostic-level")).to_have_text(
-            ["Confiance moyenne", "Confiance faible"]
-        )
+        levels = diagnostic.locator(".diagnostic-level")
+        full_labels = ["Confiance moyenne", "Confiance faible"]
+        await expect(levels).to_have_text(full_labels, use_inner_text=True)
         await expect(diagnostic.locator(".thermal-heating")).to_contain_text("7 sur 7")
         await expect(diagnostic.locator(".thermal-cooling")).to_contain_text("1 sur 1")
         heat_card = diagnostic.locator(".thermal-heating")
@@ -3431,7 +3431,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await page.screenshot(path=tmp_path / "diagnostic-summary.png")
         await cool_card.get_by_role("button", name="Détail des prévisions").click()
         await expect(heat_card.locator(".diagnostic-stats")).to_be_hidden()
-        await expect(heat_card.locator(".diagnostic-level")).to_be_visible()
+        await expect(levels).to_have_text(
+            ["Moyenne", "Confiance faible"], use_inner_text=True
+        )
         await expect(
             heat_card.locator(".diagnostic-title .diagnostic-chevron")
         ).to_be_visible()
@@ -3441,7 +3443,11 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(cool_card).to_contain_text("une seule vérification")
         await page.screenshot(path=tmp_path / "diagnostic-expanded.png")
         await cool_card.get_by_text("Données techniques", exact=True).click()
-        await cool_card.get_by_text("Sens des écarts", exact=True).click()
+        await expect(cool_card.locator("details details")).to_have_count(0)
+        await expect(cool_card.locator(".diagnostic-group:visible h4")).to_have_text(
+            ["Après l’arrêt du chauffage", "Sens des écarts", "Mesures et recalcul"]
+        )
+        await expect(cool_card.locator(".diagnostic-replay")).to_be_visible()
         await expect(cool_card.locator(".thermal-bias").first).to_be_visible()
         await expect(diagnostic.locator(".thermal-cooling .thermal-bias")).to_have_text(
             ["Prévision trop basse (−0,25 °C)", "Heure prévue trop tard (+12 min)"]
@@ -3450,17 +3456,21 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await expect(phases.locator("td")).to_have_text(
             ["0,25 °C (1)", "0,05 °C (1)", "12 min (1)", "—"]
         )
-        await cool_card.get_by_text("Après l’arrêt du chauffage", exact=True).click()
+        await expect(phases).to_be_visible()
         await phases.scroll_into_view_if_needed()
         await expect(reset).to_be_in_viewport()
         await expect(recalculate_room).to_be_in_viewport()
         assert await diagnostic.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
         await page.screenshot(path=tmp_path / "cooling-phases.png")
         await heat_card.locator(".diagnostic-title").click()
+        await expect(levels).to_have_text(
+            ["Confiance moyenne", "Faible"], use_inner_text=True
+        )
         await expect(heat_card.locator(".diagnostic-extra")).to_be_visible()
         await expect(cool_card.locator(".diagnostic-extra")).to_be_hidden()
         await expect(cool_card.locator("details[open]")).to_have_count(0)
         await heat_card.locator(".diagnostic-more").click()
+        await expect(levels).to_have_text(full_labels, use_inner_text=True)
         await expect(diagnostic.locator(".diagnostic-stats:visible")).to_have_count(2)
         del model.history["cooling_checks"], model.history["steady_checks"]
         await expect(panel.locator(".drawer")).to_have_count(1)
@@ -3605,7 +3615,9 @@ async def test_learning_panel(climate_server, monkeypatch, engine, width, tmp_pa
         await page.screenshot(path=tmp_path / "diagnostics.png")
         await heat_card.locator(".diagnostic-more").click()
         await heat_card.get_by_text("Données techniques", exact=True).click()
-        await heat_card.get_by_text("Mesures et recalcul", exact=True).click()
+        await expect(heat_card.locator("details details")).to_have_count(0)
+        await expect(heat_card.locator(".diagnostic-replay")).to_be_visible()
+        await expect(heat_card.get_by_text("Après l’arrêt du chauffage")).to_be_hidden()
         await recalculate_only("room_0")
         await expect(heat_card.locator(".diagnostic-replay")).to_be_visible()
         # Live updates must not reset scroll or replace the drawer.

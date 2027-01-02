@@ -1,5 +1,13 @@
 # Climate Manager
 
+## 1.5.0-dev.16
+
+Préversion du 2 janvier 2027 · Diagnostic thermique
+
+- Ouvrez **Données techniques** une seule fois pour voir toutes les rubriques disponibles. Les mesures après l’arrêt du chauffage, le sens des écarts et le bilan du recalcul n’ont plus de sous-menus.
+- Le niveau de confiance reste lisible sur les deux cartes quand vous passez du chauffage au refroidissement ou inversement, y compris sur iPhone.
+- Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Aucun recalcul de l’apprentissage n’est nécessaire.
+
 ## 1.5.0-dev.15
 
 Préversion du 2 janvier 2027 · Diagnostic thermique par pièce

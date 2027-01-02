@@ -183,8 +183,8 @@ const css = `
 .diagnostic-cards .compact{padding-block:6px}
 .diagnostic-cards .compact .diagnostic-title{margin:0}
 .diagnostic-cards .compact .diagnostic-chevron{display:block}
-.diagnostic-cards .compact .confidence-prefix{display:none}
-.diagnostic-level>span:last-child::first-letter{text-transform:uppercase}
+.diagnostic-level .confidence-short,.compact .confidence-full{display:none}
+.compact .confidence-short{display:block}
 .diagnostic-message{font-size:15px;font-weight:500}
 .diagnostic-cards .diagnostic-message+.muted{font-size:14px}
 .diagnostic-stats{display:grid;grid-template-columns:1fr 1fr;margin:14px 0}
@@ -199,7 +199,8 @@ const css = `
 .diagnostic-points{display:flex;align-items:center;justify-content:space-between;flex:1;gap:4px}
 .diagnostic-extra>details:last-child>summary,.diagnostic-cards>details>summary{color:var(--secondary-text-color)}
 .diagnostic-cards>details>summary{font-weight:400;padding-inline:4px}
-.diagnostic-cards details details{border-top:1px solid var(--divider-color)}
+.diagnostic-cards details details,.diagnostic-group{border-top:1px solid var(--divider-color)}
+.diagnostic-group h4{display:flex;align-items:center;gap:8px;margin:12px 0 6px;font-size:13px;font-weight:600;--mdc-icon-size:16px}
 .diagnostic-cards details details summary{font-size:13px}
 .diagnostic-cards details>div{padding-bottom:12px}
 .diagnostic-cards .diagnostic-explanation .muted+.muted{margin-top:8px}
@@ -227,7 +228,8 @@ const css = `
  .diagnostic-heading .muted{font-size:12px}
 }
 @container(max-width:352px){
- .diagnostic-title .confidence-prefix{display:none}
+ .diagnostic-title .confidence-full{display:none}
+ .diagnostic-title .confidence-short{display:block}
  .diagnostic-title ha-icon:first-child{width:26px;height:26px}
  .diagnostic-stats small{font-size:12px}
  .diagnostic-extra .diagnostic-errors :is(th,td){font-size:12px}
@@ -858,6 +860,8 @@ function thermalDiagnostics(panel, ui, room, back) {
   const chevron = () => Object.assign(icon("mdi:chevron-down"), { className: "diagnostic-chevron" });
   const fold = (label, glyph, ...contents) => el("details", "",
     el("summary", "", glyph ? icon("mdi:" + glyph) : null, label, chevron()), ...contents);
+  const group = (label, glyph, content) => el("div", "diagnostic-group",
+    el("h4", "", icon("mdi:" + glyph), label), content);
   const levels = () => el("div", "diagnostic-explanation",
     note("Une barre indique une confiance faible, deux une confiance moyenne et trois une confiance élevée."),
     note("Dès deux barres en chauffage, la chauffe peut être anticipée si l’option est activée et si le planning prévoit une hausse. La confiance en refroidissement est indépendante."),
@@ -912,8 +916,9 @@ function thermalDiagnostics(panel, ui, room, back) {
     const forecasts = el("div"), score = el("strong");
     const phases = el("div"), biases = el("div"), measures = el("div");
     const technical = fold("Données techniques", "chart-box-outline",
-      fold("Après l’arrêt du chauffage", "clock-outline", phases),
-      fold("Sens des écarts", "chart-line", biases), fold("Mesures et recalcul", "history", measures));
+      group("Après l’arrêt du chauffage", "clock-outline", phases),
+      group("Sens des écarts", "chart-line", biases),
+      group("Mesures et recalcul", "history", measures));
     const points = fold(el("span", "diagnostic-points", "Score de confiance", score), null, scoring());
     const extra = el("div", "diagnostic-extra", forecasts, points, technical);
     const body = el("div", "", message, summary, stats, more, extra);
@@ -938,8 +943,10 @@ function thermalDiagnostics(panel, ui, room, back) {
       toggle.ariaExpanded = more.ariaExpanded = String(!extra.hidden);
     }
     function update(data, q, last) {
+      const label = ui.confidence[q.level];
       level.replaceChildren(confidenceBars(el, q.level),
-        q.level ? el("span", "", el("span", "confidence-prefix", "Confiance "), ui.confidence[q.level]) : "Sans mesure");
+        label ? el("span", "confidence-full", "Confiance " + label) : "Sans mesure");
+      if (label) level.append(el("span", "confidence-short", label[0].toUpperCase() + label.slice(1)));
       message.textContent = diagnosticMessage(data, q, cool, room, panel.admin);
       summary.textContent = diagnosticSummary(q, cool);
       const rate = cool ? data.cooling : data.speed;
