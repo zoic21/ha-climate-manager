@@ -582,14 +582,14 @@ async def test_profile_style(climate_server, monkeypatch, tmp_path, engine, widt
             == "#9740bc"
         )
         detail = await open_room(panel, card)
-        await expect(detail.locator(".profile-label ha-icon")).to_have_js_property(
-            "icon", "mdi:laptop"
-        )
-        await expect(detail.locator(".comfort .profile-label")).to_have_text(
+        await expect(
+            detail.locator(".source .profile-label ha-icon").first
+        ).to_have_js_property("icon", "mdi:laptop")
+        await expect(detail.locator(".source .profile-label")).to_have_text(
             "Travail à domicile · Adaptatif"
         )
         assert (
-            await detail.locator(".comfort .profile-label").evaluate(
+            await detail.locator(".source .profile-label").evaluate(
                 "n=>n.style.getPropertyValue('--accent')"
             )
             == "#9740bc"
@@ -823,10 +823,8 @@ async def test_copy_profile_style(climate_server, monkeypatch, tmp_path, engine,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1280), ("webkit", 390)])
-async def test_quick_comfort_profile(
-    climate_server, monkeypatch, tmp_path, engine, width
-):
-    """Weather changes the active marker, never the values edited in the two wheels."""
+async def test_room_profile(climate_server, monkeypatch, tmp_path, engine, width):
+    """Show the live profile and keep its settings separate from manual orders."""
     from custom_components.climate_manager import controller
 
     hass, entry, url = climate_server
@@ -882,7 +880,16 @@ async def test_quick_comfort_profile(
         )
 
     hass.services.async_register("climate", "set_temperature", echo)
-    await manager.replace(0, {**manager.config, "rooms": rooms})
+    rooms[0]["profiles"]["away"]["temperature"] = 19
+    hass.states.async_set("input_boolean.away", "off")
+    away = {
+        "nom": "Absence",
+        "conditions": [
+            {"condition": "state", "entity_id": "input_boolean.away", "state": "on"}
+        ],
+        "targets": {"room_0": "away"},
+    }
+    await manager.replace(0, {"rooms": rooms, "common_rules": [away]})
     for minute in [5, 10, 15, 20]:
         clock.now.return_value = now + timedelta(minutes=minute)
         await manager.ctrl.async_recalculate()
@@ -906,9 +913,10 @@ async def test_quick_comfort_profile(
         await expect(bureau.locator(".comfort-reason")).to_have_text(
             "−0,5 °C grâce au soleil"
         )
-        await expect(bureau.locator(".comfort-scale .current strong")).to_have_text(
-            "20 °C"
+        await expect(bureau.locator(".comfort-scale strong")).to_have_text(
+            ["20 °C", "21 °C"]
         )
+        await expect(bureau.locator(".setpoint strong")).to_have_text("20 °C")
         await expect(bureau.locator(".activity")).to_have_text("Au repos")
         await page.screenshot(path=tmp_path / "sun.png", animations="disabled")
         await page.keyboard.press("Escape")
@@ -917,82 +925,84 @@ async def test_quick_comfort_profile(
         await expect(detail.locator(".comfort-reason")).to_have_text(
             "+0,5 °C en raison du froid extérieur"
         )
-        await expect(detail.locator(".comfort-scale .current strong")).to_have_text(
-            "21 °C"
+        await expect(detail.locator(".comfort-scale strong")).to_have_text(
+            ["20 °C", "21 °C"]
         )
+        await expect(detail.locator(".setpoint strong")).to_have_text("21 °C")
         await expect(detail.locator(".temperature-wave.heating")).to_be_visible()
         await expect(detail.locator(".timeline")).to_be_visible()
         await page.screenshot(path=tmp_path / "cold.png", animations="disabled")
-        edit = detail.get_by_role("button", name="Modifier le profil Confort")
-        await edit.click()
-        sheet = panel.locator("dialog.comfort-editor")
-        target = sheet.get_by_role("spinbutton", name="Cible")
-        margin = sheet.get_by_role("spinbutton", name="Marge")
-        save = sheet.get_by_role("button", name="Enregistrer")
-        await expect(sheet.locator("output")).to_have_text("De 20 °C à 21 °C")
-        await expect(save).to_be_disabled()
-        await expect(target).to_have_attribute("aria-valuenow", "20.5")
-        await expect(detail.locator("ha-alert")).to_have_count(0)
-        await page.screenshot(path=tmp_path / "wheels.png", animations="disabled")
-        await margin.get_by_text("± 1 °C", exact=True).click()
-        await expect(sheet.locator("output")).to_have_text("De 19,5 °C à 21,5 °C")
-        await target.press("End")
-        await expect(sheet.locator("output")).to_have_text("De 23 °C à 25 °C")
-        await page.keyboard.press("Escape")
-        await expect(sheet).to_have_count(0)
-        await expect(edit).to_be_visible()
-        assert manager.revision == 1
-        await edit.click()
-        await target.get_by_text("20 °C", exact=True).click()
-        await margin.evaluate("e => e.scrollTop = e.firstChild.offsetHeight * 2")
-        await expect(sheet.locator("output")).to_have_text("De 19 °C à 21 °C")
-        for wheel in (target, margin):
-            await expect(wheel.locator(".selected")).to_be_in_viewport(ratio=0.99)
-            assert await wheel.evaluate("""el => {
-                const active = el.querySelector('.selected').getBoundingClientRect();
-                const box = el.getBoundingClientRect();
-                return Math.abs(active.top + active.bottom - box.top - box.bottom) < 2;
-            }""")
-        await manager.ctrl.async_mode(rooms[1]["id"], True)
-        await expect(cards.last.locator(".mode")).not_to_be_checked()
-        await expect(sheet.locator("output")).to_have_text("De 19 °C à 21 °C")
-        await save.click()
-        await expect(sheet).to_have_count(0)
-        await expect(cards.first.locator(".profile-range")).to_have_text("19° – 21°")
+        await expect(detail.locator(".edit-comfort, .temperature-wheel")).to_have_count(
+            0
+        )
+        pill = detail.locator(".source .profile-label")
+        await expect(pill).to_have_text("Confort adaptatif")
+        await expect(pill.locator("ha-icon").last).to_have_js_property(
+            "icon", "mdi:information-outline"
+        )
+        await pill.click()
+        await expect(
+            detail.locator(".origin .row").filter(has_text="Cible du profil")
+        ).to_contain_text("20,5 °C")
+        limits = detail.locator(".origin .row").filter(has_text="Plage du profil")
+        await expect(limits).to_be_visible()
+        await expect(limits).to_contain_text("20 °C à 21 °C")
+        await pill.click()
+        await expect(limits).to_be_hidden()
+        # A manual order may exceed the profile range. The profile remains read-only.
+        plus = detail.get_by_role("button", name="Augmenter la consigne · Séjour")
+        mode = detail.locator("ha-switch")
+        await plus.click()
+        await expect(mode).to_have_js_property("checked", False)
+        await expect(detail.locator(".setpoint strong")).to_have_text("21,5 °C")
+        await expect(pill).to_have_text("Confort en pause")
+        await expect(detail.locator(".source .next")).to_have_text(
+            "Plage en Auto · 20 °C à 21 °C"
+        )
+        await expect(detail.locator(".comfort-scale")).to_have_count(0)
+        await expect(detail.locator(".day-heading")).to_contain_text(
+            "Planning en pause"
+        )
+        await expect(detail.locator(".day-bands.suspended")).to_be_visible()
+        await page.screenshot(path=tmp_path / "paused.png", animations="disabled")
+        # Let the controller's 1–2 second delay between valve orders elapse.
+        clock.now.return_value += timedelta(seconds=3)
+        await mode.click()
+        await expect(mode).to_have_js_property("checked", True)
+        await expect(pill).to_have_text("Confort adaptatif")
         await expect(detail.locator(".comfort-reason")).to_have_text(
             "Consigne à la cible"
         )
-        assert manager.revision == 2
-        updated = manager.config["rooms"]
-        assert updated[0]["profiles"]["home"] == dict(
-            rooms[0]["profiles"]["home"], temperature=20, tolerance=1
-        )
-        assert updated[1] == rooms[1]
-        await edit.click()
-        await margin.press("Home")
-        await expect(sheet.locator("output")).to_have_text("Consigne fixe à 20 °C")
-        await save.click()
-        await expect(sheet).to_have_count(0)
-        await expect(detail.locator(".comfort-gauge")).to_have_count(0)
-        await expect(edit).to_be_visible()
-        await expect(cards.first.locator(".profile-range")).to_have_count(0)
-        await edit.click()
-        await margin.press("ArrowUp")
-        await expect(sheet.locator("output")).to_have_text("De 19,5 °C à 20,5 °C")
-        await page.screenshot(path=tmp_path / "edit.png", animations="disabled")
-        # A concurrent edit must not be overwritten by this quick editor.
-        concurrent = deepcopy(manager.config)
-        concurrent["rooms"][0]["profiles"]["home"]["temperature"] = 19
-        await manager.replace(manager.revision, concurrent)
+        await expect(detail.locator(".valve")).to_be_hidden()
+        await page.screenshot(path=tmp_path / "center.png", animations="disabled")
+
+        # A rule using a profile keeps its own name outside the pill.
+        clock.now.return_value += timedelta(seconds=3)
+        hass.states.async_set("input_boolean.away", "on")
         await hass.async_block_till_done()
-        await expect(cards.first.locator(".setpoint strong")).to_have_text("19 °C")
-        await save.click()
-        await expect(sheet.locator("[role=alert]")).to_contain_text(
-            "Configuration modifiée"
+        await expect(pill).to_have_text("Profil Absent")
+        await expect(detail.locator(".source .next")).to_have_text("Règle « Absence »")
+        await expect(detail.locator(".setpoint strong")).to_have_text("19 °C")
+        await expect(detail.locator(".valve")).to_be_hidden()
+        await page.screenshot(path=tmp_path / "away.png", animations="disabled")
+        await plus.click()
+        await expect(mode).to_have_js_property("checked", False)
+        await expect(pill).to_have_text("Absent en pause")
+        await expect(detail.locator(".source .next")).to_have_text("En Auto · 19 °C")
+        await expect(detail.locator(".setpoint strong")).to_have_text("19,5 °C")
+        assert manager.revision == 1
+        assert manager.config["rooms"][0]["profiles"]["away"]["temperature"] == 19
+        assert manager.config["rooms"][0]["profiles"]["home"]["tolerance"] == 0.5
+        await detail.get_by_role("button", name="Réglages et planning").click()
+        await (
+            panel.locator(".profile")
+            .get_by_role("button", name=re.compile("^Confort"))
+            .click()
         )
-        await sheet.get_by_role("button", name="Fermer le réglage").click()
-        await expect(sheet).to_have_count(0)
-        assert manager.config == concurrent
+        await expect(panel.locator(".drawer .tolerance")).to_contain_text(
+            "De 20 °C à 21 °C"
+        )
+        assert manager.ctrl.status["room_0"]["manual"]
         assert not errors
         await browser.close()
 
@@ -1066,7 +1076,7 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(detail.locator(".humidity")).to_have_text("57 %")
         await expect(detail.locator(".temperature-wave.heating")).to_be_visible()
         await expect(detail.locator(".activity")).to_have_text("En chauffe")
-        await expect(detail.locator(".room-day > strong")).to_have_text("Aujourd’hui")
+        await expect(detail.locator(".day-heading strong")).to_have_text("Aujourd’hui")
         await expect(detail.locator(".room-day time")).to_have_text("10:55")
         await expect(detail.locator(".source")).to_contain_text("Jusqu’à 12:00")
         await expect(
@@ -1093,7 +1103,9 @@ async def test_room_wave(climate_server, monkeypatch, tmp_path, engine, width):
         await expect(detail.locator(".sliding")).to_have_count(0)
         call = await asyncio.wait_for(calls.get(), 5)
         assert call.data["temperature"] == 21
-        await expect(detail.locator(".source")).to_contain_text("Planning en pause")
+        await expect(detail.locator(".day-heading")).to_contain_text(
+            "Planning en pause"
+        )
         await expect(detail.locator(".day-bands.suspended")).to_be_visible()
         await expect(transition).to_contain_text("Prévu")
         await expect(detail.locator(".valve")).to_have_text("Vanne à 20,5 °C")
@@ -1420,7 +1432,7 @@ async def test_overview_drag(climate_server, monkeypatch, tmp_path, engine, widt
         # A non-admin sees the active range but cannot change the profile.
         detail = await open_room(panel, panel.locator(".compact"))
         await expect(detail.locator(".comfort-scale strong")).to_have_text(
-            ["17 °C", "18 °C", "19 °C"]
+            ["17 °C", "19 °C"]
         )
         await expect(detail.locator(".edit-comfort")).to_have_count(0)
         await page.keyboard.press("Escape")
@@ -1624,7 +1636,7 @@ async def test_manual_temperature_and_humidity(
             }, true);
         }""")
         detail = await open_room(panel, cards.nth(1))
-        await expect(detail.locator(".source")).to_contain_text("Fixe · Séchage")
+        await expect(detail.locator(".source .profile-label")).to_have_text("Séchage")
         await expect(detail.locator(".valve")).to_have_text("Vanne à 18 °C")
         await detail.locator(".valve").click()
         await page.keyboard.press("Escape")
@@ -1671,7 +1683,7 @@ async def test_manual_temperature_and_humidity(
         }
         await expect(card.locator(".mode")).not_to_be_checked()
         await open_room(panel, card)
-        await expect(detail.locator(".source")).to_contain_text("Planning en pause")
+        await expect(detail.locator(".source")).to_contain_text("Éco en pause")
         await expect(detail.locator(".timeline")).to_have_count(0)
         await expect(value).to_have_text("19 °C")
         await expect(cards.nth(1).locator(".mode")).to_be_checked()

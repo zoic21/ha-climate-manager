@@ -695,6 +695,15 @@ class Controller:
         if not self.enabled:
             Decision("disabled").publish(status)
         elif status["manual"]:
+            # Keep the resolved profile for display only. Never publish its
+            # target as the active command, or keep it across a rule change.
+            if profile := planner.room["profiles"].get(status["profile"]):
+                status["paused_profile"] = {
+                    "name": profile["name"],
+                    "temperature": profile["temperature"],
+                    "tolerance": profile["tolerance"],
+                    **profile_style(profile),
+                }
             Decision("manual").publish(status)
         if not self.enabled or status["manual"]:
             planner.adaptive = None

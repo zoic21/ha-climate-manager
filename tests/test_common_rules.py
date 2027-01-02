@@ -328,11 +328,18 @@ async def test_manual_policy_belongs_to_room_and_ignores_invalid_targets(
 
     await set_work("unavailable")
     assert all(s["manual"] for s in manager.ctrl.status.values())
+    assert "paused_profile" not in manager.ctrl.status["room_1"]
     await set_work("off")
     assert all(s["manual"] for s in manager.ctrl.status.values())
+    # The local drying rule sets a fixed 19 °C instead of the scheduled profile.
+    assert "paused_profile" not in manager.ctrl.status["room_1"]
     await set_work("on")
     assert not manager.ctrl.status["room_0"]["manual"]
+    assert "paused_profile" not in manager.ctrl.status["room_0"]
     assert manager.ctrl.status["room_1"]["manual"]
+    assert (
+        manager.ctrl.status["room_1"]["paused_profile"] == rooms[1]["profiles"]["home"]
+    )
 
 
 @pytest.mark.asyncio

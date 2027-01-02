@@ -42,6 +42,8 @@ async def test_overview_permissions(climate_server):
     rooms = setup_rooms(hass)[:2]
     office, other = rooms
     other["manual_duration"] = 30
+    other["rules"] = []
+    other["profiles"]["idle"].update(tolerance=0.5, icon="mdi:leaf")
     office.update(
         temperature_sensor="sensor.wall",
         humidity_sensor="sensor.private",
@@ -102,7 +104,11 @@ async def test_overview_permissions(climate_server):
         assert events[-1]["rooms"] == [] and events[-1]["status"] == {}
         user.permissions.check_entity = lambda entity, policy: True
         reply = await request(hass, "mode", user=user, room_id=other["id"], manual=True)
-        assert reply["status"][other["id"]]["manual"]
+        manual = reply["status"][other["id"]]
+        assert manual["manual"]
+        assert manual["profile"] is None and manual["target"] is None
+        assert manual["paused_profile"] == other["profiles"]["idle"]
+        assert "tolerance" not in manual
         assert (
             reply["status"][other["id"]]["manual_until"]
             == manager.memory[other["id"]]["since"] + 1800

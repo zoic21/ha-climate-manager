@@ -336,6 +336,7 @@ Les clés de `status` sont les identifiants des pièces. Prévoir un état absen
 | `strategy` | Stratégie de la zone, `heating` en V1. |
 | `base_target`, `correction`, `correction_reason` | Consigne après règles ou forçage, écart signé `target − base_target` en °C et motif éventuel (« Froid extérieur » ou « Apport solaire »). Sans consigne numérique, ces champs valent `null`. |
 | `tolerance` | Demi-largeur de la plage en °C, présente pour les profils à tolérance non nulle. |
+| `paused_profile` | En Manuel, profil que l’Auto sélectionnerait actuellement, si un profil s’applique et que le pilotage global est actif. Contient `name`, `temperature`, `tolerance` et les éventuels `icon` et `color`. Information disponible aussi dans la vue d’ensemble non administrateur. Elle ne limite pas la consigne manuelle et ne remplace ni `profile` ni `target`. |
 | `command` | Cible de la stratégie, par exemple `{"hvac_mode":"heat","temperature":21}` ou `{"hvac_mode":"off"}`. Vaut `null` en Manuel, en pause, sans cible ou pendant la vérification d’un ouvrant. Dans ce dernier cas, `target` reste renseigné. L’envoi dépend des contrôles du thermostat et de son état. |
 | `source`, `profile`, `profile_name`, `rule` | Origine de la cible, clé et nom du profil, nom de la règle le cas échéant. Le nom vaut `null` sans profil. |
 | `target`, `actual` | Consigne calculée et consigne rapportée par le thermostat. Une valeur peut être numérique, `"off"` ou `null`. |

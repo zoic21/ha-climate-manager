@@ -190,7 +190,9 @@ Le profil démarre à sa température centrale. Climate Manager la relève quand
 
 Le calcul se fait toutes les 5 minutes. Une tendance doit durer au moins 15 minutes. Un seul cran est autorisé à la fois, avec au moins 30 minutes entre deux corrections météo. Les changements de profil, les réglages manuels et les minimums applicables gardent la priorité. Si le pas de la vanne ne permet aucun ajustement dans la plage, la consigne reste fixe.
 
-Depuis **Vue d’ensemble**, toucher le nom de la pièce. La jauge situe la consigne actuelle dans la plage du profil et indique le motif d’une correction. Avec un compte administrateur, toucher le crayon pour faire défiler **Cible** et **Marge**. Vérifier les bornes, puis toucher **Enregistrer**. Tous les créneaux de cette pièce qui utilisent ce profil sont concernés. Pour revenir à une consigne fixe, choisir **Fixe** dans la colonne **Marge**. Fermer le réglage sans enregistrer annule les changements.
+Depuis **Vue d’ensemble**, toucher le nom de la pièce. Sous la consigne, toucher la pastille du profil pour consulter l’origine de la consigne et la valeur relevée sur la vanne. En Auto, la jauge situe la consigne dans la plage du profil et indique le motif d’une correction. En Manuel, le volet indique le profil que l’Auto utiliserait à cet instant, si un profil s’applique. Sa plage reste informative. Par exemple, avec une plage de 20 à 21 °C, le réglage manuel peut atteindre 21,5 °C si la vanne le permet.
+
+Pour modifier la plage, ouvrir la configuration des profils depuis **Pièces**, accessible aussi par la roue dentée du volet en Auto comme en Manuel. Régler **Tolérance ±**, fermer le profil et toucher **Enregistrer**. Cette modification concerne tous les créneaux et toutes les règles qui utilisent ce profil dans la pièce.
 
 **Analyse → Détail de la décision** indique la plage et le motif d’une correction. Ces bornes limitent la consigne envoyée à la vanne. Le soleil peut encore faire monter la température réelle au-dessus de la plage.
 

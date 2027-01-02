@@ -1,5 +1,15 @@
 # Climate Manager
 
+## 1.6.0-dev.3
+
+Préversion du 2 janvier 2027 · Profil et consigne dans le volet de la pièce
+
+- Touchez la pastille centrée sous la consigne pour consulter son origine et la valeur relevée sur la vanne. Le nom de la règle apparaît sous celui du profil.
+- En Auto, la jauge affiche les bornes du profil adaptatif et le motif de la correction. En Manuel, le profil en pause et sa plage restent visibles à titre indicatif.
+- Les boutons **−** et **+** règlent la consigne manuelle de la pièce, même en dehors de la plage. Pour modifier la plage, ouvrez **Pièces → Profils** et réglez **Tolérance ±**. Le crayon a disparu du volet.
+
+Après la mise à jour, redémarrez Home Assistant et actualisez le panneau. Les profils et l’apprentissage existants sont conservés.
+
 ## 1.6.0-dev.2
 
 Préversion du 2 janvier 2027 · Plages de confort sur l’accueil

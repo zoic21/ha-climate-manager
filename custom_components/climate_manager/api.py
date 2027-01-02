@@ -146,7 +146,7 @@ def _panel_state(manager, user, *, live=False):
                 )
                 if can_read_model and state.get("correction_reason"):
                     visible["correction_reason"] = state["correction_reason"]
-            for field in ("profile_style", "next_profile_style"):
+            for field in ("profile_style", "next_profile_style", "paused_profile"):
                 if field in state:
                     visible[field] = state[field]
             if not contacts_visible:
